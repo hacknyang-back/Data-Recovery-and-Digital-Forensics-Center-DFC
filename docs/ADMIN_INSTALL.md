@@ -47,6 +47,6 @@ sudo apt-get install -y mtools ntfs-3g e2fsprogs libfaketime sleuthkit tshark \
 ./scripts/test.sh
 ```
 
-Ubuntu 22.04에서는 `./scripts/fetch-tools.sh`로 일부 선택 엔진을 `./tools/root`에 풀어 쓸 수도 있습니다. 이 방법에는 최신 APT 패키지 목록이 필요합니다. v0.3.1부터 TShark와 그 라이브러리도 함께 받습니다. `ntfs-3g`, `e2fsprogs`가 필요하면 시스템 패키지로 준비하세요. DFC는 `tools/root` 아래 엔진을 먼저 찾습니다. Plaso와 bulk_extractor는 별도 의존성이며 기본 설치와 검수에 필요하지 않습니다.
+Ubuntu 22.04에서는 `./scripts/fetch-tools.sh`로 일부 선택 엔진을 `./tools/root`에 풀어 쓸 수도 있습니다. 이 방법에는 최신 APT 패키지 목록이 필요합니다. v0.3.1부터 TShark와 그 라이브러리도 함께 받습니다. TShark는 libpcap, GLib, GnuTLS 같은 시스템 라이브러리를 그대로 쓰는데, 최소 설치 이미지에서 `libbrotli1`이 없으면 관리자가 설치하세요. `ntfs-3g`, `e2fsprogs`가 필요하면 시스템 패키지로 준비하세요. DFC는 `tools/root` 아래 엔진을 먼저 찾습니다. Plaso와 bulk_extractor는 별도 의존성이며 기본 설치와 검수에 필요하지 않습니다.
 
 실행 후 **엔진 상태**에서 기능별 설치 여부를 확인하세요. 다른 HackNyang 제품의 가상환경과 서비스는 그대로 두고, DFC 실행 포트와 데이터 경로가 겹치면 `DFC_PORT`와 `DFC_DATA_DIR`를 지정하세요.

@@ -67,11 +67,12 @@ Still open (recorded, not changed in v0.3.1):
 - Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
 - Large tables are not virtualized; case search fails on one unreadable evidence file.
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
-- HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 20 (cause not found).
+- HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
 Not verified: physical devices (never touched), Ubuntu 24.04, images ≥ 10 GB of real data, Safari and screen readers.
 
 ## Next (priority order)
+This list is DFC's NEXT (there is no separate NEXT.md).
 0. Damaged-file tolerance in artifact jobs with visible errors and caps; time-zone assumption chips (Linux, dpkg, FAT);
    Easy wizard and Visual Lab export states. Then a clean Ubuntu 24.04 install check.
 1. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
