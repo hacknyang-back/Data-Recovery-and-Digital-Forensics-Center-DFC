@@ -1,17 +1,20 @@
 """DFC HTTP API. Localhost-bound by default; every analysis call is read-only on the evidence."""
 import csv
+import datetime
+import hmac
 import html
 import io
 import json
+import os
 import time
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db, disk, edu, engines, jobs, network, safety, services, templates
+from . import config, db, disk, edu, engines, jobs, network, safety, services, templates, winplat
 
 from contextlib import asynccontextmanager
 
@@ -26,15 +29,43 @@ async def _lifespan(_app):
 app = FastAPI(title="HackNyang DFC", version=config.VERSION, lifespan=_lifespan)
 
 
+_key = None
+
+
+def require_key(key, port):
+    """Packaged program: only a browser that opened the address with the key may use the API. 127.0.0.1 is shared by all
+    accounts of a PC. The cookie name carries the port because browsers share cookies between the ports of one host."""
+    global _key
+    _key = (f"dfc_{port}", key)
+
+
 @app.middleware("http")
 async def check_browser_origin(request: Request, call_next):
-    # The dev UI forwards requests through Vite on the same host, on port 5760.
+    # Windows: a backslash or colon in a URL path can only mean a drive, a share or a stream. Looking up \\server\share would
+    # make this PC log on to that server, so such requests end here, before any file lookup.
+    if safety.IS_WINDOWS and any(c in request.scope["path"] for c in "\\:"):
+        return JSONResponse({"detail": "bad path"}, status_code=400)
+    if safety.IS_WINDOWS and any(winplat.is_reserved_name(c) for c in request.scope["path"].split("/") if c):
+        return JSONResponse({"detail": "bad path"}, status_code=400)  # /aux, /COM3: looking those up opens the device
+    # The dev UI forwards requests through Vite on the same host, on port 5760. Not in the packaged program.
     origin = request.headers.get("origin")
     if origin is not None:
         host = request.headers.get("host", "")
-        allowed = {f"http://{host}", f"http://{host.partition(':')[0]}:5760"}
+        allowed = {f"http://{host}"} | (set() if _key else {f"http://{host.partition(':')[0]}:5760"})
         if origin not in allowed:
             return JSONResponse({"detail": "untrusted browser origin"}, status_code=403)
+    if _key:
+        name, key = _key
+        given = request.query_params.get("key", "")
+        if request.scope["path"] == "/" and given:  # the address the program opens: swap the key for a cookie
+            if not hmac.compare_digest(given.encode(), key.encode()):
+                return PlainTextResponse("이 주소는 더 이상 쓸 수 없습니다. HackNyang DFC를 다시 여세요. / This address has expired.", 403)
+            r = RedirectResponse("/", status_code=303)
+            r.set_cookie(name, key, httponly=True, samesite="strict", path="/")
+            return r
+        if request.scope["path"].startswith("/api/") and request.scope["path"] != "/api/system/shutdown" \
+                and not hmac.compare_digest(request.cookies.get(name, "").encode(), key.encode()):
+            return JSONResponse({"detail": "HackNyang DFC 창에서 여세요 / open this from the HackNyang DFC window"}, status_code=401)
     return await call_next(request)
 
 
@@ -63,8 +94,10 @@ def _img(e):
 # ---------------- system ----------------
 @app.get("/api/system")
 def system():
-    return {"version": config.VERSION, "data_dir": str(config.DATA_DIR), "disk": services.disk_free(),
-            "mode": "read-only", "engines": engines.all_engines()}
+    return {"version": config.VERSION, "edition": config.EDITION, "data_dir": str(config.DATA_DIR),
+            "platform": "windows" if safety.IS_WINDOWS else "linux", "disk": services.disk_free(),
+            "real_devices": {"enabled": safety.REAL_DEVICES, "reason": safety.REAL_DEVICES_REASON},
+            "timezone": services.pc_zone(), "mode": "read-only", "engines": engines.all_engines()}
 
 
 # ---------------- cases ----------------
@@ -83,6 +116,15 @@ def new_case(body: dict = Body(...)):
 
 
 @app.get("/api/cases/{cid}")
+def case_view(cid: int):
+    """What every screen loads. Artifact results run to megabytes and have their own address, so they are left out here."""
+    c = case(cid)
+    for j in c["jobs"]:
+        if j["kind"] == "artifacts":
+            j["result"] = None
+    return c
+
+
 def case(cid: int):
     c = db.one("SELECT * FROM cases WHERE id=?", (cid,))
     if not c:
@@ -114,7 +156,9 @@ def add_ev(cid: int, body: dict = Body(...)):
     except FileNotFoundError as x:
         raise HTTPException(404, f"파일 없음 / not found: {x}")
     except PermissionError as x:
-        raise HTTPException(403, f"읽기 권한 없음 / no read permission: {x}")
+        why = "읽기 권한이 없거나 다른 프로그램이 사용 중 / no read permission, or in use by another program" \
+            if safety.IS_WINDOWS else "읽기 권한 없음 / no read permission"
+        raise HTTPException(403, f"{why}: {x}")
     except ValueError as x:
         raise HTTPException(400, str(x))
     return {"id": eid, "hash_job": jid}
@@ -150,7 +194,7 @@ def blockmap(eid: int, offset: int = 0, cells: int = 1024, start: int = 0, end: 
     key = f"{e.get('sha256') or e['id']}-{offset}-{cells}-{start}-{end}-v2"
     cache = config.DATA_DIR / "cache" / f"blockmap-{key}.json"
     if cache.exists():
-        return json.loads(cache.read_text())
+        return json.loads(cache.read_text(encoding="utf-8"))
     try:
         m = disk.block_map(_img(e), offset, cells, image_path=e["path"] if e["kind"] == "raw" else None,
                            start=start, end=end or None)
@@ -158,14 +202,14 @@ def blockmap(eid: int, offset: int = 0, cells: int = 1024, start: int = 0, end: 
         raise HTTPException(422, f"파일시스템을 열 수 없음: {x}")
     if e.get("sha256"):
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(m))
+        cache.write_text(json.dumps(m), encoding="utf-8")
     return m
 
 
 @app.get("/api/evidence/{eid}/files")
 def files(eid: int, offset: int = 0, deleted: bool = False):
     try:
-        return disk.list_files(_img(_ev(eid)), offset, deleted)
+        return JSONResponse(disk.list_files(_img(_ev(eid)), offset, deleted))  # plain data: skip the slow re-encoding
     except OSError as x:
         raise HTTPException(422, f"파일시스템을 열 수 없음: {x}")
 
@@ -269,10 +313,10 @@ def net(eid: int):
 def artifacts(eid: int):
     """Latest finished artifact analysis for this evidence (Windows/Linux/browser/metadata/memory)."""
     _ev(eid)
-    for r in db.q("SELECT id FROM jobs WHERE kind='artifacts' AND status='done' ORDER BY id DESC LIMIT 200"):
-        j = jobs.get(r["id"])
-        if j["params"].get("evidence_id") == eid:
-            return {"job": j["id"], "finished": j.get("finished"), "provenance": j.get("provenance"), **j["result"]}
+    for r in db.q("SELECT id, params FROM jobs WHERE kind='artifacts' AND status='done' ORDER BY id DESC"):
+        if json.loads(r["params"] or "{}").get("evidence_id") == eid:
+            j = jobs.get(r["id"])
+            return JSONResponse({"job": j["id"], "finished": j.get("finished"), "provenance": j.get("provenance"), **j["result"]})
     return None
 
 
@@ -302,6 +346,12 @@ def submit(body: dict = Body(...)):
         return {"id": jid, "existing": jid == twin} if twin else {"id": jid}
     except ValueError as x:
         raise HTTPException(400, str(x))
+
+
+@app.get("/api/jobs/active")
+def active_jobs():
+    """How many jobs would be cut off by quitting now. Cheap: the window asks while it is closing."""
+    return {"active": db.one("SELECT COUNT(*) n FROM jobs WHERE status IN ('queued','running')")["n"]}
 
 
 @app.get("/api/jobs")
@@ -343,8 +393,18 @@ def resume(jid: int):
 @app.get("/api/files")
 def serve_output(path: str):
     """Serve a recovery output for preview. Only case outputs: not lab answer manifests, caches or the database."""
+    root = config.DATA_DIR / "cases"
+    if "\0" in path:
+        raise HTTPException(403)
+    if safety.IS_WINDOWS:
+        # Decide from the text before touching the path: merely resolving \\server\share makes Windows log on to that
+        # server, and any web page can trigger this GET.
+        path = os.path.normpath(winplat.strip_extended(path))
+        if winplat.device_path(path) or winplat.stream_path(path) or root not in Path(path).parents:
+            raise HTTPException(403)
+        path = winplat.extended(path)
     p = Path(path).resolve()
-    if (config.DATA_DIR / "cases") not in p.parents or not p.is_file():
+    if root not in Path(winplat.strip_extended(str(p))).parents or not p.is_file():
         raise HTTPException(403)
     return FileResponse(p, headers={
         "Content-Security-Policy": "sandbox; default-src 'none'",
@@ -357,9 +417,7 @@ def serve_output(path: str):
 @jobs.kind("timeline")
 def _timeline(params, ctx):
     e = services.evidence(params["evidence_id"])
-    db.ex("DELETE FROM events WHERE evidence_id=? AND source IN ('fs','network')", (e["id"],))
-    n = 0
-    rows = []
+    rows, assumed, limits = [], [], []
     if e["kind"] == "pcap":
         r = network.analyze(e["path"])
         for d in r["dns"]:
@@ -372,21 +430,23 @@ def _timeline(params, ctx):
         for f in disk.filesystems(img)["filesystems"]:
             if not f["fs"]:
                 continue
-            for x in disk.list_files(img, f["offset"]):
+            if "FAT" in f["fs"]:
+                assumed.append(services.fat_time_note(f"{e['label']} · {f['fs']}"))
+            for x in disk.list_files(img, f["offset"], limits=limits):
                 for k, label in (("mtime", "M"), ("atime", "A"), ("ctime", "C"), ("crtime", "B")):
                     if x.get(k):
                         rows.append((x[k], "fs", f"file.{label}", f"{'[삭제] ' if x['deleted'] else ''}{x['path']}"))
-    for ts, src, typ, desc in rows:
-        db.conn().execute("INSERT INTO events(case_id, ts, source, type, description, evidence_id) "
-                          "VALUES(?,?,?,?,?,?)", (e["case_id"], ts, src, typ, desc, e["id"]))
-        n += 1
-    db.conn().commit()
-    return {"events": n}, {"engine": "DFC timeline (TSK/TShark)", "version": config.VERSION,
+    services.replace_events(e["case_id"], e["id"], ("fs", "network"), [(*r, None) for r in rows])
+    return {"events": len(rows), "assumptions": assumed, "limits": limits}, {"engine": "DFC timeline (TSK/TShark)", "version": config.VERSION,
                            "command": "fs MACB + network metadata", "input_sha256": e["sha256"]}
 
 
 @app.get("/api/cases/{cid}/timeline")
-def timeline(cid: int, q: str = "", start: float = 0, end: float = 1e11, limit: int = 5000):
+def timeline(cid: int, q: str = "", start: float = -62135596800, end: float = 1e11, limit: int = 5000):
+    return JSONResponse(events(cid, q, start, end, limit))
+
+
+def events(cid, q="", start=-62135596800, end=1e11, limit=5000):
     return db.q("SELECT ev.*, e.label evidence_label FROM events ev LEFT JOIN evidence e ON e.id=ev.evidence_id "
                 "WHERE ev.case_id=? AND ev.ts BETWEEN ? AND ? AND ev.description LIKE ? ORDER BY ev.ts LIMIT ?",
                 (cid, start, end, f"%{q}%", limit))
@@ -401,12 +461,19 @@ def search(cid: int, q: str):
         if ql in (e["sha256"] or "") or ql in (e["md5"] or ""):
             hits.append({"kind": "evidence", "evidence_id": e["id"], "text": e["label"]})
         if e["kind"] in ("raw", "e01", "device"):
-            img = disk.open_image(e["path"])
-            for f in disk.filesystems(img)["filesystems"]:
-                if f["fs"]:
-                    hits += [{"kind": "file", "evidence_id": e["id"], "offset": f["offset"], "inode": x["inode"],
-                              "text": x["path"], "deleted": x["deleted"]}
-                             for x in disk.list_files(img, f["offset"]) if ql in x["path"].lower()]
+            limits = []
+            try:
+                img = disk.open_image(e["path"])
+                for f in disk.filesystems(img)["filesystems"]:
+                    if f["fs"]:
+                        hits += [{"kind": "file", "evidence_id": e["id"], "offset": f["offset"], "inode": x["inode"],
+                                  "text": x["path"], "deleted": x["deleted"]}
+                                 for x in disk.list_files(img, f["offset"], limits=limits) if ql in x["path"].lower()]
+            except Exception as x:  # moved, unplugged or damaged evidence: said in the result, the rest is searched
+                hits.append({"kind": "error", "evidence_id": e["id"],
+                             "text": f"{e['label']}: 증거를 끝까지 읽지 못해 결과가 빠졌을 수 있습니다 / could not be read to "
+                                     f"the end, matches may be missing ({str(x)[:200]})"})
+            hits += [{"kind": "error", "evidence_id": e["id"], "text": f"{e['label']}: {x}"} for x in limits]
     hits += [{"kind": "event", "text": r["description"], "ts": r["ts"]}
              for r in db.q("SELECT * FROM events WHERE case_id=? AND description LIKE ? LIMIT 200", (cid, f"%{q}%"))]
     hits += [{"kind": "note", "text": r["body"]}
@@ -428,8 +495,16 @@ def report(cid: int):
     ev_rows = "".join(f"<tr><td>{e['id']}</td><td>{esc(e['label'])}</td><td>{e['kind']}</td><td>{e['size']}</td>"
                       f"<td class=m>{esc(e['sha256'] or '-')}</td><td>{integrity(e)}</td></tr>"
                       for e in c["evidence"])
-    job_rows = "".join(f"<tr><td>{j['id']}</td><td>{j['kind']}</td><td>{j['status']}</td>"
+    def state(j):
+        return j["status"] + (f"<br><b>빠진 항목 {j['gaps']} / {j['gaps']} not covered</b>" if j["gaps"] else "")
+    job_rows = "".join(f"<tr><td>{j['id']}</td><td>{j['kind']}</td><td>{state(j)}</td>"
                        f"<td class=m>{prov(j['provenance'])}</td></tr>" for j in c["jobs"])
+    def section(title, items):  # only when there is something to say
+        return f"<h3>{title}</h3><ul>{''.join(f'<li>{x}</li>' for x in items)}</ul>" if items else ""
+    missing = section("읽지 못했거나 상한 때문에 빠진 항목 / Not read, or left out by a limit",
+                      [f"#{j['id']} {j['kind']}: {esc(str(g))}" for j in c["jobs"] if j["gaps"] for g in jobs.gaps(j["result"])])
+    assumed = section("시각에 관한 가정 / Assumptions about times",
+                      dict.fromkeys(f"{esc(a['ko'])}<br><small>{esc(a['en'])}</small>" for j in c["jobs"] for a in j["assumptions"]))
     notes = "".join(f"<li>{esc(n['body'])}</li>" for n in c["notes"])
     sim = "<p class=sim>교육용 시뮬레이션 데이터 사건 / TRAINING CASE (simulated data)</p>" if c["kind"] == "training" else ""
     return f"""<!doctype html><html lang=ko><meta charset=utf-8><title>DFC Report — {esc(c['name'])}</title>
@@ -437,9 +512,10 @@ def report(cid: int):
 td,th{{border:1px solid #ccc;padding:4px;vertical-align:top}}.m{{font-family:monospace;font-size:11px;word-break:break-all}}
 .sim{{background:#fff3cd;padding:6px}}</style>
 <h1>사건 보고서 / Case Report: {esc(c['name'])}</h1>{sim}
-<p>생성: {time.strftime('%Y-%m-%d %H:%M:%S %Z')} · HackNyang DFC {config.VERSION}</p>
+<p>생성: {time.strftime('%Y-%m-%d %H:%M:%S')} ({services.pc_zone()}) · HackNyang DFC {config.VERSION}</p>
 <h2>1. 증거 / Evidence</h2><table><tr><th>#</th><th>Label</th><th>Kind</th><th>Bytes</th><th>SHA-256</th><th>무결성</th></tr>{ev_rows}</table>
 <h2>2. 분석 작업과 출처 / Jobs & provenance</h2><table><tr><th>#</th><th>Kind</th><th>Status</th><th>Provenance</th></tr>{job_rows}</table>
+{missing}{assumed}
 <h2>3. 분석가 메모 / Findings</h2><ul>{notes or '<li>-</li>'}</ul>
 <p><small>PDF: 브라우저 인쇄 → PDF로 저장.</small></p></html>"""
 
@@ -447,9 +523,14 @@ td,th{{border:1px solid #ccc;padding:4px;vertical-align:top}}.m{{font-family:mon
 @app.get("/api/cases/{cid}/export.json")
 def export_json(cid: int):
     c = case(cid)
-    c["timeline"] = timeline(cid, limit=-1)  # exports are complete; SQLite LIMIT -1 = no limit
+    c["timeline"] = events(cid, limit=-1)  # exports are complete; SQLite LIMIT -1 = no limit
     return Response(json.dumps(c, ensure_ascii=False, indent=1, default=str), media_type="application/json",
                     headers={"Content-Disposition": f"attachment; filename=dfc-case-{cid}.json"})
+
+
+def utc_text(ts):
+    """Like gmtime, but also for times before 1970 (a forged file date), which Windows' gmtime refuses."""
+    return (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=int(ts))).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @app.get("/api/cases/{cid}/timeline.csv", response_class=PlainTextResponse)
@@ -457,8 +538,8 @@ def export_csv(cid: int):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts_utc", "source", "type", "description", "evidence"])
-    for r in timeline(cid, limit=-1):
-        w.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r["ts"])), r["source"], r["type"],
+    for r in events(cid, limit=-1):
+        w.writerow([utc_text(r["ts"]), r["source"], r["type"],
                     r["description"], r["evidence_label"]])
     return buf.getvalue()
 
@@ -544,7 +625,7 @@ def custom_lab(body: dict = Body(...)):
     clean = []
     for o in ops:  # untrusted input: whitelist fields and bound sizes
         if o.get("op") == "add":
-            clean.append({"op": "add", "path": str(o["path"])[:12], "gen": "bin",
+            clean.append({"op": "add", "path": str(o["path"])[:12], "gen": "named",
                           "size": max(1, min(int(o.get("size", 1024)), 64 * 1024)),
                           "fragment_gap": max(0, min(int(o.get("fragment_gap", 0)), 8))})
         elif o.get("op") == "delete":
@@ -568,6 +649,8 @@ if _dist.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
+        if safety.IS_WINDOWS and path.startswith("/"):  # ///server/share
+            path = ""
         f = (_dist / path).resolve()
         if path and _dist in f.parents and f.is_file():
             immutable = path.startswith("assets/")  # content-hashed names

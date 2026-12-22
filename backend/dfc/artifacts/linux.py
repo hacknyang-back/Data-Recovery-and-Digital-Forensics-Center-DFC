@@ -9,7 +9,10 @@ import pytsk3
 from .. import disk
 
 
-def read_path(fs, path, limit=64 << 20):
+LOG_LIMIT = 64 << 20
+
+
+def read_path(fs, path, limit=LOG_LIMIT):
     try:
         f = fs.open(path)
     except OSError:
@@ -207,12 +210,15 @@ def _utc(s):
     return calendar.timegm(time.strptime(s, "%Y-%m-%d %H:%M:%S"))
 
 
-def analyze(img, offset, year=None):
+def analyze(img, offset, year=None, errors=None, limits=None):
+    errors, limits = [] if errors is None else errors, [] if limits is None else limits
     fs = pytsk3.FS_Info(img, offset=offset)
     auth, assumptions = [], []
     for name in ("auth.log.1", "auth.log", "secure"):
         t = read_path(fs, f"/var/log/{name}")
         if t:
+            if len(t) == LOG_LIMIT:
+                limits.append(f"/var/log/{name}: 처음 64 MB까지만 읽었습니다 / only the first 64 MB were read")
             mtime = fs.open(f"/var/log/{name}").info.meta.mtime
             ev, how = auth_events(t.decode(errors="replace"), year, anchor_ts=None if year else mtime)
             auth += ev
@@ -224,15 +230,27 @@ def analyze(img, offset, year=None):
     for d in list_dir(fs, "/var/log/journal"):
         for n in list_dir(fs, f"/var/log/journal/{d}"):
             if n.endswith(".journal"):
-                data = read_path(fs, f"/var/log/journal/{d}/{n}", limit=256 << 20)
+                p = f"/var/log/journal/{d}/{n}"
                 try:
-                    journals += journal_entries(data, limit=20000)
-                except ValueError:
-                    pass
+                    data = read_path(fs, p, limit=256 << 20) or b""
+                    got = journal_entries(data, limit=20000)
+                except Exception as x:  # damaged journal: named, the others are still read
+                    errors.append(f"{p}: {str(x) or type(x).__name__}")
+                    continue
+                journals += got
+                if len(got) == 20000 or len(data) == 256 << 20:
+                    limits.append(f"{p}: 저널은 파일마다 처음 20,000개(256 MB)까지만 읽습니다 / journal files are read up to 20,000 entries (256 MB)")
+    packages = dpkg_log(fs)
+    if packages:
+        assumptions.append({"ko": "/var/log/dpkg.log: 시간대 정보 없음 → UTC로 표시", "en": "/var/log/dpkg.log: no time zone → shown as UTC"})
+    zone = (read_path(fs, "/etc/timezone") or b"").decode(errors="replace").strip()
+    if assumptions and re.fullmatch(r"[A-Za-z0-9_+\-/]{1,64}", zone) and zone not in ("Etc/UTC", "UTC"):
+        assumptions.append({"ko": f"이 시스템의 시간대 설정은 {zone}입니다. 위 시각은 실제로는 이 시간대의 현지 시각일 수 있습니다",
+                            "en": f"this system was set to {zone}: the times above may really be local time in that zone"})
     host = (read_path(fs, "/etc/hostname") or b"").decode(errors="replace").strip()
     return {"hostname": host, "os_release": (read_path(fs, "/etc/os-release") or b"").decode(errors="replace")[:400],
             "accounts": accounts(fs), "auth": auth, "brute_force": brute_force(auth),
-            "persistence": persistence(fs), "history": shell_history(fs), "packages": dpkg_log(fs),
+            "persistence": persistence(fs), "history": shell_history(fs), "packages": packages,
             "journal": journals, "assumptions": assumptions}
 
 

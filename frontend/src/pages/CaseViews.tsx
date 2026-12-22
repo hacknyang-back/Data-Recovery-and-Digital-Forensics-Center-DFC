@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtBytes, fmtTs, JOB_NAMES, JobBar, Learn, Prov, STATUS_NAMES, useApi, useCase, useJob, useSt, useT } from "../lib";
+import { api, canPickFile, fmtBytes, fmtTs, JOB_NAMES, JobBar, jobState, Learn, pickFile, Prov, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
 import { Empty, KV, Lens, Page, Panel, Stat, Tabs } from "../ui";
 
 const KIND_ICON: Record<string, string> = { raw: "disk", e01: "disk", pcap: "network", memory: "memory", evtx: "windows", registry: "windows", lnk: "windows", prefetch: "windows", journal: "linux", sqlite: "browser" };
@@ -58,6 +58,7 @@ export function CasesPage() {
 /* ============================================================== Case Workspace */
 export function CasePage() {
   const { t, tt } = useT();
+  const { win, devices } = usePlatform();
   const st = useSt();
   const { c, reload } = useCase();
   const [path, setPath] = useState("");
@@ -86,8 +87,8 @@ export function CasePage() {
         <button className="btn ghost"><Icon name="search" />{t("검색", "Search")}</button>
         {hits && <button type="button" className="btn ghost" onClick={() => setHits(null)}><Icon name="x" /></button>}
       </form>
-      {hits && <Panel title={t(`검색 결과 ${hits.length}개`, `${hits.length} matches`)} icon="search" flush style={{ marginBottom: 14 }}>
-        <div className="scroll" style={{ maxHeight: 260 }}><table className="tbl"><tbody>{hits.map((h, i) => <tr key={i}><td><span className="chip">{h.kind}</span></td><td>{h.text}{h.deleted ? <span className="chip bad" style={{ marginLeft: 6 }}>{t("삭제됨", "deleted")}</span> : null}</td></tr>)}
+      {hits && <Panel title={t(`검색 결과 ${hits.filter((h) => h.kind !== "error").length}개`, `${hits.filter((h) => h.kind !== "error").length} matches`)} icon="search" flush style={{ marginBottom: 14 }}>
+        <div className="scroll" style={{ maxHeight: 260 }}><table className="tbl"><tbody>{hits.map((h, i) => <tr key={i}><td>{h.kind === "error" ? <span className="chip warn">{t("빠졌을 수 있음", "may be incomplete")}</span> : <span className="chip">{h.kind}</span>}</td><td>{h.text}{h.deleted ? <span className="chip bad" style={{ marginLeft: 6 }}>{t("삭제됨", "deleted")}</span> : null}</td></tr>)}
           {!hits.length && <tr><td className="muted">{t("결과 없음", "No matches")}</td></tr>}</tbody></table></div></Panel>}
       <Tabs tabs={[["evidence", t("증거", "Evidence"), c.evidence.length], ["jobs", t("작업", "Jobs"), c.jobs.length], ["notes", t("메모·결론", "Notes"), c.notes.length], ["audit", t("감사 기록", "Audit trail")]]} on={tab} set={setTab} />
       {tab === "evidence" && <div className="stack">
@@ -107,10 +108,13 @@ export function CasePage() {
             e.preventDefault(); setErr("");
             try { await api(`/api/cases/${c.id}/evidence`, { body: { path } }); setPath(""); setTimeout(reload, 300); } catch (x: any) { setErr(x.message); }
           }}>
-            <input className="in mono" style={{ flex: 1 }} aria-label={t("증거 경로", "evidence path")} placeholder={t("이미지·E01·PCAP·메모리·EVTX 경로 또는 장치 (예: /data/usb.dd, /dev/sdb)", "Path to an image, E01, PCAP, memory dump, EVTX, or a device")} value={path} onChange={(e) => setPath(e.target.value)} />
+            <input className="in mono" style={{ flex: 1 }} aria-label={t("증거 경로", "evidence path")} placeholder={win ? t("이미지·E01·PCAP·메모리·EVTX 파일 경로 (예: D:\\evidence\\usb.dd)", "Path to an image, E01, PCAP, memory dump or EVTX file (e.g. D:\\evidence\\usb.dd)")
+              : t("이미지·E01·PCAP·메모리·EVTX 경로 또는 장치 (예: /data/usb.dd, /dev/sdb)", "Path to an image, E01, PCAP, memory dump, EVTX, or a device")} value={path} onChange={(e) => setPath(e.target.value)} />
+            {canPickFile && <button type="button" className="btn ghost" onClick={async () => { const p = await pickFile(); if (p) setPath(p); }}><Icon name="file" />{t("파일 찾기", "Browse")}</button>}
             <button className="btn"><Icon name="plus" />{t("등록", "Add")}</button>
           </form>
-          <p className="muted small" style={{ margin: "8px 0 0" }}><Icon name="lock" size={13} /> {t("장치는 읽기 전용으로만 열립니다. 등록 즉시 해시를 계산하고 연속성 기록이 시작됩니다.", "Devices are opened read-only. Hashing and the custody record start on registration.")}</p>
+          <p className="muted small" style={{ margin: "8px 0 0" }}><Icon name="lock" size={13} /> {devices?.reason ? <>{t("증거 파일은 읽기 전용으로만 열립니다. 등록 즉시 해시를 계산하고 연속성 기록이 시작됩니다.", "Evidence files are opened read-only. Hashing and the custody record start on registration.")}<br />{tt(devices.reason)}</>
+            : t("장치는 읽기 전용으로만 열립니다. 등록 즉시 해시를 계산하고 연속성 기록이 시작됩니다.", "Devices are opened read-only. Hashing and the custody record start on registration.")}</p>
           {err && <p className="err">{err}</p>}
         </Panel>
       </div>}
@@ -183,7 +187,7 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
   const H = Math.max(ev.length, jobs.length, 2) * 46 + 20;
   const y = (i: number, n: number) => 20 + (i + 0.5) * ((H - 20) / Math.max(n, 1));
   const ey = useMemo(() => new Map(ev.map((e, i) => [e.id, y(i, ev.length)])), [ev, H]);
-  const resultOf = (j: any) => j.status !== "done" ? t(...(STATUS_NAMES[j.status] ?? [j.status, j.status])) : j.result?.files ? t(`파일 ${j.result.files.length}개`, `${j.result.files.length} files`)
+  const resultOf = (j: any) => j.status !== "done" || j.gaps ? t(...jobState(j).label) : j.result?.files ? t(`파일 ${j.result.files.length}개`, `${j.result.files.length} files`)
     : j.result?.candidates ? t(`후보 ${j.result.candidates.length}`, `${j.result.candidates.length} candidates`) : j.result?.verify !== undefined ? (j.result.verify ? t("해시 일치", "hash OK") : t("불일치", "mismatch")) : t("완료", "done");
   if (!ev.length) return <p className="muted">{t("증거가 없습니다.", "No evidence.")}</p>;
   const parentOf = (e: any) => ev.find((p) => p.id !== e.id && e.label?.startsWith(p.label + ":"));
@@ -194,8 +198,8 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
         <path d={`M640 ${b} L760 ${b}`} stroke="#2A3A4C" strokeWidth="1.6" />
         <rect x="400" y={b - 15} width="240" height="30" rx="7" fill="#141E29" stroke={j.status === "failed" ? "#D64545" : "#2A3A4C"} />
         <text x="412" y={b + 4} fontSize="12.5" fill="#DCE4EC">{t(...(JOB_NAMES[j.kind] ?? [j.kind, j.kind]))} #{j.id}</text>
-        <rect x="760" y={b - 13} width="230" height="26" rx="13" fill={j.status === "done" ? "rgba(53,208,186,.12)" : "#141E29"} stroke={j.status === "done" ? "#35D0BA" : "#2A3A4C"} />
-        <text x="774" y={b + 4} fontSize="12" fill={j.status === "done" ? "#35D0BA" : "#93A1B1"}>{resultOf(j)}</text></g>; })}
+        <rect x="760" y={b - 13} width="230" height="26" rx="13" fill={j.status === "done" && !j.gaps ? "rgba(53,208,186,.12)" : "#141E29"} stroke={j.gaps ? "#F2B233" : j.status === "done" ? "#35D0BA" : "#2A3A4C"} />
+        <text x="774" y={b + 4} fontSize="12" fill={j.gaps ? "#F2B233" : j.status === "done" ? "#35D0BA" : "#93A1B1"}>{resultOf(j)}</text></g>; })}
     {ev.map((e) => { const p = parentOf(e); if (!p) return null; const a = ey.get(p.id)!, b = ey.get(e.id)!;
       return <path key={"d" + e.id} d={`M20 ${a} C-10 ${a} -10 ${b} 20 ${b}`} transform="translate(0,0)" fill="none" stroke="#8B5CF6" strokeDasharray="4 3" strokeWidth="1.6" />; })}
     {ev.map((e) => { const yy = ey.get(e.id)!; const on = e.id === sel;
@@ -210,8 +214,9 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
 /* ============================================================== Reports */
 export function ReportsPage() {
   const { t } = useT();
-  const { c } = useCase();
+  const { c, pending } = useCase();
   const [k, setK] = useState(0);
+  if (pending) return <Page id="reports">{null}</Page>;
   if (!c) return <Page id="reports"><Panel><Empty title={t("사건을 먼저 여세요", "Open a case first")} action={<a className="btn" href="#/cases">{t("사건 목록", "Cases")}</a>} /></Panel></Page>;
   const withProv = c.jobs.filter((j: any) => j.provenance);
   return (
@@ -230,6 +235,7 @@ export function ReportsPage() {
         </Panel>
         <Panel title={t("출처 기록 (재현용)", "Provenance (for reproduction)")} icon="terminal" sub={t(`작업 ${withProv.length}개`, `${withProv.length} jobs`)}>
           <p className="muted small" style={{ marginTop: 0 }}>{t("보고서의 모든 결과에는 엔진·버전·명령·입력 해시가 붙습니다. 같은 명령을 다시 실행하면 같은 결과가 나와야 합니다.", "Every result in the report carries engine, version, command and input hash. Re-running the command should give the same result.")}</p>
+          {withProv.length > 20 && <p className="muted small">{t("최근 20개만 보입니다. 전체는 보고서에 있습니다.", "The latest 20 are shown; the report has all of them.")}</p>}
           {withProv.slice(0, 20).map((j: any) => <Prov key={j.id} p={j.provenance} label={`#${j.id} ${t(...(JOB_NAMES[j.kind] ?? [j.kind, j.kind]))} — ${j.provenance.engine ?? ""}`} />)}
         </Panel>
       </div>

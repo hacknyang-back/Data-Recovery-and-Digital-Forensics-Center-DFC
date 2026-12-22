@@ -26,6 +26,12 @@ def labs(tmp_path_factory):
             for r in ("lab-windows-user", "lab-linux-server", "lab-linux-desktop")}
 
 
+def test_evtx_says_when_it_stopped_early():
+    r = windows.evtx(need("security.evtx"), limit=100)
+    assert r["cut"] and r["count"] + r["parse_errors"] == 100
+    assert not windows.evtx(need("security.evtx"), limit=2261)["cut"]
+
+
 def test_evtx_real_samples():
     assert len(windows.evtx(need("security.evtx"))["records"]) == 2261
     assert len(windows.evtx(need("system.evtx"))["records"]) == 1601
@@ -171,7 +177,12 @@ def test_e01_roundtrip_identical(tmp_path, labs):
     raw = next(tmp_path.parent.glob("labs*/lab-windows-user.img"))
     e01, _, _ = adapters.ewf_acquire(raw, tmp_path / "w")
     v, _ = adapters.ewf_verify(e01)
-    assert v["ok"] and v["md5_stored"] == disk.hash_file(raw)["md5"]
+    assert v["ok"] and v["md5_stored"] == v["md5_calculated"] == disk.hash_file(raw)["md5"]
+    damaged = tmp_path / "damaged.E01"
+    b = bytearray(Path(e01).read_bytes())
+    b[len(b) // 2] ^= 0xFF
+    damaged.write_bytes(b)
+    assert not adapters.ewf_verify(damaged)[0]["ok"]  # one flipped byte is noticed
     a, b = disk.open_image(raw), disk.open_image(e01)
     g = lambda i: [(d["path"], d["grade"]) for d in disk.deleted_with_recoverability(i, OFF)]
     assert g(a) == g(b) and disk.read_file(a, OFF, g(a) and disk.deleted_with_recoverability(a, OFF)[0]["inode"]) == \

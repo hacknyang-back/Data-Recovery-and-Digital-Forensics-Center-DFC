@@ -9,7 +9,7 @@ Status: `python -m dfc engines` (also the Engines page). Here: **21/23 available
 | libewf (pyewf) | E01 read | LGPL-3.0+ | binding (dynamic) |
 | libewf tools (ewfacquire, ewfverify) | E01 write + verify (Disk Imaging) | LGPL-3.0+ | subprocess (`tools/root`) |
 | PhotoRec / TestDisk | carving; partition cross-check (analyze only, never Write) | GPL-2.0+ | separate process |
-| GNU ddrescue | imaging (`engine: ddrescue`) | GPL-3.0+ | separate process |
+| GNU ddrescue | imaging (`engine: ddrescue`) | GPL-2.0+ | separate process |
 | smartmontools | SMART in triage (devices) | GPL-2.0+ | separate process |
 | ExifTool | metadata, shown beside built-in parsers | Artistic/GPL (Perl) | separate process |
 | foremost | carving comparison | public domain | separate process |

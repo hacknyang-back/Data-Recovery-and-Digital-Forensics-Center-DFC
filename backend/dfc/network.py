@@ -8,7 +8,7 @@ from . import engines
 def _tshark(path, *args, timeout=300):
     exe = engines.require("tshark")["path"]
     cmd = [exe, "-n", "-r", str(path), *args]
-    out = engines.run(cmd, timeout=timeout)  # DFC tool environment: user-level TShark needs its libraries
+    out = engines.run_on(path, cmd, timeout=timeout)  # DFC tool environment: user-level TShark needs its libraries
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip()[:500])
     return cmd, out.stdout

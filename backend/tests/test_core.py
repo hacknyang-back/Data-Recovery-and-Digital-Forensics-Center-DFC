@@ -1,10 +1,12 @@
 import hashlib
+import io
 import json
 import os
+import random
 
 import pytest
 
-from dfc import carve, config, disk, imaging, labfactory, safety, services, templates
+from dfc import carve, config, disk, engines, imaging, labfactory, safety, services, templates
 from dfc.labfactory.fat16 import Fat16Image
 
 
@@ -119,14 +121,77 @@ def test_imaging_refuses_evidence_and_linked_outputs(tmp_path):
     src = tmp_path / "evidence.img"
     original = b"synthetic evidence"
     src.write_bytes(original)
+    def link(p):  # Windows accounts without the symlink privilege: a hard link must be refused just the same
+        try:
+            p.symlink_to(src)
+        except OSError:
+            assert os.name == "nt"
+            os.link(src, p)
     symlink = tmp_path / "symlink.dd"
-    symlink.symlink_to(src)
+    link(symlink)
     hardlink = tmp_path / "hardlink.dd"
     os.link(src, hardlink)
     map_target = tmp_path / "image.dd.map.json"
-    map_target.symlink_to(src)
+    link(map_target)
     for output in (src, symlink, hardlink, tmp_path / "image.dd"):
         with pytest.raises(safety.SafetyError):
             imaging.image(imaging.SimulatedBadReader(src, []), output, src)
     assert src.read_bytes() == original
     assert not (tmp_path / "image.dd").exists()
+
+
+def _superblock(blocks, log, per_group, group=0):
+    b = bytearray(512)
+    for at, v in ((0, 1000), (4, blocks), (20, int(log == 0)), (24, log), (28, log), (32, per_group), (36, per_group)):
+        b[at:at + 4] = v.to_bytes(4, "little")
+    b[56:58], b[90:92] = b"\x53\xef", group.to_bytes(2, "little")
+    return bytes(b)
+
+
+def test_partition_scan_is_not_fooled_by_the_two_byte_ext_magic():
+    """Random data holds the ext magic now and then; an absurd block size there once made the whole scan fail."""
+    img = bytearray(4 << 20)
+    chance = bytearray(b"\x5a" * 512)
+    chance[56:58] = b"\x53\xef"  # block size 1024 << 0x5a5a5a5a
+    img[100 * 512:101 * 512] = chance
+    start = 2048 * 512
+    for at, group in ((1024, 0), ((1 + 512) * 1024, 1), ((1 + 1024) * 1024, 2)):  # primary and two backup copies
+        img[start + at:start + at + 512] = _superblock(3000, 0, 512, group)
+    read = lambda o, n: bytes(img[o:o + n])
+    found = carve.scan_partitions(read, len(img))
+    assert [(c["start_lba"], c["offset"], c["sectors"]) for c in found] == [(2048, start, 6000)]
+    img[start + 1024:start + 1536] = bytes(512)  # the primary is gone: a backup still leads to the start
+    found = carve.scan_partitions(read, len(img))
+    assert [c["start_lba"] for c in found] == [2048] and "백업" in found[0]["evidence"][0]
+
+
+@pytest.mark.skipif(not engines.which("mkfs.ext4"), reason="mkfs.ext4 not installed")
+@pytest.mark.parametrize("args", [
+    ["-t", "ext2", "-b", "1024"], ["-t", "ext4", "-b", "4096", "-g", "2048"], ["-t", "ext4", "-b", "1024", "-O", "meta_bg,^resize_inode"],
+    ["-t", "ext4", "-b", "4096", "-g", "2048", "-O", "64bit"], ["-t", "ext4", "-b", "4096", "-g", "2048", "-O", "sparse_super2"],
+    ["-t", "ext4", "-b", "4096", "-O", "bigalloc", "-C", "16384", "-g", "1024"],
+    ["-t", "ext4", "-b", "1024", "-O", "bigalloc", "-C", "8192", "-g", "1024"]], ids=lambda a: " ".join(a[1:]))
+def test_partition_scan_finds_real_ext_layouts(tmp_path, args):
+    """Images made by mke2fs itself: found by the primary superblock, and by a backup alone once the primary is gone."""
+    size, start = 48 << 20, 1 << 20
+    fs = tmp_path / "fs.img"
+    fs.write_bytes(b"")
+    os.truncate(fs, size)
+    r = engines.run([engines.which("mkfs.ext4"), "-q", "-F", *args, "fs.img"], cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    img = bytearray(start) + fs.read_bytes() + bytearray(start)
+    read = lambda o, n: bytes(img[o:o + n])
+    assert [(c["offset"], c["sectors"]) for c in carve.scan_partitions(read, len(img))] == [(start, size // 512)]
+    img[start + 1024:start + 2048] = bytes(1024)
+    found = carve.scan_partitions(read, len(img))
+    assert [(c["offset"], c["sectors"]) for c in found] == [(start, size // 512)] and "백업" in found[0]["evidence"][0]
+
+
+def test_exact_size_pictures_are_real_pictures():
+    """The Visual Lab export asks for an exact size; the smallest and the exactly fitting ones must still be pictures."""
+    from PIL import Image
+    from dfc.labfactory import artgen
+    for size in [*range(1100, 1420), 1949, 2095, 2358, 9000, 70000, 200000]:
+        data = artgen.named({"path": "A.JPG", "size": size}, random.Random(size))
+        assert len(data) == size
+        Image.open(io.BytesIO(data)).load()

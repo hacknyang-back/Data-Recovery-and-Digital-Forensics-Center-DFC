@@ -61,7 +61,7 @@ export type IconName = keyof typeof P;
 
 export function Icon({ name, size, className }: { name: IconName | string; size?: number; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth="1.75"
+    <svg viewBox="0 0 24 24" width={size ?? "1.15em"} height={size ?? "1.15em"} className={className} fill="none" stroke="currentColor" strokeWidth="1.75"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={P[name] ?? P.file} />
     </svg>

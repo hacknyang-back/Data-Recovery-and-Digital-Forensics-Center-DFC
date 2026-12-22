@@ -137,6 +137,14 @@ cd Data-Recovery-and-Digital-Forensics-Center-DFC
 
 기본 데이터 디렉터리 `./data`에는 사건 DB, 증거 경로, 실습 이미지, 결과물이 저장됩니다. 접근 권한을 제한하고 별도로 백업하세요. 보고서와 내보내기에는 사건 정보, 증거 경로, 분석 결과가 들어갈 수 있습니다.
 
+## Windows 개발판
+
+> 정식 릴리스가 아닙니다. 내려받을 수 있는 배포본은 아직 없고, 소스에서 직접 만들 수 있습니다.
+
+같은 저장소에서 Windows 10/11 x64용 포터블판을 개발하고 있습니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다.
+
+[만드는 방법](docs/windows/BUILD.md) · [설치와 사용](docs/windows/INSTALLATION.md) · [엔진 호환표](docs/windows/ENGINE_COMPATIBILITY.md) · [시험 결과와 한계](docs/windows/VERIFICATION.md) · [로드맵](docs/windows/ROADMAP.md)
+
 ## 기능 전체 목록
 
 | 영역 | 할 수 있는 작업 |
@@ -173,8 +181,8 @@ v0.3.1 검증(2026-12-22, Ubuntu 22.04 VM, sudo 없음). 자세한 내용은 [�
 | 교육 센터 6개 | 1 (Practice) | 4 (Learning, Easy, Investigation, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
 
 다음 순서(확정된 일정은 아닙니다):
-1. 손상 파일 하나가 아티팩트 분석 전체를 멈추지 않게 하고, 기록된 오류와 상한을 화면에 표시
-2. Linux·dpkg·FAT 시각의 시간대 가정 표시, Easy 마법사와 Visual Lab 내보내기 상태 바로잡기
+1. Windows 개발판과 함께 바뀐 공통 코드(손상 파일 허용, 상한과 시간대 가정 표시, 출력 덮어쓰기 차단)를 Linux에서 다시 시험
+2. [Windows판 정식 배포 준비](docs/windows/ROADMAP.md): 코드 서명, 라이선스 확정, 깨끗한 PC 시험
 3. 깨끗한 Ubuntu 24.04 설치 확인, 10 GB 이상 이미지 성능 시험
 4. 새 영역의 학습 콘텐츠(NTFS·ext4·EVTX·메모리), 해시 세트·YARA, Hex 책갈피
 

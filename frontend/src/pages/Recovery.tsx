@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { area } from "../areas";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtBytes, fmtTs, JobBar, Learn, useApi, useCase, useEngines, useSubmit, useT } from "../lib";
+import { api, fmtBytes, Assumptions, fmtTs, JobBar, Learn, useApi, useCase, useEngines, usePlatform, useSubmit, useT } from "../lib";
 import { Drawer, Empty, Grade, GRADE_TEXT, KV, Lens, NeedEvidence, Page, Panel, Seg, Split, Stat, useDebounced, VTable } from "../ui";
 import { BlockMap, HexView, MapLegend, PartitionBar, RecoverMeter, SectorMap, useBlockMap, ZoomToggle } from "../viz";
 
@@ -29,6 +29,14 @@ const fileUrl = (p: string) => `/api/files?path=${encodeURIComponent(p)}`;
 const IMG = /\.(jpe?g|png|gif|bmp|webp)$/i;
 
 /* ============================================================== Disk Explorer */
+/** FAT keeps bare local time: the same card read on a PC in another zone shows other times. */
+function FatTimeNote({ fs }: { fs?: string | null }) {
+  const { timezone } = usePlatform();
+  if (!fs?.includes("FAT") || !timezone) return null;
+  return <Assumptions items={[{ ko: `FAT에는 시간대가 기록되지 않습니다. 이 PC의 시간대(${timezone}) 시각으로 보고 UTC로 바꿨습니다. 기록한 기기의 시간대가 다르면 그만큼 어긋납니다.`,
+    en: `FAT records no time zone. Times were read as this PC's zone (${timezone}) and converted to UTC; they are off by the difference if the recording device used another zone.` }]} />;
+}
+
 export function DiskPage() {
   const { t, tt } = useT();
   const { fs, offsets, off, setOff, evId } = useFs();
@@ -59,6 +67,7 @@ export function DiskPage() {
       {d && !d.pcap && <div className="stack">
         <Learn link="c-filesystems">{t("파일시스템은 디스크를 같은 크기의 블록(클러스터)으로 나누고, 어느 블록이 어느 파일의 것인지 메타데이터에 기록합니다. 삭제하면 기록만 '비어 있음'으로 바뀌고, 데이터는 다른 파일이 그 블록을 쓸 때까지 남습니다.",
           "A file system splits the disk into equal blocks (clusters) and records which blocks belong to which file. Deleting only marks the record as free; the data stays until another file reuses those blocks.")}</Learn>
+        <FatTimeNote fs={fsInfo?.fs} />
         <Lens title={t("디스크 렌즈", "Disk lens")} sub={`${d.volume.scheme ?? t("파티션 테이블 없음", "no partition table")} · ${fmtBytes(d.size)} · ${d.volume.partitions.length} ${t("영역", "regions")}`}
           right={<FsPick offsets={offsets} off={off} setOff={setOff} />}>
           <PartitionBar size={d.size} parts={d.volume.partitions} bs={d.volume.block_size} current={off} onPick={setOff} />
@@ -162,6 +171,7 @@ export function DeletedPage() {
         <div className="row"><FsPick offsets={offsets} off={off} setOff={setOff} /><span className="spacer" />
           {del.loading && <span className="muted small"><Cat mood="scan" size={26} /> {t("메타데이터와 블록 상태 대조 중…", "Matching metadata to block state…")}</span>}</div>
         {del.error && <p className="err">{del.error}</p>}
+        <FatTimeNote fs={offsets.find((f: any) => f.offset === off)?.fs} />
         {del.data && <>
           <div className="grid4">{["A", "B", "C", "D"].map((g) => {
             const on = gf.includes(g);

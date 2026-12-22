@@ -39,10 +39,11 @@ const SimFrame = ({ children }: { children: React.ReactNode }) => {
 
 /* ---------- FAT simulation: same allocation rules as the Lab Image Factory (lowest free first) ---------- */
 type File = { id: number; name: string; clusters: number[]; size: number; deleted: boolean; color: string };
-type S = { fat: number[]; owner: (number | null)[]; content: (number | null)[]; files: File[]; trim: boolean; log: [string, string]; nextId: number };
+type S = { fat: number[]; owner: (number | null)[]; content: (number | null)[]; files: File[]; trim: boolean; log: [string, string]; nextId: number;
+  ops: any[] };  // what the Lab Image Factory must replay to reach exactly this state (rewinding rewinds it too)
 const N = 32, EOC = 0xffff;
 const COLORS = ["#4C78B5", "#35D0BA", "#F2B233", "#C3A9FF", "#8FB41F", "#FF8A8A", "#8DB4FF", "#E07B2E"];
-const init: S = { fat: Array(N).fill(0), owner: Array(N).fill(null), content: Array(N).fill(null), files: [], trim: false, log: ["빈 볼륨 (클러스터 2–33)", "Empty volume (clusters 2–33)"], nextId: 1 };
+const init: S = { fat: Array(N).fill(0), owner: Array(N).fill(null), content: Array(N).fill(null), files: [], trim: false, log: ["빈 볼륨 (클러스터 2–33)", "Empty volume (clusters 2–33)"], nextId: 1, ops: [] };
 
 function alloc(s: S, n: number, gap: number) {
   const got: number[] = []; let skip = 0;
@@ -75,12 +76,13 @@ function FatSim() {
   const [name, setName] = useState("PHOTO.JPG");
   const [size, setSize] = useState(4);
   const [frag, setFrag] = useState(false);
-  const [ops, setOps] = useState<any[]>([]);
   const [exportMsg, setExportMsg] = useState<any>(null);
   const [warn, setWarn] = useState("");
+  const [busy, setBusy] = useState(false);
   const s = hist[at];
   const prev = hist[at - 1];
-  const push = (n: S, op?: any) => { setHist([...hist.slice(0, at + 1), n]); setAt(at + 1); if (op) setOps([...ops.slice(0, at), op]); setWarn(""); };
+  const go = (i: number) => { setAt(i); setExportMsg(null); setWarn(""); };  // the export note belongs to the state it was made from
+  const push = (n: Omit<S, "ops">, op?: any) => { setHist([...hist.slice(0, at + 1), { ...n, ops: op ? [...s.ops, op] : s.ops }]); go(at + 1); };
   const create = () => {
     const nm = name.toUpperCase();
     if (!/^[A-Z0-9_~-]{1,8}(\.[A-Z0-9]{1,3})?$/.test(nm)) return setWarn(t("8.3 형식 이름을 쓰세요 (예: PHOTO.JPG)", "Use an 8.3 name (e.g. PHOTO.JPG)"));
@@ -127,7 +129,7 @@ function FatSim() {
         <div className="stack">
           <div className="row">
             <input className="in mono" style={{ width: 130 }} value={name} onChange={(e) => setName(e.target.value)} aria-label={t("파일 이름", "file name")} />
-            <label className="row small">{t("크기", "Size")} <input className="in" type="number" min={1} max={12} value={size} onChange={(e) => setSize(+e.target.value)} style={{ width: 64 }} /> {t("클러스터", "clusters")}</label>
+            <label className="row small">{t("크기", "Size")} <input className="in" type="number" min={1} max={12} value={size} onChange={(e) => setSize(Math.max(1, Math.min(12, Math.round(+e.target.value) || 1)))} style={{ width: 64 }} /> {t("클러스터", "clusters")}</label>
             <label className="row small"><input type="checkbox" checked={frag} onChange={(e) => setFrag(e.target.checked)} />{t("조각나게 저장", "fragmented")}</label>
             <button className="btn" onClick={create}><Icon name="plus" />{t("파일 만들기", "Create file")}</button>
             <button className="btn danger" disabled={!selFile || selFile.deleted} onClick={() => sel && del(sel)}><Icon name="undelete" />{t("선택 파일 삭제", "Delete selected")}</button>
@@ -135,9 +137,9 @@ function FatSim() {
           </div>
           {warn && <p className="err" style={{ margin: 0 }}>{warn}</p>}
           <div className="row">
-            <button className="btn ghost small" disabled={at === 0} onClick={() => setAt(at - 1)}><Icon name="back" />{t("되감기", "Rewind")}</button>
-            <input type="range" min={0} max={hist.length - 1} value={at} onChange={(e) => setAt(+e.target.value)} aria-label={t("단계", "step")} style={{ flex: 1 }} />
-            <button className="btn ghost small" disabled={at === hist.length - 1} onClick={() => setAt(at + 1)}>{t("앞으로", "Forward")}<Icon name="chev" /></button>
+            <button className="btn ghost small" disabled={at === 0} onClick={() => go(at - 1)}><Icon name="back" />{t("되감기", "Rewind")}</button>
+            <input type="range" min={0} max={hist.length - 1} value={at} onChange={(e) => go(+e.target.value)} aria-label={t("단계", "step")} style={{ flex: 1 }} />
+            <button className="btn ghost small" disabled={at === hist.length - 1} onClick={() => go(at + 1)}>{t("앞으로", "Forward")}<Icon name="chev" /></button>
             <span className="mono small">{t("단계", "step")} {at}/{hist.length - 1}</span>
           </div>
           <div className="learn" style={{ margin: 0 }}><Icon name="info" /><span>{t(...s.log)}</span></div>
@@ -179,10 +181,13 @@ function FatSim() {
       </div>
       <Panel style={{ marginTop: 14 }}>
         <div className="row">
-          <button className="btn" disabled={!ops.length || at === 0} onClick={async () => {
-            const r = await api("/api/labs/custom", { body: { ops: ops.slice(0, at) } });
-            st.setCaseId(r.case_id); st.setEvId(r.evidence_id); st.refresh();
-            setExportMsg(r);
+          <button className="btn" disabled={!s.ops.length || busy} onClick={async () => {
+            setBusy(true); setWarn("");
+            try {
+              const r = await api("/api/labs/custom", { body: { ops: s.ops } });
+              st.setCaseId(r.case_id); st.setEvId(r.evidence_id); st.refresh();
+              setExportMsg(r);
+            } catch (e: any) { setWarn(e.message); } finally { setBusy(false); }
           }}><Icon name="disk" />{t("이 상태를 실제 FAT16 이미지로 내보내기", "Export this state as a real FAT16 image")}</button>
           <span className="muted small">{t("시뮬레이션과 같은 할당 규칙으로 진짜 디스크 이미지를 만들어 실습 사건에 넣습니다.", "Builds a real disk image with the same allocation rules and adds it to a training case.")}</span>
         </div>

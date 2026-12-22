@@ -19,6 +19,8 @@ type A = ReturnType<typeof useArtifacts>;
 function RunBar({ a, label, note }: { a: A; label: string; note?: ReactNode }) {
   const { t } = useT();
   if (!a.evId) return null;
+  const errors: string[] = (a.data?.partitions ?? []).flatMap((p: any) => p.errors ?? []);
+  const limits: string[] = [...(a.data?.limits ?? []), ...(a.data?.partitions ?? []).flatMap((p: any) => p.limits ?? [])];
   return <>
     <Panel>
       <div className="row">
@@ -30,6 +32,10 @@ function RunBar({ a, label, note }: { a: A; label: string; note?: ReactNode }) {
       {a.err && <p className="err">{a.err}</p>}
       <JobBar job={a.job} />
     </Panel>
+    {errors.length > 0 && <Panel title={t(`읽지 못한 항목 ${errors.length}개`, `${errors.length} items could not be read`)} icon="alert">
+      <p className="muted small">{t("아래 항목은 결과에 들어 있지 않습니다. 나머지는 정상적으로 분석했습니다.", "These are missing from the results below; everything else was analyzed.")}</p>
+      <div className="scroll" style={{ maxHeight: 160 }}>{errors.map((e, i) => <div key={i} className="mono small" style={{ overflowWrap: "anywhere" }}>{e}</div>)}</div></Panel>}
+    {limits.map((x) => <p key={x} className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="info" />{t("상한", "Limit")}</span> {x}</p>)}
     {!a.loading && !a.data && a.job?.status !== "running" && <Panel><Empty mood="idle" title={t("아직 분석 결과가 없습니다", "No results yet")}>{t("위 버튼으로 실제 엔진 분석을 실행하세요. 결과는 사건에 저장되고 타임라인에 이벤트가 쌓입니다.", "Run the real-engine analysis above. Results are stored in the case and events go to the timeline.")}</Empty></Panel>}
   </>;
 }
@@ -38,8 +44,13 @@ const Flag = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <
 const M = ({ children }: { children: ReactNode }) => <span className="mono">{children}</span>;
 
 function Table({ head, rows, empty, max = 480 }: { head: ReactNode[]; rows: ReactNode[][]; empty?: string; max?: number }) {
-  return <div className="scroll" style={{ maxHeight: max }}><table className="tbl"><thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-    <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>
+  const { t } = useT();
+  const STEP = 200;  // logs hold tens of thousands of rows: draw what is reached by scrolling, not all of them at once
+  const [n, setN] = useState(STEP);
+  const more = rows.length - n;
+  return <div className="scroll" style={{ maxHeight: max }} onScroll={(e) => { const b = e.currentTarget; if (more > 0 && b.scrollTop + b.clientHeight > b.scrollHeight - 600) setN(n + STEP); }}><table className="tbl"><thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+    <tbody>{(more > 0 ? rows.slice(0, n) : rows).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>
+    {more > 0 && <button className="btn ghost small" style={{ margin: 10 }} onClick={() => setN(n + STEP)}>{t(`${rows.length.toLocaleString()}개 중 ${n.toLocaleString()}개 표시 · 더 보기`, `${n.toLocaleString()} of ${rows.length.toLocaleString()} shown · more`)}</button>}
     {!rows.length && empty && <p className="muted" style={{ padding: "12px 10px", margin: 0 }}>{empty}</p>}</div>;
 }
 
@@ -194,7 +205,8 @@ function RegistryView({ r }: { r: any }) {
   return <Panel title={`${t("레지스트리", "Registry")} · ${r.hive_type ?? ""}`} icon="layers" sub={t("regipy 플러그인 결과", "regipy plugin output")}>
     {Object.entries(r.plugins ?? {}).map(([name, v]: any) => <details key={name} style={{ borderBottom: "1px solid var(--border)", padding: "6px 0" }}>
       <summary><b>{name}</b> <span className="muted">{Array.isArray(v) ? `${v.length} ${t("항목", "entries")}` : ""}</span></summary>
-      <div className="prov">{JSON.stringify(v, null, 1).slice(0, 20000)}</div></details>)}
+      <div className="prov">{JSON.stringify(v, null, 1).slice(0, 20000)}</div>
+      {JSON.stringify(v, null, 1).length > 20000 && <p className="muted small">{t("앞부분만 보입니다. 전체는 사건 JSON 내보내기에 있습니다.", "Only the beginning is shown; the case JSON export has all of it.")}</p>}</details>)}
   </Panel>;
 }
 
@@ -222,6 +234,9 @@ export function LinuxPage() {
 function LinuxPart({ L }: { L: any }) {
   const { t, tt } = useT();
   const [tab, setTab] = useState("auth");
+  const [allBrute, setAllBrute] = useState(false);
+  // a public server collects hundreds of these: the ones that got in come first, then the most persistent
+  const brute = useMemo(() => [...L.brute_force].sort((a: any, b: any) => +!!b.then_success.length - +!!a.then_success.length || b.failures - a.failures), [L]);
   const sus = L.persistence.filter((x: any) => x.suspicious).length + L.history.filter((x: any) => x.suspicious).length;
   const inferred = L.auth.filter((e: any) => e.year_inferred).length;
   return <>
@@ -234,11 +249,12 @@ function LinuxPart({ L }: { L: any }) {
       </div>
       {L.assumptions.map((x: any) => <p key={tt(x)} className="small" style={{ margin: "10px 0 0" }}><span className="chip warn"><Icon name="info" />{t("가정", "Assumption")}</span> {tt(x)}</p>)}
     </Panel>
-    {L.brute_force.map((b: any) => <div key={b.ip} className="panel pad" style={{ boxShadow: "inset 4px 0 0 var(--danger)" }}>
+    {(allBrute ? brute : brute.slice(0, 5)).map((b: any) => <div key={b.ip} className="panel pad" style={{ boxShadow: "inset 4px 0 0 var(--danger)" }}>
       <div className="row"><Icon name="alert" /><b>{t("무차별 대입", "Brute force")} · <M>{b.ip}</M></b><span className="chip bad">{t(`실패 ${b.failures}회`, `${b.failures} failures`)}</span>
         {b.then_success.length > 0 && <span className="chip bad">{t("이후 로그인 성공", "then logged in")}: {b.then_success.join(", ")}</span>}</div>
       <p className="small muted" style={{ margin: "6px 0 0" }}>{t("시도한 계정", "Users tried")}: {b.users_tried.join(", ")} · <M>{fmtTs(b.first)}</M> – <M>{fmtTs(b.last)}</M></p>
     </div>)}
+    {brute.length > 5 && !allBrute && <button className="btn ghost small" style={{ justifySelf: "start" }} onClick={() => setAllBrute(true)}>{t(`무차별 대입 주소 ${brute.length}개 모두 보기`, `Show all ${brute.length} brute-force addresses`)}</button>}
     <Tabs tabs={[["auth", t("인증", "Auth"), L.auth.length], ["acct", t("계정", "Accounts"), L.accounts.length], ["pers", t("지속성", "Persistence"), L.persistence.length],
       ["hist", t("셸 히스토리", "Shell history"), L.history.length], ["pkg", t("패키지", "Packages"), L.packages.length], ...(L.journal.length ? [["jrnl", t("저널", "Journal"), L.journal.length] as [string, string, number]] : [])]} on={tab} set={setTab} />
     <Panel flush>
@@ -298,7 +314,7 @@ export function MemoryPage() {
           <Stat label={t("숨김·종료 (psscan만)", "Hidden/exited (psscan only)")} value={m.results.hidden === null ? "—" : hidden.size} tone={hidden.size ? "var(--warn)" : undefined}
             sub={m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않음", "not compared: pslist or psscan failed") : undefined} />
           <Stat label={t("인젝션 의심 (malfind)", "Injection hints (malfind)")} value={(m.results["windows.malfind"] ?? []).length} tone={(m.results["windows.malfind"] ?? []).length ? "var(--danger)" : undefined} />
-          <Stat label="IOC" value={`${m.ioc.urls.length} URL · ${m.ioc.ipv4.length} IP`} sub={t(`PE 헤더 ${m.ioc.pe_headers}`, `${m.ioc.pe_headers} PE headers`)} />
+          <Stat label="IOC" value={`${(m.ioc.totals?.urls ?? m.ioc.urls.length).toLocaleString()} URL · ${(m.ioc.totals?.ipv4 ?? m.ioc.ipv4.length).toLocaleString()} IP`} sub={t(`PE 헤더 ${m.ioc.pe_headers}`, `${m.ioc.pe_headers} PE headers`)} />
         </div>
         <div className="grid2" style={{ gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)" }}>
           <Lens title={t("프로세스 트리", "Process tree")} sub={t("주황 = psscan에만 보임 · 이름을 누르면 상세", "amber = only seen by psscan · click a name for details")} bodyStyle={{ maxHeight: 560, overflow: "auto" }}>
@@ -314,14 +330,15 @@ export function MemoryPage() {
                 : t("pslist와 psscan이 일치합니다", "pslist and psscan agree")} max={260} />
             </Panel>}
             <Panel title="IOC" icon="search" sub={t("심볼 없이 메모리 전체를 바이트 스캔", "byte scan of the whole image, no symbols needed")}
-              right={<label className="row small"><input type="checkbox" checked={low} onChange={(e) => setLow(e.target.checked)} />{t(`낮은 신뢰도 IP도 보기 (${(m.ioc.ipv4_low ?? []).length})`, `Show low-confidence IPs (${(m.ioc.ipv4_low ?? []).length})`)}</label>} flush>
+              right={<label className="row small"><input type="checkbox" checked={low} onChange={(e) => setLow(e.target.checked)} />{t(`낮은 신뢰도 IP도 보기 (${m.ioc.totals?.ipv4_low ?? (m.ioc.ipv4_low ?? []).length})`, `Show low-confidence IPs (${m.ioc.totals?.ipv4_low ?? (m.ioc.ipv4_low ?? []).length})`)}</label>} flush>
               {Array.isArray(m.ioc.ipv4[0]) && <div className="learn" style={{ margin: 12 }}><Icon name="alert" /><span>{t("이 결과는 IP 신뢰도 분류(v0.3) 이전에 만들어졌습니다. '다시 분석'을 누르면 OID 같은 오탐(x.y.0.0, 2.5.29.x)이 낮은 신뢰도로 분리됩니다.",
                 "This result predates IP confidence scoring (v0.3). Analyze again to separate OID-like false positives (x.y.0.0, 2.5.29.x) as low confidence.")}</span></div>}
+              {capped(m.ioc).length > 0 && <p className="small" style={{ margin: 12 }}><span className="chip warn"><Icon name="info" />{t("일부만 표시", "Shortened")}</span> {t("자주 나온 순서로 앞부분만 저장했습니다", "Only the most frequent values were kept")}: {capped(m.ioc).map(([k, kept, all]) => `${k} ${kept.toLocaleString()} / ${all.toLocaleString()}`).join(" · ")}</p>}
               <Table max={300} head={["IPv4", "n", t("신뢰도", "Confidence"), t("이유", "Why")]}
                 rows={[...m.ioc.ipv4, ...(low ? m.ioc.ipv4_low ?? [] : [])].map((x: any) => Array.isArray(x) ? [<M>{x[0]}</M>, x[1], "", ""]
                   : [<M>{x.ip}</M>, x.n, <span className={`chip ${x.confidence === "high" ? "ok" : "warn"}`}>{x.confidence === "high" ? t("높음", "high") : t("낮음", "low")}</span>, <span className="small muted">{tt(x.why)}</span>])} />
-              <Table max={220} head={["URL", "n"]} rows={m.ioc.urls.slice(0, 30).map(([u, n]: any) => [<M>{u}</M>, n])} />
-              {m.ioc.emails?.length > 0 && <Table max={160} head={["E-mail", "n"]} rows={m.ioc.emails.slice(0, 20).map(([u, n]: any) => [<M>{u}</M>, n])} />}
+              <Table max={220} head={["URL", "n"]} rows={m.ioc.urls.map(([u, n]: any) => [<M>{u}</M>, n])} />
+              {m.ioc.emails?.length > 0 && <Table max={160} head={["E-mail", "n"]} rows={m.ioc.emails.map(([u, n]: any) => [<M>{u}</M>, n])} />}
             </Panel>
           </div>
         </div>
@@ -335,6 +352,12 @@ export function MemoryPage() {
       </>}
     </div>
   </Page>;
+}
+
+/** IOC lists that hold fewer values than the scan found: [name, kept, found]. Results from before v0.3.1 have no totals: 50 was the cap. */
+function capped(ioc: any): [string, number, number][] {
+  const names: [string, string][] = [["URL", "urls"], ["IPv4", "ipv4"], ["IPv4 low", "ipv4_low"], ["E-mail", "emails"]];
+  return names.map(([n, k]): [string, number, number] => [n, (ioc[k] ?? []).length, ioc.totals?.[k] ?? (ioc[k] ?? []).length]).filter(([, kept, all]) => kept < all);
 }
 
 function Proc({ n, depth = 0, hidden, pick, sel }: { n: any; depth?: number; hidden: Set<number>; pick: (pid: number) => void; sel?: number }) {

@@ -1,5 +1,8 @@
 # Test report — 2026-12-22 (v0.3.1)
 
+> Windows development build (0.3.1-windows-dev1, not released): results are in [windows/VERIFICATION.md](windows/VERIFICATION.md).
+> The shared code changed for it has **not** been run on Linux yet, so everything below describes v0.3.1 only.
+
 Environment of the v0.3.0 sections: Ubuntu 22.04.5 (VMware), 2 vCPU, 3.8 GiB RAM, Python 3.10.12, TSK 4.15.0, TShark 3.6.2,
 PhotoRec/TestDisk 7.1, GNU ddrescue 1.26, Volatility 3 2.28.2.
 

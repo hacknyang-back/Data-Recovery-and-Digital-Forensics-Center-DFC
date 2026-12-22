@@ -1,5 +1,6 @@
 """Background jobs: progress, cancel, interrupt-safe state, resume (for kinds that support it)."""
 import json
+import sqlite3
 import threading
 import time
 import traceback
@@ -9,6 +10,7 @@ from . import db
 KINDS = {}  # kind -> fn(params, ctx) -> (result, provenance)
 CANCELLABLE = {}  # kind -> True or fn(params) -> bool: only kinds that really check ctx.should_stop()
 _stops: dict[int, threading.Event] = {}
+_unsaved: dict[int, dict] = {}  # how a job ended, while the database cannot take it (disk full)
 _submit_lock = threading.Lock()
 
 
@@ -34,6 +36,7 @@ class Ctx:
     def __init__(self, job_id):
         self.id = job_id
         self._last = 0.0
+        self._stop = _stops.get(job_id) or threading.Event()
         self.stopped = False  # True only once the kind itself saw the stop request
 
     def progress(self, p, msg=None):
@@ -44,7 +47,7 @@ class Ctx:
                   (round(p, 4), msg, now, self.id))
 
     def should_stop(self):
-        if _stops[self.id].is_set():
+        if self._stop.is_set():
             self.stopped = True
         return self.stopped
 
@@ -74,15 +77,26 @@ def submit(kind_name, params, case_id=None, reuse=False):
 
 
 def _start(jid):
-    _stops[jid] = threading.Event()
+    with _submit_lock:
+        _stops[jid] = threading.Event()
     threading.Thread(target=_run, args=(jid,), daemon=True, name=f"dfc-job-{jid}").start()
 
 
 def _run(jid):
+    stop = _stops[jid]
+    try:
+        _work(jid)
+    finally:  # an event is an operating-system handle on Windows; the job may already have been resumed with a new one
+        with _submit_lock:
+            if _stops.get(jid) is stop:
+                del _stops[jid]
+
+
+def _work(jid):
     job = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
-    db.ex("UPDATE jobs SET status='running', updated=? WHERE id=?", (time.time(), jid))
     ctx = Ctx(jid)
     try:
+        db.ex("UPDATE jobs SET status='running', updated=? WHERE id=?", (time.time(), jid))
         result, prov = KINDS[job["kind"]](json.loads(job["params"]), ctx)
         # "cancelled" only when the kind actually stopped early; a job that ran to the end is done
         status = "cancelled" if ctx.stopped else "done"
@@ -90,13 +104,28 @@ def _run(jid):
               (status, 1.0 if status == "done" else None, json.dumps(result, default=str), json.dumps(prov),
                time.time(), jid))
     except Cancelled:
-        db.ex("UPDATE jobs SET status='cancelled', progress=NULL, message=?, updated=? WHERE id=?",
-              ("stopped before a result", time.time(), jid))
+        _until_saved(jid, lambda: db.ex("UPDATE jobs SET status='cancelled', progress=NULL, message=?, updated=? WHERE id=?",
+                                        ("stopped before a result", time.time(), jid)),
+                     status="cancelled", progress=None, message="stopped before a result")
     except Exception as e:  # failure reason is shown to the user, never swallowed
-        db.ex("UPDATE jobs SET status='failed', message=?, updated=? WHERE id=?",
-              (f"{type(e).__name__}: {e}", time.time(), jid))
         traceback.print_exc()
-    db.audit(job["case_id"], "job.finish", job=jid, kind=job["kind"])
+        why = f"{type(e).__name__}: {e}"
+        _until_saved(jid, lambda: db.ex("UPDATE jobs SET status='failed', message=?, updated=? WHERE id=?", (why, time.time(), jid)),
+                     status="failed", message=why)
+    _until_saved(jid, lambda: db.audit(job["case_id"], "job.finish", job=jid, kind=job["kind"]))
+
+
+def _until_saved(jid, save, **state):
+    """Store how a job ended. On a full disk even that fails, and the job would look 'running' until the next start:
+    get() reports the remembered state at once, and it is written as soon as there is room."""
+    while True:
+        try:
+            save()
+            _unsaved.pop(jid, None)
+            return
+        except sqlite3.Error:
+            _unsaved[jid] = state or _unsaved.get(jid, {})
+            time.sleep(1)
 
 
 def cancel(jid):
@@ -128,12 +157,34 @@ def recover_after_restart():
     db.ex("UPDATE jobs SET status='interrupted', message='process restarted' WHERE status IN ('running','queued')")
 
 
+def gaps(result):
+    """What a finished job could not read or left out, as text. A result with gaps is never shown as plain 'done'."""
+    if not isinstance(result, dict):
+        return []
+    parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
+    out = [*(result.get("limits") or []), *(x for p in parts for k in ("errors", "limits") for x in p.get(k) or [])]
+    memory = result.get("memory")
+    if isinstance(memory, dict):
+        out += [f"{plugin}: {why}" for plugin, why in (memory.get("errors") or {}).items()]
+    return out
+
+
+def assumptions(result):
+    """What had to be assumed to state a time in UTC (FAT and syslog carry no time zone)."""
+    if not isinstance(result, dict):
+        return []
+    parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
+    return [*(result.get("assumptions") or []), *(a for p in parts for a in (p.get("linux") or {}).get("assumptions") or [])]
+
+
 def get(jid):
     j = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
     if j:
+        j.update(_unsaved.get(jid, {}))
         for k in ("params", "result", "provenance"):
             j[k] = json.loads(j[k]) if j[k] else None
         j["cancellable"] = cancellable(j["kind"], j["params"] or {})
+        j["gaps"], j["assumptions"] = len(gaps(j["result"])), assumptions(j["result"])
     return j
 
 

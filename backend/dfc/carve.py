@@ -67,11 +67,28 @@ def carve_to_dir(src_path, out_dir, **kw):
     results = []
     for i, hit in enumerate(carve(img.read, img.get_size(), **kw)):
         dst = safety.safe_join(out, f"{i:05d}_{hit['offset']:#x}.{hit['type']}")
-        safety.check_output_file(dst, src_path)
-        dst.write_bytes(hit.pop("data"))
+        safety.write_result(dst, hit.pop("data"), src_path)
         hit["out"] = str(dst)
         results.append(hit)
     return results
+
+
+def _ext_superblock(sb, off):
+    """Geometry of an ext2/3/4 superblock found where a file system starting at `off` would have it, or None.
+    The magic alone is two bytes and turns up by chance about once per 64 MiB of random data, so the fields must agree too."""
+    if sb[56:58] != b"\x53\xef":
+        return None
+    inodes, blocks, first, log, clog, per_group, clusters = (int.from_bytes(sb[i:i + 4], "little") for i in (0, 4, 20, 24, 28, 32, 36))
+    # allocation clusters are single blocks unless the file system was made with bigalloc
+    if log > 6 or not log <= clog <= log + 15 or not inodes or not blocks or first != (log == clog == 0) \
+            or not 0 < clusters <= 8 * (1024 << log) or per_group != clusters << (clog - log):
+        return None
+    if int.from_bytes(sb[96:100], "little") & 0x80:  # 64-bit block numbers
+        blocks |= int.from_bytes(sb[336:340], "little") << 32
+    bsz, group = 1024 << log, int.from_bytes(sb[90:92], "little")
+    # a backup copy names its block group, which leads back to where the file system really starts
+    start = off if group == 0 else off + 1024 - (first + group * per_group) * bsz
+    return {"start": start, "sectors": blocks * bsz // 512, "group": group}
 
 
 def scan_partitions(read, size, step=512):
@@ -95,14 +112,16 @@ def scan_partitions(read, size, step=512):
                         "label": s[43:54].decode(errors="replace").strip() if fsname != "FAT32" else
                         s[71:82].decode(errors="replace").strip()}
         else:
-            sb = read(off + 1024, 512) if lba % 2 == 0 and off + 1536 <= size else b""
-            if sb[56:58] == b"\x53\xef":
-                bsz = 1024 << int.from_bytes(sb[24:28], "little")
-                cand = {"fs": "ext2/3/4", "sectors": int.from_bytes(sb[4:8], "little") * bsz // 512}
+            sb = _ext_superblock(read(off + 1024, 512), off) if lba % 2 == 0 and off + 1536 <= size else None
+            if sb and sb["start"] >= 0 and not any(c["offset"] == sb["start"] for c in found):
+                cand = {"fs": "ext2/3/4", "sectors": sb["sectors"], "start_lba": sb["start"] // step, "offset": sb["start"]}
+                if sb["group"]:
+                    cand["evidence"] = [f"백업 슈퍼블록(블록 그룹 {sb['group']}, LBA {(off + 1024) // step})에서 시작 위치를 계산 / start computed from a backup superblock"]
         if cand:
-            cand.update(start_lba=lba, offset=off)
+            cand = {"start_lba": lba, "offset": off, **cand}
             # Evidence: boot sector's hidden-sectors field agreeing with its position is strong confirmation
-            cand["evidence"] = ["부트 섹터 시그니처 55AA"] if cand["fs"] != "ext2/3/4" else ["ext 슈퍼블록 매직 0xEF53"]
+            cand["evidence"] = cand.get("evidence") or \
+                (["부트 섹터 시그니처 55AA"] if cand["fs"] != "ext2/3/4" else ["ext 슈퍼블록 매직 0xEF53과 구조 일치"])
             if cand.get("hidden") == lba:
                 cand["evidence"].append(f"hidden sectors 필드({lba})가 실제 위치와 일치")
             cand["confidence"] = "high" if len(cand["evidence"]) > 1 else "medium"

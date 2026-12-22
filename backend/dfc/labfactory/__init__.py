@@ -76,7 +76,8 @@ def build(recipe, out_dir=None):
         path, manifest = multifs.build(recipe, GENERATORS, out_dir)
         manifest.update(id=recipe["id"], seed=recipe["seed"], image_size=path.stat().st_size,
                         image_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-        (out_dir / f"{recipe['id']}.manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False))
+        (out_dir / f"{recipe['id']}.manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False),
+                                                             encoding="utf-8")
         return path, manifest
     rng = random.Random(recipe["seed"])
     fs = Fat16Image(size_mb=recipe.get("size_mb", 16), volid=rng.getrandbits(32), label=recipe.get("label", "DFCLAB"))
@@ -113,7 +114,8 @@ def build(recipe, out_dir=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{recipe['id']}.img"
     path.write_bytes(img)
-    (out_dir / f"{recipe['id']}.manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False))
+    (out_dir / f"{recipe['id']}.manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False),
+                                                         encoding="utf-8")
     return path, manifest
 
 

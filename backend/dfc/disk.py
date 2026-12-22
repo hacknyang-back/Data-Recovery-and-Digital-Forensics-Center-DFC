@@ -31,8 +31,33 @@ class EwfImg(pytsk3.Img_Info):
         return self._h.get_media_size()
 
 
+class FileImg(pytsk3.Img_Info):
+    r"""Plain image read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
+    for a raw device and reports a nonsense size."""
+
+    def __init__(self, path):
+        self._f = open(path, "rb")
+        self._size = os.fstat(self._f.fileno()).st_size
+        super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
+
+    def close(self):
+        self._f.close()
+
+    def read(self, offset, size):
+        self._f.seek(offset)
+        return self._f.read(size)
+
+    def get_size(self):
+        return self._size
+
+
 def open_image(path):
     p = str(path)
+    safety.unchanged_link(p)
+    if safety.IS_WINDOWS:
+        safety.require_device_access(p)
+        if p.startswith("\\\\?\\") and not p.lower().endswith((".e01", ".ex01")):
+            return FileImg(p)
     if p.lower().endswith((".e01", ".ex01")):
         return EwfImg(p)
     return pytsk3.Img_Info(p)
@@ -66,6 +91,7 @@ def image_kind(path):
 
 
 def hash_file(path, algos=("md5", "sha1", "sha256"), progress=None, chunk=4 << 20, should_stop=None, size=None):
+    safety.unchanged_link(path)
     hs = {a: hashlib.new(a) for a in algos}
     total = size or os.path.getsize(path) or 1  # block devices report 0 here; callers pass the evidence size
     done = 0
@@ -180,8 +206,12 @@ def _resident(f):
     return False
 
 
-def walk(fs, limit=200_000):
-    """Yield (path, File, name_flags) for every entry incl. deleted, guarding loops/huge trees."""
+WALK_LIMIT = 200_000
+
+
+def walk(fs, limit=WALK_LIMIT, limits=None):
+    """Yield (path, File, name_flags) for every entry incl. deleted, guarding loops/huge trees. Reaching the limit is
+    noted in `limits` when the caller passes a list."""
     seen = set()
     stack = [("", fs.open_dir(inode=fs.info.root_inum))]
     n = 0
@@ -201,6 +231,8 @@ def walk(fs, limit=200_000):
             yield path, f
             n += 1
             if n >= limit:
+                if limits is not None:
+                    limits.append(f"항목이 많아 처음 {limit:,}개까지만 살펴봤습니다 / only the first {limit:,} entries were examined")
                 return
             if f.info.meta.type == pytsk3.TSK_FS_META_TYPE_DIR and f.info.meta.addr not in seen:
                 seen.add(f.info.meta.addr)
@@ -221,9 +253,9 @@ def _entry(path, f):
     return e
 
 
-def list_files(img, offset, deleted_only=False):
+def list_files(img, offset, deleted_only=False, limits=None):
     fs = pytsk3.FS_Info(img, offset=offset)
-    entries = [_entry(p, f) for p, f in walk(fs)]
+    entries = [_entry(p, f) for p, f in walk(fs, limits=limits)]
     return [e for e in entries if e["deleted"]] if deleted_only else entries
 
 
@@ -295,8 +327,12 @@ def deleted_with_recoverability(img, offset):
                 if not ok and grade == "A":
                     grade = "B"
             if grade == "A" and e["inode"] and e["size"] <= 32 << 20:  # shortcut: skip >32MiB, stream-validate later
-                v = validate_bytes(e["name"], read_file(img, offset, e["inode"]))
-                if v["ok"] is False:
+                data = read_file(img, offset, e["inode"])
+                v = validate_bytes(e["name"], data)
+                if data and not data.strip(b"\0"):
+                    grade = "B"
+                    reasons.append("읽은 내용이 모두 0 → TRIM이나 초기화로 지워졌을 수 있음 / content is all zeros, possibly trimmed or wiped")
+                elif v["ok"] is False:
                     grade = "B"
                     reasons.append(f"복구 예상 내용 구조 검증 실패({v['why']}) → 조각났거나 일부 손상 / "
                                    "predicted content fails structure check (likely fragmented)")
@@ -341,8 +377,7 @@ def recover(img, offset, inodes, out_dir, source_path):
         data = read_file(img, offset, ino)
         rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
         dst = safety.safe_join(out_dir, f"{ino}_{rel}")
-        safety.check_output_file(dst, source_path)
-        dst.write_bytes(data)
+        safety.write_result(dst, data, source_path)
         results.append({"inode": ino, "path": names.get(ino), "out": str(dst), "size": len(data),
                         "sha256": hashlib.sha256(data).hexdigest(), "valid": validate_bytes(rel, data)})
     return results
@@ -434,7 +469,7 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
     fls = engines.which("blkls")
     if fls and image_path:
         sector_off = offset // 512
-        r = engines.run([str(fls), "-l", "-e", "-o", str(sector_off), str(image_path)], timeout=3600)
+        r = engines.run_on(image_path, [str(fls), "-l", "-e", "-o", str(sector_off), str(image_path)], timeout=3600)
         if r.returncode == 0:
             for line in r.stdout.splitlines():
                 a, _, st = line.partition("|")

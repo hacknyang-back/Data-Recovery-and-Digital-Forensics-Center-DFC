@@ -18,7 +18,7 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 | 10 | Linux | 검증 | accounts, auth (brute force → success), persistence, history, dpkg, own journal parser (= journalctl). **syslog year inferred from the log file mtime with month rollover** (per-event `year_inferred`, assumption shown); analyst override. |
 | 11 | Network | 검증 | tshark: conversations, protocols, DNS/HTTP/TLS-SNI; internal/external bipartite graph that filters every table. |
 | 12 | Browser & Metadata | 검증 (lab) | Chrome/Edge History (visits, typed, downloads), Firefox places; EXIF/GPS (agrees with ExifTool), OOXML core props, PDF info. Only lab-generated browser DBs so far (real schema, synthetic content). Cache, cookies, Safari missing. |
-| 13 | Timeline | 구현 | All sources, source swimlanes with brush, **activity bursts** (gap-based reconstruction, suspicious-keyword ranking), event → evidence link, CSV. Screen shows the first 20,000 events and says so; CSV/JSON exports are complete (test). FAT local-time offset not normalized. |
+| 13 | Timeline | 구현 | All sources, source swimlanes with brush, **activity bursts** (gap-based reconstruction, suspicious-keyword ranking), event → evidence link, CSV. Screen shows the first 20,000 events and says so; CSV/JSON exports are complete (test). FAT local time is read in this PC's zone and marked as an assumption. |
 | 14 | Evidence Center | 검증 | hashes, re-verify, custody timeline, **evidence map** (evidence → jobs → results, derived evidence linked). |
 | 15 | Reports & Export | 구현 | HTML (print→PDF) with provenance, JSON, CSV; in-app preview + per-job provenance list. No templates. |
 | 16 | Case Workspace | 구현 | evidence cards with per-kind 'open in' actions, jobs, notes, audit, case-wide search, training/real separation. Tags missing. |
@@ -60,21 +60,28 @@ Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT)
 
 Still open (recorded, not changed in v0.3.1):
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
-- One damaged file can fail a whole artifact job, and recorded errors and caps are not shown (Windows/Linux/browser).
-- Memory IOC list is capped at 50 without saying so; Firefox downloads are not parsed.
-- Linux logs without a time zone and dpkg times are not marked as assumed (same family as the FAT local-time item).
-- Easy "USB structure" wizard shows wrong states on the partition path; Visual Lab TRIM rewind exports a different image.
+- Firefox downloads are not parsed.
 - Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
-- Large tables are not virtualized; case search fails on one unreadable evidence file.
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
 Not verified: physical devices (never touched), Ubuntu 24.04, images ≥ 10 GB of real data, Safari and screen readers.
 
+## Windows edition (0.3.1-windows-dev1, 2026-12-23): development build, not a release
+Same repository, same screens and content; only OS-specific parts are separate (`docs/windows/`). Checked on one Windows 11
+PC only; results and what was not tested are in `docs/windows/VERIFICATION.md`.
+- **Real disks are switched off** on Windows (source protection not verified on real devices); image files only.
+- Shared code changed for both systems and has regression tests, but **has not been run on Linux yet**: outputs can no longer
+  replace other evidence or files DFC did not write; a resumed copy checks its source; damaged files, caps and time-zone
+  assumptions are shown; Easy partition path and Visual Lab TRIM rewind fixed; long tables are drawn as they are scrolled;
+  the partition scan no longer fails on chance ext magic bytes; exported Visual Lab images grade as the simulation shows;
+  deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.
+- Not code-signed; DFC has no LICENSE file yet; both must be settled before a public Windows release.
+
 ## Next (priority order)
 This list is DFC's NEXT (there is no separate NEXT.md).
-0. Damaged-file tolerance in artifact jobs with visible errors and caps; time-zone assumption chips (Linux, dpkg, FAT);
-   Easy wizard and Visual Lab export states. Then a clean Ubuntu 24.04 install check.
+0. Run the shared changes of the Windows edition on Linux (`scripts/test.sh`), then a clean Ubuntu 24.04 install check.
+   Windows work continues from `docs/windows/NEXT.md`.
 1. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
    ext4 inode/extent, GPT, carving).

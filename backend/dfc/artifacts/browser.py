@@ -5,6 +5,7 @@ import re
 import sqlite3
 import tempfile
 import zipfile
+from pathlib import Path
 
 import pytsk3
 
@@ -18,7 +19,7 @@ def _open_copy(data):
     fd, p = tempfile.mkstemp(suffix=".sqlite")
     os.write(fd, data)
     os.close(fd)
-    return p, sqlite3.connect(f"file:{p}?mode=ro&immutable=1", uri=True)
+    return p, sqlite3.connect(Path(p).as_uri() + "?mode=ro&immutable=1", uri=True)
 
 
 def parse_history(data, source):
@@ -56,14 +57,19 @@ def parse_history(data, source):
         os.unlink(p)
 
 
-def find_browser_dbs(img, offset):
+def find_browser_dbs(img, offset, errors=None):
     fs = pytsk3.FS_Info(img, offset=offset)
     out = []
     for path, f in disk.walk(fs):
         if f.info.meta and f.info.meta.type == pytsk3.TSK_FS_META_TYPE_REG and \
                 f.info.name.name in (b"History", b"places.sqlite") and f.info.meta.size < (512 << 20):
-            data = f.read_random(0, f.info.meta.size)
-            r = parse_history(data, path)
+            try:
+                r = parse_history(f.read_random(0, f.info.meta.size), path)
+            except Exception as x:  # damaged, deleted or crafted database: say which one, read the others
+                if errors is None:
+                    raise
+                errors.append(f"{path}: {str(x) or type(x).__name__}")
+                continue
             if r:
                 r["path"] = path
                 r["deleted"] = bool(f.info.name.flags & pytsk3.TSK_FS_NAME_FLAG_UNALLOC)
@@ -136,7 +142,7 @@ def file_metadata(name, data, path_on_disk=None):
     return res
 
 
-def scan_metadata(img, offset, limit=2000):
+def scan_metadata(img, offset, limit=2000, errors=None, limits=None):
     fs = pytsk3.FS_Info(img, offset=offset)
     out = []
     for path, f in disk.walk(fs):
@@ -146,13 +152,17 @@ def scan_metadata(img, offset, limit=2000):
         if not path.lower().endswith((".jpg", ".jpeg", ".png", ".docx", ".xlsx", ".pptx", ".pdf")) or \
                 path.rsplit("/", 1)[-1].startswith("$I"):  # Recycle Bin index record, decoded on the Windows page
             continue
+        if len(out) >= limit:
+            if limits is not None:
+                limits.append(f"메타데이터는 처음 {limit:,}개 파일까지만 읽었습니다 / metadata was read from the first {limit:,} files only")
+            break
         try:
-            data = f.read_random(0, m.size)
-        except OSError:
+            r = file_metadata(path.rsplit("/", 1)[-1], f.read_random(0, m.size))
+        except Exception as x:  # one damaged document, picture or archive
+            if errors is None:
+                raise
+            errors.append(f"{path}: {str(x) or type(x).__name__}")
             continue
-        r = file_metadata(path.rsplit("/", 1)[-1], data)
         r.update(path=path, inode=m.addr, deleted=bool(f.info.name.flags & pytsk3.TSK_FS_NAME_FLAG_UNALLOC))
         out.append(r)
-        if len(out) >= limit:
-            break
     return out

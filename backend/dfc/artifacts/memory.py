@@ -1,6 +1,7 @@
 """Memory forensics: Volatility 3 (separate process, JSON renderer) + DFC's own symbol-free IOC scan."""
 import json
 import re
+import sys
 from collections import Counter
 
 from .. import engines
@@ -12,9 +13,16 @@ PLUGINS = {"windows": ["windows.info", "windows.pslist", "windows.psscan", "wind
 
 def vol(dump, plugin, timeout=1800):
     """Run one plugin; returns (rows, command, error). Errors are data (e.g. unsupported OS), never crashes."""
-    exe = engines.which("vol") or str(engines.config.ROOT / ".venv/bin/vol")
-    cmd = [exe, "-q", "-f", str(dump), "-r", "json", plugin]
-    r = engines.run(cmd, timeout=timeout)
+    if engines.IS_WINDOWS:  # a moved portable folder breaks vol.exe (it stores an absolute path): run the module
+        # caches and downloaded symbols go to DFC's data folder, not into the program folder or the roaming profile
+        cache = engines.config.DATA_DIR / "cache" / "volatility3"
+        (cache / "symbols").mkdir(parents=True, exist_ok=True)
+        exe = [sys.executable, "-X", "utf8", "-c", "import sys; sys.argv[0] = 'vol'; from volatility3.cli import main; main()",
+               "--cache-path", str(cache), "-s", str(cache / "symbols")]
+    else:
+        exe = [engines.which("vol") or str(engines.config.ROOT / ".venv/bin/vol")]
+    cmd = [*exe, "-q", "-f", str(dump), "-r", "json", plugin]
+    r = engines.run_on(dump, cmd, timeout=timeout)
     try:
         rows = json.loads(r.stdout) if r.stdout.strip() else []
     except json.JSONDecodeError:
@@ -104,7 +112,7 @@ def ip_confidence(ip):
     return {"confidence": "high", "why": {"ko": {"private": "사설", "loopback": "루프백", "public": "공인"}[kind], "en": kind}}
 
 
-def ioc_scan(dump, chunk=16 << 20, top=50, progress=None):
+def ioc_scan(dump, chunk=16 << 20, top=200, progress=None):
     """Stream the dump (bounded memory) and count URL/IP/e-mail strings and embedded PE headers."""
     import os
     size = os.path.getsize(dump)
@@ -137,8 +145,10 @@ def ioc_scan(dump, chunk=16 << 20, top=50, progress=None):
             off += len(buf)
             if progress:
                 progress(off / size)
-    ips = [{"ip": ip, "n": n, **ip_confidence(ip)} for ip, n in counts["ipv4"].most_common(top * 4)]
-    return {"urls": counts["url"].most_common(top), "ipv4": [x for x in ips if x["confidence"] == "high"][:top],
-            "ipv4_low": [x for x in ips if x["confidence"] == "low"][:top],
+    ips = [{"ip": ip, "n": n, **ip_confidence(ip)} for ip, n in counts["ipv4"].most_common()]
+    high, low = ([x for x in ips if x["confidence"] == c] for c in ("high", "low"))
+    return {"urls": counts["url"].most_common(top), "ipv4": high[:top], "ipv4_low": low[:top],
+            # distinct values found: the lists above keep the most frequent `top` of each and the screen says so
+            "totals": {"urls": len(counts["url"]), "ipv4": len(high), "ipv4_low": len(low), "emails": len(counts["email"])},
             "emails": counts["email"].most_common(top), "pe_headers": counts["pe_header"]["PE"],
             "pe_offsets": pe_offsets[:100], "scanned": size}

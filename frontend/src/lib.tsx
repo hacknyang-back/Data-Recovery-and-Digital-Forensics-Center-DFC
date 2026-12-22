@@ -15,6 +15,15 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return r.headers.get("content-type")?.includes("json") ? r.json() : (r.text() as any);
 }
 
+/* The page header and the page itself often ask for the same thing in the same moment: one request answers both.
+   Only calls of the same tick share it, so a refresh after a change always reads anew. */
+const sameTick = new Map<string, Promise<any>>();
+function get<T>(path: string): Promise<T> {
+  let p = sameTick.get(path);
+  if (!p) { p = api<T>(path); sameTick.set(path, p); setTimeout(() => sameTick.delete(path)); }
+  return p;
+}
+
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +35,7 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
     const my = ++seq.current;  // drop responses of superseded requests (fast evidence switching)
     setLoading(true); setError(null);
     // a failed read never leaves another path's (e.g. another evidence's) answer on screen; a failed refresh of the same path keeps it beside the error
-    api<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
+    get<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
       (e) => { if (my === seq.current) { if (okPath.current !== path) setData(null); setError(String(e.message)); } })
       .finally(() => my === seq.current && setLoading(false));
   }, [path, ...deps]);
@@ -141,7 +150,8 @@ export function useCase() {
   const st = useSt();
   const c = useApi<any>(st.caseId ? `/api/cases/${st.caseId}` : null, [st.caseId, st.bump]);
   const ev = c.data?.evidence?.find((e: any) => e.id === st.evId) ?? null;
-  return { c: c.data, ev, reload: c.reload, loading: c.loading };
+  // pending: a case is chosen but has not arrived yet, which is not the same as "no case chosen"
+  return { c: c.data, ev, reload: c.reload, loading: c.loading, pending: !!st.caseId && !c.data && !c.error };
 }
 
 /** Learn Mode note: appears only when the learner turns Learn Mode on. */
@@ -181,6 +191,21 @@ export const STATUS_NAMES: Record<string, [string, string]> = {
   cancelled: ["취소됨", "cancelled"], interrupted: ["중단됨 · 재개 가능", "interrupted · resumable"],
 };
 
+/** Label and chip colour of a job. "Done" is never said without the items that are missing from the result. */
+export function jobState(job: any): { label: [string, string]; tone: string } {
+  const label = STATUS_NAMES[job.status] ?? [job.status, job.status];
+  if (job.status === "done" && job.gaps) return { label: [`완료 · 빠진 항목 ${job.gaps}`, `done · ${job.gaps} not covered`], tone: "warn" };
+  return { label, tone: job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : "" };
+}
+
+/** What had to be assumed to show times in UTC (FAT and syslog record no time zone). */
+export function Assumptions({ items }: { items: { ko: string; en: string }[] }) {
+  const { t, tt } = useT();
+  const seen = new Map(items.map((x) => [x.en, x]));
+  if (!seen.size) return null;
+  return <div className="stack" style={{ gap: 6 }}>{[...seen.values()].map((x) => <p key={x.en} className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="info" />{t("시각 가정", "Time assumption")}</span> {tt(x)}</p>)}</div>;
+}
+
 /** Compact inline job status (the dock shows the same job globally). */
 export function JobBar({ job }: { job: any }) {
   const { t } = useT();
@@ -188,12 +213,12 @@ export function JobBar({ job }: { job: any }) {
   useEffect(() => setErr(""), [job?.status]);  // a stop/resume error belongs to the state it was about
   if (!job) return null;
   const n = JOB_NAMES[job.kind] ?? [job.kind, job.kind];
-  const s = STATUS_NAMES[job.status] ?? [job.status, job.status];
+  const s = jobState(job);
   const pct = Math.round((job.progress ?? 0) * 100);
   return (
     <div className="panel pad" style={{ margin: "10px 0" }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <span><b>{t(n[0], n[1])}</b> <span className="muted">#{job.id}</span> · <span className={`chip ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : ""}`}>{t(s[0], s[1])}</span>
+        <span><b>{t(n[0], n[1])}</b> <span className="muted">#{job.id}</span> · <span className={`chip ${s.tone}`}>{t(...s.label)}</span>
           {job.message && <span className="muted small"> {job.message}</span>}</span>
         <span className="row">
           {job.status === "running" && job.cancellable && <button className="btn ghost small" onClick={async () => setErr(await jobAction(job.id, "cancel"))}><Icon name="stop" />{t("중지", "Stop")}</button>}
@@ -229,6 +254,22 @@ export function Md({ src }: { src: string }) {
 }
 
 /** Engine availability (from /api/system), for engine pickers. */
+/** Same product on both systems; only a few hints (paths, device rules) differ. */
+export function usePlatform() {
+  const { data } = useApi<any>("/api/system");
+  return { timezone: data?.timezone as string | undefined, win: data?.platform === "windows", edition: data?.edition as string | null, devices: data?.real_devices as { enabled: boolean; reason: { ko: string; en: string } | null } | undefined };
+}
+
+const host = (window as any).chrome?.webview;  // only inside the DFC desktop window (Windows)
+export const canPickFile = !!host;
+/** Native "open file" dialog of the desktop window. Returns the chosen path, or null when cancelled. */
+export function pickFile(): Promise<string | null> {
+  return new Promise((done) => {
+    const f = (e: any) => { if (e.data?.type !== "picked") return; host.removeEventListener("message", f); done(e.data.path ?? null); };
+    host.addEventListener("message", f); host.postMessage({ type: "pick-file" });
+  });
+}
+
 export function useEngines() {
   const { data, error } = useApi<any>("/api/system");
   return { list: (data?.engines ?? []) as any[], has: (id: string) => (data?.engines ?? []).some((e: any) => e.id === id && e.available), sys: data, error };

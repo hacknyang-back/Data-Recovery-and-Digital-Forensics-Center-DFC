@@ -7,8 +7,8 @@ WORD = {"검증": "verified", "구현": "impl", "시뮬레이션": "sim"}
 
 
 def test_screen_status_matches_project_status():
-    areas = {en: st for en, st in re.findall(r'en: "([^"]+)".*?status: "(\w+)"', (ROOT / "frontend/src/areas.ts").read_text())}
-    rows = re.findall(r"^\| (?:\d\d \| )?([^|]+?) \| ([^|]+?) \|", (ROOT / "docs/PROJECT_STATUS.md").read_text(), re.M)
+    areas = {en: st for en, st in re.findall(r'en: "([^"]+)".*?status: "(\w+)"', (ROOT / "frontend/src/areas.ts").read_text(encoding="utf-8"))}
+    rows = re.findall(r"^\| (?:\d\d \| )?([^|]+?) \| ([^|]+?) \|", (ROOT / "docs/PROJECT_STATUS.md").read_text(encoding="utf-8"), re.M)
     checked, wrong = 0, []
     for name, status in rows:
         word = next((v for k, v in WORD.items() if status.strip().startswith(k)), None)
