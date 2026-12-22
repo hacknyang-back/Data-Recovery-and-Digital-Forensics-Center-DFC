@@ -143,7 +143,7 @@ cd Data-Recovery-and-Digital-Forensics-Center-DFC
 
 같은 저장소에서 Windows 10/11 x64용 포터블판을 개발하고 있습니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다.
 
-[만드는 방법](docs/windows/BUILD.md) · [설치와 사용](docs/windows/INSTALLATION.md) · [엔진 호환표](docs/windows/ENGINE_COMPATIBILITY.md) · [시험 결과와 한계](docs/windows/VERIFICATION.md) · [로드맵](docs/windows/ROADMAP.md)
+[만드는 방법](docs/windows/BUILD.md) · [설치와 사용](docs/windows/INSTALLATION.md) · [엔진 호환표](docs/windows/ENGINE_COMPATIBILITY.md) · [시험 결과와 한계](docs/windows/VERIFICATION.md) · [로드맵](docs/windows/ROADMAP.md) · [작업 정리](docs/windows/WORKLOG-2026-12-23.md)
 
 ## 기능 전체 목록
 
