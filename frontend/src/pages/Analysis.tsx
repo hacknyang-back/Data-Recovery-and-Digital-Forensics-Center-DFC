@@ -98,7 +98,10 @@ export function TimelinePage() {
   const { job, submit, err } = useSubmit();
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 300);
-  const { data } = useApi<any[]>(st.caseId ? `/api/cases/${st.caseId}/timeline?q=${encodeURIComponent(dq)}&limit=20000` : null, [st.caseId, dq, job?.status, st.bump]);
+  const hadEvents = useRef<number | null>(null);  // once a case showed events, an empty search result never swaps the search box away
+  const LIMIT = 20000;
+  const { data, error } = useApi<any[]>(st.caseId ? `/api/cases/${st.caseId}/timeline?q=${encodeURIComponent(dq)}&limit=${LIMIT}` : null, [st.caseId, dq, job?.status, st.bump]);
+  if (data?.length) hadEvents.current = st.caseId;
   const [off, setOff] = useState<string[]>([]);
   const [win, setWin] = useState<[number, number] | null>(null);
   const [gap, setGap] = useState(1800);
@@ -126,7 +129,9 @@ export function TimelinePage() {
           "All times are normalized to UTC. FAT stores local time and classic syslog omits the year, so check each source's assumptions. When several sources cluster in the same window, that is likely one scene of the incident.")}</Learn>
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
-        {!data?.length ? <Panel><Empty mood="idle" title={t("아직 이벤트가 없습니다", "No events yet")}>
+        {error && <p className="err" role="alert">{t("타임라인을 읽지 못했습니다", "Could not read the timeline")}: {error}</p>}
+        {data?.length === LIMIT && <p className="chip warn" role="status">{t(`처음 ${LIMIT.toLocaleString()}개만 보입니다 — 검색이나 구간으로 좁히세요. CSV·JSON 내보내기는 전체입니다.`, `Showing the first ${LIMIT.toLocaleString()} events — narrow with search. CSV/JSON exports are complete.`)}</p>}
+        {!data?.length && !q && !dq && hadEvents.current !== st.caseId ? <Panel><Empty mood="idle" title={t("아직 이벤트가 없습니다", "No events yet")}>
           {t("디스크·PCAP 증거로 타임라인을 생성하거나, Windows·Linux·메모리·브라우저 분석을 실행하면 이벤트가 자동으로 쌓입니다.", "Build a timeline from disk or PCAP evidence, or run Windows/Linux/Memory/Browser analysis; events accumulate automatically.")}
           {timelineable.length > 0 && <div className="row" style={{ justifyContent: "center", marginTop: 10 }}>{timelineable.map((e: any) => <button key={e.id} className="btn ghost small" onClick={() => { st.setEvId(e.id); submit("timeline", { evidence_id: e.id }); }}>{e.label}</button>)}</div>}
         </Empty></Panel> : <>
@@ -162,7 +167,7 @@ export function TimelinePage() {
                   { h: t("출처", "Source"), w: "96px", r: (r) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><i style={{ width: 8, height: 8, borderRadius: 2, background: srcCol(r.source) }} />{r.source}</span> },
                   { h: t("유형", "Type"), w: "120px", r: (r) => r.type },
                   { h: t("설명", "Description"), w: "minmax(0,1fr)", r: (r) => <span title={r.description}>{r.description}</span> },
-                ]} />
+                ]} empty={<p className="muted" style={{ padding: 16 }}>{t("조건에 맞는 이벤트가 없습니다.", "No events match.")}</p>} />
               {sel && <div style={{ padding: 14, borderTop: "1px solid var(--border)" }}>
                 <div className="row" style={{ marginBottom: 6 }}><b className="mono">{fmtTs(sel.ts)}</b><span className="chip">{sel.source}</span><span className="chip outline">{sel.type}</span><span className="spacer" />
                   {sel.evidence_id && <a className="btn ghost small" href="#/pro/evidence" onClick={() => st.setEvId(sel.evidence_id)}><Icon name="evidence" />{sel.evidence_label ?? `#${sel.evidence_id}`}</a>}</div>

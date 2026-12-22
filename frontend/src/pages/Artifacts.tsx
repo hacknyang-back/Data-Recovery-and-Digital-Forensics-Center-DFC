@@ -295,7 +295,8 @@ export function MemoryPage() {
           {Object.entries(m.errors).map(([p, e]: any) => <div key={p} className="small"><M>{p}</M>: <span className="muted">{String(e).slice(0, 300)}</span></div>)}</Panel>}
         <div className="grid4">
           <Stat icon="cpu" label={t("프로세스 (pslist)", "Processes (pslist)")} value={(m.results["windows.pslist"] ?? []).length} />
-          <Stat label={t("숨김·종료 (psscan만)", "Hidden/exited (psscan only)")} value={hidden.size} tone={hidden.size ? "var(--warn)" : undefined} />
+          <Stat label={t("숨김·종료 (psscan만)", "Hidden/exited (psscan only)")} value={m.results.hidden === null ? "—" : hidden.size} tone={hidden.size ? "var(--warn)" : undefined}
+            sub={m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않음", "not compared: pslist or psscan failed") : undefined} />
           <Stat label={t("인젝션 의심 (malfind)", "Injection hints (malfind)")} value={(m.results["windows.malfind"] ?? []).length} tone={(m.results["windows.malfind"] ?? []).length ? "var(--danger)" : undefined} />
           <Stat label="IOC" value={`${m.ioc.urls.length} URL · ${m.ioc.ipv4.length} IP`} sub={t(`PE 헤더 ${m.ioc.pe_headers}`, `${m.ioc.pe_headers} PE headers`)} />
         </div>
@@ -309,7 +310,8 @@ export function MemoryPage() {
                 [t("명령줄", "Command line"), pick.Args ? <M>{pick.Args}</M> : undefined], [t("숨김 판단", "Hidden check"), hidden.has(pick.PID) ? <span className="chip warn">{(m.results.hidden.find((h: any) => h.PID === pick.PID) ?? {}).reason}</span> : undefined],
                 [t("네트워크", "Network"), net.filter((x) => x.PID === pick.PID).length ? <div>{net.filter((x) => x.PID === pick.PID).slice(0, 6).map((x, i) => <div key={i}><M>{x.LocalAddr}:{x.LocalPort} → {x.ForeignAddr}:{x.ForeignPort} {x.State ?? ""}</M></div>)}</div> : undefined]]} />
             </Panel> : <Panel title={t("숨김·종료 프로세스", "Hidden / exited")} icon="eye" flush>
-              <Table head={["PID", t("이름", "Name"), t("이유", "Reason")]} rows={(m.results.hidden ?? []).map((h: any) => [h.PID, <b>{h.ImageFileName}</b>, <span className="small">{h.reason}</span>])} empty={t("pslist와 psscan이 일치합니다", "pslist and psscan agree")} max={260} />
+              <Table head={["PID", t("이름", "Name"), t("이유", "Reason")]} rows={(m.results.hidden ?? []).map((h: any) => [h.PID, <b>{h.ImageFileName}</b>, <span className="small">{h.reason}</span>])} empty={m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않았습니다. 아래 플러그인 오류를 확인하세요.", "Not compared: pslist or psscan failed. See the plugin errors.")
+                : t("pslist와 psscan이 일치합니다", "pslist and psscan agree")} max={260} />
             </Panel>}
             <Panel title="IOC" icon="search" sub={t("심볼 없이 메모리 전체를 바이트 스캔", "byte scan of the whole image, no symbols needed")}
               right={<label className="row small"><input type="checkbox" checked={low} onChange={(e) => setLow(e.target.checked)} />{t(`낮은 신뢰도 IP도 보기 (${(m.ioc.ipv4_low ?? []).length})`, `Show low-confidence IPs (${(m.ioc.ipv4_low ?? []).length})`)}</label>} flush>

@@ -42,7 +42,7 @@ ENGINES = {
     "regipy": ("regipy", "py", "regipy", "MIT", "pip install regipy", ["windows"]),
     "yara": ("YARA (yara-python)", "py", "yara", "BSD-3-Clause", "pip install yara-python", ["hashscan"]),
     "pillow": ("Pillow", "py", "PIL", "MIT-CMU (HPND)", "pip install pillow", ["media"]),
-    "tshark": ("TShark (Wireshark)", "bin", "tshark", "GPL-2.0+ (subprocess only)", "sudo apt install tshark",
+    "tshark": ("TShark (Wireshark)", "bin", "tshark", "GPL-2.0+ (subprocess only)", "scripts/fetch-tools.sh",
                ["network"]),
     "photorec": ("PhotoRec", "bin", "photorec", "GPL-2.0+ (subprocess only)", "scripts/fetch-tools.sh", ["carving"]),
     "testdisk": ("TestDisk", "bin", "testdisk", "GPL-2.0+ (subprocess only)", "scripts/fetch-tools.sh", ["partition"]),

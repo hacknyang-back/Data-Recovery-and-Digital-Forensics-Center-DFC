@@ -11,11 +11,16 @@ const OPEN_IN: Record<string, string[]> = { raw: ["disk", "deleted", "windows", 
 const AREA_NAME: Record<string, [string, string]> = { disk: ["디스크", "Disk"], deleted: ["삭제 복구", "Deleted"], windows: ["Windows", "Windows"], linux: ["Linux", "Linux"],
   metadata: ["브라우저", "Browser"], network: ["네트워크", "Network"], memory: ["메모리", "Memory"] };
 
-function Integrity({ e }: { e: any }) {
+/** Integrity from the evidence record and its latest hash job: a hash that could not be read is never "OK". */
+function Integrity({ e, c }: { e: any; c: any }) {
   const { t } = useT();
+  const job = (c?.jobs ?? []).find((j: any) => j.kind === "hash_evidence" && j.params?.evidence_id === e.id);  // jobs come newest first
+  if (job && ["queued", "running"].includes(job.status)) return <span className="chip amber">{e.sha256 ? t("검증 중", "verifying") : t("해시 계산 중", "hashing")}</span>;
   return e.verify_ok ? <span className="chip ok"><Icon name="check" />{t("해시 일치", "hash OK")}</span>
     : e.verify_ok === 0 ? <span className="chip bad"><Icon name="alert" />{t("불일치", "MISMATCH")}</span>
-      : e.sha256 ? <span className="chip outline">{t("등록됨", "registered")}</span> : <span className="chip amber">{t("해시 계산 중", "hashing")}</span>;
+      : e.sha256 ? <span className="chip warn" title={t("마지막 재검증에서 증거를 읽지 못했습니다. 연속성 기록을 확인하세요.", "The last re-verification could not read the evidence. See the custody record.")}><Icon name="alert" />{t("확인 못 함", "not verified")}</span>
+        : job?.status === "failed" ? <span className="chip bad" title={job.message}><Icon name="alert" />{t("해시 실패", "hashing failed")}</span>
+          : <span className="chip outline">{t("해시 없음 · 재검증으로 계산", "no hash · re-verify to compute")}</span>;
 }
 
 /* ============================================================== Cases */
@@ -90,7 +95,7 @@ export function CasePage() {
           "MD5, SHA-1 and SHA-256 are computed at registration. Recomputing later and getting the same values proves analysis did not change the evidence.")}</Learn>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 12 }}>
           {c.evidence.map((e: any) => <div key={e.id} className="panel pad" style={{ display: "grid", gap: 8, borderColor: st.evId === e.id ? "var(--amber)" : undefined }}>
-            <div className="row"><Icon name={KIND_ICON[e.kind] ?? "file"} size={20} /><b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.label}>{e.label}</b><Integrity e={e} /></div>
+            <div className="row"><Icon name={KIND_ICON[e.kind] ?? "file"} size={20} /><b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.label}>{e.label}</b><Integrity e={e} c={c} /></div>
             <span className="muted small">#{e.id} · {e.kind} · {fmtBytes(e.size)}{e.is_device ? ` · ${t("실제 장치(읽기 전용)", "device (read-only)")}` : ""}</span>
             <span className="mono small muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>SHA-256 {e.sha256 ?? "…"}</span>
             <div className="row" style={{ gap: 6 }}>{(OPEN_IN[e.kind] ?? []).map((a, i) => <a key={a} className={`btn small ${i ? "ghost" : ""}`} href={`#/pro/${a}`} onClick={() => st.setEvId(e.id)}>{t(...AREA_NAME[a])}</a>)}
@@ -140,17 +145,18 @@ export function EvidencePage() {
           <EvidenceGraph c={c} sel={st.evId} onPick={(id) => st.setEvId(id)} />
         </Lens>
         {e ? <div className="grid2">
-          <Panel title={e.label} icon={KIND_ICON[e.kind] ?? "file"} right={<Integrity e={e} />}>
+          <Panel title={e.label} icon={KIND_ICON[e.kind] ?? "file"} right={<Integrity e={e} c={c} />}>
             <KV rows={[[t("경로", "Path"), <span className="mono">{e.path}</span>], [t("형식", "Kind"), `${e.kind}${e.is_device ? t(" · 실제 장치(읽기 전용)", " · device (read-only)") : ""}`],
               [t("크기", "Size"), `${fmtBytes(e.size)} (${e.size?.toLocaleString()} B)`], ["MD5", <span className="mono">{e.md5 ?? "-"}</span>], ["SHA-1", <span className="mono">{e.sha1 ?? "-"}</span>],
               ["SHA-256", <span className="mono">{e.sha256 ?? "-"}</span>], [t("마지막 검증", "Last verified"), <span className="mono">{fmtTs(e.last_verified)}</span>]]} />
             <div className="row" style={{ marginTop: 12 }}>
-              <button className="btn" onClick={async () => { const id = (await api(`/api/evidence/${e.id}/verify`, { method: "POST" })).job; setJid(id); st.track(id); }}><Icon name="refresh" />{t("무결성 재검증", "Re-verify integrity")}</button>
+              <button className="btn" onClick={async () => { const id = (await api(`/api/evidence/${e.id}/verify`, { method: "POST" })).job; setJid(id); st.track(id); st.refresh(); }}><Icon name="refresh" />{t("무결성 재검증", "Re-verify integrity")}</button>
               {(OPEN_IN[e.kind] ?? []).slice(0, 3).map((a) => <a key={a} className="btn ghost" href={`#/pro/${a}`}>{t(...AREA_NAME[a])}</a>)}
             </div>
             <JobBar job={job} />
-            {job?.status === "done" && <div className="say" style={{ marginTop: 8 }}><Cat mood={job.result.verify ? "found" : "lost"} />
-              <div className="bubble">{job.result.verify ? t("세 해시가 모두 등록 당시와 같습니다. 지금까지의 분석은 원본을 바꾸지 않았습니다.", "All three hashes equal the registration values. Analysis so far has not changed the evidence.")
+            {job?.status === "done" && <div className="say" style={{ marginTop: 8 }}><Cat mood={job.result.verify === false ? "lost" : "found"} />
+              <div className="bubble">{job.result.verify === undefined ? t("해시를 계산했습니다. 등록 당시 해시가 없어 비교한 값은 없고, 이 해시가 앞으로의 기준입니다.", "Hashes computed. There was no registration hash to compare with; these are the reference from now on.")
+                : job.result.verify ? t("세 해시가 모두 등록 당시와 같습니다. 지금까지의 분석은 원본을 바꾸지 않았습니다.", "All three hashes equal the registration values. Analysis so far has not changed the evidence.")
                 : t("해시가 다릅니다! 원본이 바뀌었거나 다른 파일입니다. 분석을 멈추고 연속성 기록을 확인하세요.", "Hashes differ! The evidence changed or is a different file. Stop and review the custody record.")}</div></div>}
           </Panel>
           <Panel title={t("증거 관리 연속성 (Chain of Custody)", "Chain of custody")} icon="link">

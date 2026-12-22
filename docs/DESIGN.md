@@ -4,6 +4,9 @@ HackNyang DFC — Data Recovery & Digital Forensics Center. Audience: recovery t
 students. The primary job of every screen: show what is really on the evidence, safely, and why.
 
 ## Family and identity
+Since 2026-12-22 the neutral surfaces, text, lines, soft state colours, radii and the four modes come from the
+HackNyang Shared Foundation 1.0.0 tokens (`frontend/src/vendor/hn`, copied unchanged with HSF `tools/vendor.py`;
+DFC's five brand slots in `frontend/src/brand/hn-brand.css`). DFC keeps amber, grade, real/sim and lens colours.
 Shared with the HackNyang family (reference: `~/fac-readme`, read-only): the cat-head silhouette with brown inner
 ears, the dark **visor** (`#0F1720`) used as an instrument panel that stays dark in both themes, Pretendard + a
 monospace face, semantic colours never used as decoration, ko/en and Light/Dark as first-class.
@@ -16,6 +19,30 @@ DFC's own identity:
 - **Evidence tape** — yellow/black stripes reserved for the protection state (read-only seal in the top bar).
   Red stripes only when something can write.
 - **Lens panels** — the visor as a dark instrument window for disk maps, hex, sector maps, timelines and graphs.
+
+## HackNyang Shared Foundation 1.0.0 (since v0.3.1)
+What DFC took from HSF and what it kept, decided 2026-12-22.
+
+| Taken from HSF | Kept from DFC | Not adopted |
+|---|---|---|
+| Tokens for page/surface/head/muted backgrounds, text 1–3, lines, soft ok/warn/err colours, radii, shadows | Loupe and the cat-head mark, amber evidence tag, recovery grade A–D colours, real/sim chips, dark lens panels in every mode | HSF shell (`hn-foundation.js`): floating Ember rail, top bar, search, HSF component classes. Its React integration is untested |
+| Five brand slots (`brand/hn-brand.css`): mark `#B97F10` light / `#F2B233` dark | **Amber primary button** (`--amber`, dark text): an exception to HSF DESIGN rule 2 ("brand not on buttons"), by user decision | — |
+| Four modes on `<html data-design="classic|ember" data-theme="light|dark">` | Pretendard + JetBrains Mono, DFC icon set, information density | — |
+
+The four modes. The switch sits in the side menu footer; the choice is stored as `dfc.design` / `dfc.theme`. A first visit
+gets Classic with the system light/dark setting.
+
+| Mode | Side menu | Surfaces and corners |
+|---|---|---|
+| Classic · light | light sidebar, amber-700 marks | light panels, small radii |
+| Classic · dark | dark sidebar | dark panels, small radii |
+| Ember · light | dark rail (DFC's previous look), amber marks | light panels, larger radii |
+| Ember · dark | dark rail | dark panels, larger radii |
+
+Light mode uses amber-700 `#B97F10` for the brand marks (focus ring, active item, selected tile) because the official
+amber `#F2B233` is about 1.9:1 on light panels and HSF needs 3:1. The amber button stays `#F2B233` with dark text
+(`#1B1405`, well above 4.5:1). Checks: HSF `tools/check_contrast.py` with the brand file, and `tools/audit_page.py`
+over the four modes (results in TEST_REPORT).
 
 ## Colour
 | Token | Light / Dark | Use |

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytsk3
 
 from . import safety
+from .jobs import Cancelled
 
 SECTOR = 512
 
@@ -64,12 +65,14 @@ def image_kind(path):
     return "raw"
 
 
-def hash_file(path, algos=("md5", "sha1", "sha256"), progress=None, chunk=4 << 20):
+def hash_file(path, algos=("md5", "sha1", "sha256"), progress=None, chunk=4 << 20, should_stop=None, size=None):
     hs = {a: hashlib.new(a) for a in algos}
-    total = os.path.getsize(path) or 1
+    total = size or os.path.getsize(path) or 1  # block devices report 0 here; callers pass the evidence size
     done = 0
     with open(path, "rb") as f:
         while b := f.read(chunk):
+            if should_stop and should_stop():
+                raise Cancelled()
             for h in hs.values():
                 h.update(b)
             done += len(b)

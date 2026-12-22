@@ -263,7 +263,8 @@ export function PartitionPage() {
         </Lens>}
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
-        {job?.status === "done" && <Panel title={t("후보", "Candidates")} icon="partition" sub={job.result.testdisk ? t("TestDisk 교차 확인 포함", "cross-checked with TestDisk") : t("TestDisk 없음: 교차 확인 생략", "TestDisk absent: no cross-check")} flush>
+        {job?.status === "done" && <Panel title={t("후보", "Candidates")} icon="partition" sub={job.result.testdisk?.[0]?.error ? t(`TestDisk 교차 확인 실패: ${job.result.testdisk[0].error}`, `TestDisk cross-check failed: ${job.result.testdisk[0].error}`)
+          : job.result.testdisk ? t("TestDisk 교차 확인 포함", "cross-checked with TestDisk") : t("TestDisk 없음: 교차 확인 생략", "TestDisk absent: no cross-check")} flush>
           {cands.length ? <table className="tbl"><thead><tr><th>FS</th><th className="num">{t("시작 LBA", "Start LBA")}</th><th className="num">{t("크기", "Size")}</th><th>{t("신뢰도", "Confidence")}</th><th>{t("근거", "Evidence")}</th><th>{t("열림 확인", "Opens")}</th><th>TestDisk</th></tr></thead>
             <tbody>{cands.map((c, i) => <tr key={i}><td><b>{c.fs}</b> {c.label}</td><td className="num mono">{c.start_lba}</td><td className="num">{fmtBytes(c.sectors * 512)}</td>
               <td><span className={`chip ${c.confidence === "high" ? "ok" : c.confidence === "medium" ? "amber" : ""}`}>{c.confidence}</span></td>

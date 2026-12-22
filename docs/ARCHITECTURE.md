@@ -19,6 +19,8 @@
    GPL tools are only ever invoked as separate processes (no linking).
 3. **Own carver, partition scanner and imager** because PhotoRec/TestDisk/ddrescue are unavailable without sudo. Adapters
    for those can be added; the built-in ones remain as fallbacks and teaching references.
+   *Added 2026-12-22:* since 0.2.0 those engines run from `tools/root` without sudo (`scripts/fetch-tools.sh`); the
+   built-in ones stay. TestDisk gets a short link to the image because it fails on long paths.
 4. **Recoverability grade (A–D) with reasons** = deleted file's blocks vs. blocks owned by allocated files, plus header and
    full-content structure validation of what recovery would actually produce. FAT contiguity assumption is explicit.
 5. **Copy-on-read overlay (`PatchedImg`)** previews partition fixes without writing anything, satisfying "apply to image first".

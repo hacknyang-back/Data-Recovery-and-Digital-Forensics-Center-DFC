@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AREAS, GROUPS, area, areaHref } from "./areas";
 import { Cat } from "./brand/Cat";
 import { Icon } from "./brand/Icons";
-import { api, fmtBytes, fmtDur, JOB_NAMES, STATUS_NAMES, useApi, useCase, useHash, useJob, useSt, useT } from "./lib";
+import { fmtBytes, fmtDur, JOB_NAMES, jobAction, STATUS_NAMES, useApi, useCase, useHash, useJob, useSt, useT } from "./lib";
 import Bench from "./pages/Bench";
 import { CasePage, CasesPage, EvidencePage, ReportsPage } from "./pages/CaseViews";
 import { CarvingPage, DeletedPage, DiskPage, HexPage, ImagingPage, MediaPage, PartitionPage } from "./pages/Recovery";
@@ -68,7 +68,10 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.3.0</span><span>by HackNyang</span></div>
+        <div className="foot"><span>v0.3.1</span>
+          <div className="seg" role="radiogroup" aria-label={t("디자인", "Design")}>{(["classic", "ember"] as const).map((d) =>
+            <button key={d} role="radio" aria-checked={st.design === d} className={st.design === d ? "on" : ""} onClick={() => st.setDesign(d)}>{d === "ember" ? "Ember" : "Classic"}</button>)}</div>
+          <span>by HackNyang</span></div>
       </aside>
       {nav && <div className="overlay" style={{ zIndex: 55, background: "rgba(5,9,14,.4)" }} onClick={() => setNav(false)} />}
       <header className="top">
@@ -177,6 +180,8 @@ function DockCard({ id }: { id: number }) {
   const job = useJob(id);
   const t0 = useRef<{ p: number; at: number } | null>(null);
   const [eta, setEta] = useState<number | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => setErr(""), [job?.status]);  // a stop/resume error belongs to the state it was about
   useEffect(() => {
     if (!job || job.status !== "running") return;
     const now = Date.now() / 1000, p = job.progress ?? 0;
@@ -184,7 +189,7 @@ function DockCard({ id }: { id: number }) {
     const dp = p - t0.current.p, dt = now - t0.current.at;
     setEta(dp > 0.01 && dt > 1 ? (dt / dp) * (1 - p) : null);
   }, [job?.progress, job?.status]);
-  useEffect(() => { if (job && ["done", "failed"].includes(job.status)) st.refresh(); }, [job?.status]);
+  useEffect(() => { if (job && ["done", "failed", "cancelled"].includes(job.status)) st.refresh(); }, [job?.status]);
   useEffect(() => { if (job?.status === "done") { const x = setTimeout(() => st.untrack(id), 12000); return () => clearTimeout(x); } }, [job?.status]);
   if (!job) return null;
   const n = JOB_NAMES[job.kind] ?? [job.kind, job.kind];
@@ -195,11 +200,11 @@ function DockCard({ id }: { id: number }) {
       <Icon name={job.status === "done" ? "check" : job.status === "failed" ? "alert" : "refresh"} size={15} />
       <b>{t(n[0], n[1])} <span className="muted">#{job.id}</span></b>
       <span className={`chip ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : ""}`}>{t(s[0], s[1])}</span>
-      {job.status === "running" && <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("중지", "Stop")} onClick={() => api(`/api/jobs/${id}/cancel`, { method: "POST" })}><Icon name="stop" size={13} /></button>}
-      {["interrupted", "cancelled", "failed"].includes(job.status) && <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("재개", "Resume")} onClick={() => api(`/api/jobs/${id}/resume`, { method: "POST" })}><Icon name="play" size={13} /></button>}
-      <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("닫기", "Dismiss")} onClick={() => st.untrack(id)}><Icon name="x" size={13} /></button>
+      {job.status === "running" && job.cancellable && <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("중지", "Stop")} aria-label={t("중지", "Stop")} onClick={async () => setErr(await jobAction(id, "cancel"))}><Icon name="stop" size={13} /></button>}
+      {["interrupted", "cancelled", "failed"].includes(job.status) && <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("재개", "Resume")} aria-label={t("재개", "Resume")} onClick={async () => setErr(await jobAction(id, "resume"))}><Icon name="play" size={13} /></button>}
+      <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("닫기", "Dismiss")} aria-label={t("닫기", "Dismiss")} onClick={() => st.untrack(id)}><Icon name="x" size={13} /></button>
     </div>
     <div className={`bar ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : ""}`} style={{ marginTop: 8 }}><i style={{ width: `${pct}%` }} /></div>
-    <div className="meta"><span>{job.message || " "}</span><span className="mono">{pct}%{job.status === "running" && eta ? ` · ${t("남은 시간", "ETA")} ${fmtDur(eta)}` : ""}</span></div>
+    <div className="meta"><span>{err || job.message || " "}</span><span className="mono">{pct}%{job.status === "running" && eta ? ` · ${t("남은 시간", "ETA")} ${fmtDur(eta)}` : ""}</span></div>
   </div>;
 }

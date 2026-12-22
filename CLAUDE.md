@@ -12,8 +12,9 @@ Read first: `docs/PROJECT_STATUS.md` (what is done / next), `docs/ARCHITECTURE.m
 - HackNyang FAC lives in `~/firewall-admin-center-old` etc. Do not touch its dirs, ports (8080, 5000, 40000…),
   processes, DBs. Don't kill processes DFC didn't start. No global config changes (no global git config, no
   system Python/Node swaps, no ~/.claude overwrite). DFC ports: 8760 (API+UI), 5760 (vite dev).
-- No sudo on this VM: apt engines (testdisk, ddrescue, smartctl, exiftool, plaso) are absent; adapters must
-  show install hints, never fail the rest.
+- No sudo on this VM: engines come from `scripts/fetch-tools.sh` (user-level, `tools/root`, incl. TestDisk, PhotoRec,
+  ddrescue, smartctl, ExifTool, TShark); Plaso and bulk_extractor stay absent. Missing engines: adapters must
+  show install hints, never fail the rest. Run external engines through `engines.run()` (it sets the tool environment).
 - Honest status: distinguish 구현 vs 실제 엔진·데이터로 검증 vs 시뮬레이션 in UI and docs.
 
 ## Layout

@@ -28,6 +28,10 @@ def add_evidence(case_id, path, label=None):
     if not p.exists():
         raise FileNotFoundError(p)
     is_dev = safety.is_block_device(p)
+    if not is_dev and not p.is_file():
+        raise ValueError(f"파일이나 장치가 아닙니다(폴더 등) / not a file or device: {p}")
+    if not os.access(p, os.R_OK):
+        raise PermissionError(p)
     kind = disk.image_kind(p)
     size = p.stat().st_size if not is_dev else disk.open_image(p).get_size()
     eid = db.ex("INSERT INTO evidence(case_id,label,path,kind,size,is_device,added) VALUES(?,?,?,?,?,?,?)",
@@ -60,10 +64,18 @@ def check_integrity(eid, current: dict):
 
 
 # ---------------- job kinds ----------------
-@jobs.kind("hash_evidence")
+@jobs.kind("hash_evidence", cancellable=True)
 def _hash(params, ctx):
     e = evidence(params["evidence_id"])
-    h = disk.hash_file(e["path"], progress=lambda p: ctx.progress(p, "hashing"))
+    try:
+        h = disk.hash_file(e["path"], progress=lambda p: ctx.progress(p, "hashing"), should_stop=ctx.should_stop,
+                           size=e["size"])
+    except jobs.Cancelled:
+        raise  # stopped: nothing is recorded, the previous state stands
+    except OSError as x:  # could not read: never leave an earlier "match" standing
+        db.ex("UPDATE evidence SET last_verified=?, verify_ok=NULL WHERE id=?", (time.time(), e["id"]))
+        custody(e["id"], "verify failed" if e["sha256"] else "hash failed", f"{type(x).__name__}: {x}")
+        raise
     if e["sha256"]:
         ok = check_integrity(e["id"], h)
         return {"verify": ok, **h}, engines.provenance("sleuthkit", "hashlib md5/sha1/sha256", h["sha256"])
@@ -90,7 +102,7 @@ def _recover(params, ctx):
         "sleuthkit", f"pytsk3 FS_Info(offset={off}).open_meta(inode).read_random for inodes {inodes}", e["sha256"])
 
 
-@jobs.kind("carve")
+@jobs.kind("carve", cancellable=lambda p: p.get("engine") != "photorec")
 def _carve(params, ctx):
     e = evidence(params["evidence_id"])
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "carved" / f"job{ctx.id}")
@@ -112,7 +124,7 @@ def _carve(params, ctx):
     return {"files": res, "stats": stats, "out_dir": str(out)}, prov
 
 
-@jobs.kind("image")
+@jobs.kind("image", cancellable=lambda p: bool(p.get("simulate_lab")) or p.get("engine") not in ("e01", "ddrescue"))
 def _image(params, ctx):
     e = evidence(params["evidence_id"])
     dest = Path(params.get("dest") or case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd")
@@ -306,7 +318,8 @@ def _artifacts(params, ctx):
                                   e["sha256"])
     elif kind == "sqlite":
         from pathlib import Path as _P
-        res["browser"] = [browser.parse_history(_P(e["path"]).read_bytes(), e["path"])]
+        h = browser.parse_history(_P(e["path"]).read_bytes(), e["path"])
+        res["browser"] = [h] if h else []  # an SQLite file that is not a browser history (cookies, chat apps…)
         prov = {"engine": "DFC browser parser (sqlite3)", "version": config.VERSION, "command": "read-only immutable",
                 "input_sha256": e["sha256"]}
     else:  # disk image: dispatch by file system

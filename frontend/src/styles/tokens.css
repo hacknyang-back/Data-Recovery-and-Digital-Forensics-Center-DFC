@@ -1,6 +1,9 @@
 /* HackNyang DFC tokens — see docs/DESIGN.md. Both themes are hand-picked, never an automatic inversion. */
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 @import "@fontsource-variable/jetbrains-mono";
+/* HackNyang Shared Foundation 1.0.0 (vendored unchanged by its tools/vendor.py) + DFC's five brand slots */
+@import "../vendor/hn/dist/hn-tokens.css";
+@import "../brand/hn-brand.css";
 
 :root {
   --amber: #F2B233; --amber-600: #E0A020; --amber-700: #B97F10;
@@ -21,31 +24,32 @@
   --dur: 180ms; --ease: cubic-bezier(.2, .7, .2, 1);
 }
 
-[data-theme="light"] {
-  --bg: #ECEFF3; --surface: #FFFFFF; --surface-2: #F5F7FA; --surface-3: #E7EBF0;
-  --border: #D9DFE6; --border-strong: #C2CAD4;
-  --text: #17202B; --text-2: #4C5867; --text-3: #5E6A78;
-  --accent-ink: #8A5A00; --amber-soft: #FFF3D1;
-  --real-soft: #E6EEFD; --real-ink: #1D4FAE; --sim-soft: #F1EBFE; --sim-ink: #6236C8;
-  --ok-soft: #E3F5EA; --ok-ink: #17703D; --danger-soft: #FCE8E8; --danger-ink: #A8282B;
-  --warn-soft: #FDEEDF; --warn-ink: #9A4A0B;
-  --nav-bg: #121922; --nav-2: #1A2430; --nav-text: #B9C3CE; --nav-dim: #7D8A99;
-  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .06);
-  --shadow-2: 0 12px 32px rgba(16, 24, 40, .16), 0 2px 6px rgba(16, 24, 40, .06);
-  color-scheme: light;
+/* Surfaces, text, lines, soft state colours, radii and shadows follow the four HSF modes
+   (<html data-design="ember|classic" data-theme="light|dark">). DFC keeps its own domain colours above:
+   amber, recovery grades A–D, real/sim, and the lens, which stays dark in every mode. */
+:root {
+  --bg: var(--hn-bg-page); --surface: var(--hn-bg-surface); --surface-2: var(--hn-bg-head); --surface-3: var(--hn-bg-muted);
+  --border: var(--hn-line); --border-strong: var(--hn-line-strong);
+  --text: var(--hn-text); --text-2: var(--hn-text-2); --text-3: var(--hn-text-3);
+  --accent-ink: var(--hn-brand-text); --amber-soft: var(--hn-brand-soft);
+  --ok-soft: var(--hn-ok-soft); --ok-ink: var(--hn-ok); --danger-soft: var(--hn-err-soft); --danger-ink: var(--hn-err);
+  --warn-soft: var(--hn-warn-soft); --warn-ink: var(--hn-warn);
+  --shadow-1: var(--hn-shadow-1); --shadow-2: var(--hn-shadow-2);
+  --r-l: var(--hn-r-panel);
+  /* side menu: light sidebar in Classic, dark rail in Ember */
+  --nav-bg: var(--hn-bg-side); --nav-2: var(--hn-bg-hover); --nav-on: var(--hn-bg-active); --nav-line: var(--hn-line);
+  --nav-text: var(--hn-text-nav); --nav-dim: var(--hn-text-3); --nav-strong: var(--hn-text); --nav-brand: var(--hn-brand-text);
+  --nav-sim: var(--sim-ink);
 }
-
+[data-design="ember"] {
+  --nav-bg: var(--hn-rail); --nav-2: var(--hn-rail-2); --nav-on: var(--hn-rail-3); --nav-line: var(--hn-rail-2);
+  --nav-text: var(--hn-rail-text); --nav-dim: var(--hn-rail-text); --nav-strong: var(--hn-rail-strong); --nav-brand: var(--amber);
+  --nav-sim: #C3A9FF;
+}
+[data-theme="light"] {
+  --real-soft: #E6EEFD; --real-ink: #1D4FAE; --sim-soft: #F1EBFE; --sim-ink: #6236C8;
+}
 [data-theme="dark"] {
-  --bg: #0A0F15; --surface: #111821; --surface-2: #151E29; --surface-3: #1C2633;
-  --border: #233041; --border-strong: #324255;
-  --text: #E4EAF1; --text-2: #A5B0BE; --text-3: #8794A4;
-  --accent-ink: #F5C25A; --amber-soft: rgba(242, 178, 51, .14);
   --real-soft: rgba(47, 111, 222, .18); --real-ink: #8DB4FF; --sim-soft: rgba(139, 92, 246, .2); --sim-ink: #C3A9FF;
-  --ok-soft: rgba(31, 157, 85, .18); --ok-ink: #6FD39A; --danger-soft: rgba(214, 69, 69, .18); --danger-ink: #FF9B9B;
-  --warn-soft: rgba(224, 123, 46, .18); --warn-ink: #FFB57A;
-  --nav-bg: #070B10; --nav-2: #111923; --nav-text: #A5B0BE; --nav-dim: #6C7A8B;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
-  --shadow-2: 0 14px 36px rgba(0, 0, 0, .55);
   --lens-bg: #081017; --lens-bg-2: #0E1720; --lens-line: #1C2A39;
-  color-scheme: dark;
 }

@@ -319,11 +319,12 @@ export function InvestigationPage({ id }: { id?: string }) {
   const { t, tt } = useT();
   const st = useSt();
   const { c } = useCase();
-  const { data: list } = useApi<any[]>("/api/edu/content?kind=scenarios");
+  const { data: list, error } = useApi<any[]>("/api/edu/content?kind=scenarios");
   const s = list?.find((x) => x.id === (id ?? list?.[0]?.id));
   const [ans, setAns] = useState<Record<string, { answer: string; evidence: string[] }>>({});
   const [res, setRes] = useState<any>(null);
-  if (!s) return <Page id="investigation"><Empty mood="think" title={t("시나리오를 불러오는 중", "Loading scenarios")} /></Page>;
+  if (!s) return <Page id="investigation"><Empty mood={error || list ? "lost" : "think"} title={error ? t("시나리오를 읽지 못했습니다", "Could not load scenarios")
+    : list ? t("그런 시나리오가 없습니다", "No such scenario") : t("시나리오를 불러오는 중", "Loading scenarios")}>{error}</Empty></Page>;
   const mine = c && s.evidence.every((e: any) => c.evidence.some((x: any) => x.label === e.id)) ? c : null;
   const cite = (qid: string, eid: string, on: boolean) => { const cur = ans[qid] ?? { answer: "", evidence: [] }; setAns({ ...ans, [qid]: { ...cur, evidence: on ? [...cur.evidence, eid] : cur.evidence.filter((x) => x !== eid) } }); };
   return (

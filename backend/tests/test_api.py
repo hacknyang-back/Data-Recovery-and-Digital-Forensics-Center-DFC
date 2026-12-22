@@ -1,8 +1,9 @@
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, edu, jobs
+from dfc import api, edu, engines, jobs
 
 c = TestClient(api.app, base_url="http://127.0.0.1")
 
@@ -45,7 +46,8 @@ def test_practice_flow_end_to_end():
     assert "TRAINING CASE" in r and ev["sha256"] in r
 
 
-def test_investigation_and_assessment():
+@pytest.mark.skipif(not engines.which("tshark"), reason="TShark not installed (sudo apt install tshark)")
+def test_investigation_network_and_timeline():
     st = c.post("/api/edu/scenario/s-insider-leak/start").json()
     pcap = st["evidence"][1]
     net = c.get(f"/api/evidence/{pcap}/network").json()
@@ -53,6 +55,10 @@ def test_investigation_and_assessment():
     _wait(c.post("/api/jobs", json={"kind": "timeline", "case_id": st["case_id"],
                                      "params": {"evidence_id": pcap}}).json()["id"])
     assert c.get(f"/api/cases/{st['case_id']}/timeline?q=exfil").json()
+
+
+def test_investigation_and_assessment():
+    c.post("/api/edu/scenario/s-insider-leak/start").json()
     g = c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {
         "q1": {"answer": "DESIGN.PDF", "evidence": ["ev-usb"]}, "q2": {"answer": "files.exfil-drop.example"}}}).json()
     assert g["questions"][0]["points"] == 1.0 and g["questions"][1]["points"] == 0.5
@@ -165,7 +171,8 @@ def test_recovery_preview_is_sandboxed(tmp_path, monkeypatch):
     from dfc import config
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    recovered = tmp_path / "recovered.html"
+    recovered = tmp_path / "cases" / "1" / "recovered" / "recovered.html"  # previews serve case outputs only
+    recovered.parent.mkdir(parents=True)
     recovered.write_text("<script>ignored</script>")
     response = c.get("/api/files", params={"path": str(recovered)})
     assert response.status_code == 200

@@ -1,6 +1,5 @@
 """Network forensics via TShark (subprocess, GPL-isolated) + a deterministic PCAP generator for labs."""
 import struct
-import subprocess
 from collections import Counter, defaultdict
 
 from . import engines
@@ -9,7 +8,7 @@ from . import engines
 def _tshark(path, *args, timeout=300):
     exe = engines.require("tshark")["path"]
     cmd = [exe, "-n", "-r", str(path), *args]
-    out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    out = engines.run(cmd, timeout=timeout)  # DFC tool environment: user-level TShark needs its libraries
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip()[:500])
     return cmd, out.stdout

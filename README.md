@@ -1,14 +1,15 @@
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기 렌즈를 든 회색 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.3.1"><img src="https://img.shields.io/badge/release-v0.3.1-F2B233" alt="릴리스 v0.3.1"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
     <img src="https://img.shields.io/badge/FastAPI-React_%2B_Vite-009688?logo=fastapi&logoColor=white" alt="FastAPI와 React + Vite">
-    <img src="https://img.shields.io/badge/한국어_%2F_English-Light_%2F_Dark-F2B233" alt="한국어와 영어, 라이트와 다크 테마">
+    <img src="https://img.shields.io/badge/한국어_%2F_English-Classic_%2F_Ember_×_Light_%2F_Dark-F2B233" alt="한국어와 영어, Classic·Ember 디자인과 라이트·다크 테마">
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
-  <p><a href="#무엇을-하나요">소개</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a></p>
+  <p><a href="#무엇을-하나요">소개</a> · <a href="#v031에서-바뀐-것">v0.3.1</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
 
 ## 무엇을 하나요
@@ -38,9 +39,20 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
   </tr>
 </table>
 
+## v0.3.1에서 바뀐 것
+
+v0.3.1은 결함 수정과 안정화 릴리스입니다. 새 기능은 없고, 교육 채점 방식·루페 마스코트·앰버 브랜드는 그대로입니다. 자세한 목록은 [CHANGELOG](CHANGELOG.md)에 있습니다.
+
+- **결과를 솔직하게 표시합니다.** 증거를 읽지 못한 재검증은 ‘해시 일치’가 아니라 ‘확인 못 함’으로, 멈추지 못한 작업은 ‘취소됨’이 아니라 ‘완료’로 보입니다. 중지 버튼은 실제로 멈출 수 있는 작업에만 있습니다.
+- **엔진이 실제로 동작합니다.** `scripts/fetch-tools.sh`로 받은 TShark로 네트워크 분석이 되고, 긴 경로에서도 TestDisk 교차 확인이 됩니다. 실패하면 이유가 화면에 남습니다.
+- **같은 작업이 두 번 돌지 않습니다.** 두 번 누르거나 재개하면 실행 중인 작업을 돌려줍니다. 잘못된 입력에는 이유가 붙은 오류를 돌려줍니다.
+- **결과 미리보기는 사건 폴더 안의 결과만 엽니다.** 타임라인 내보내기는 잘리지 않습니다.
+- **더 가볍습니다.** 작업 진행 조회가 절반으로 줄고, 숨긴 탭에서는 멈춥니다.
+- **HackNyang 공통 디자인(HSF 1.0.0)을 적용했습니다.** Classic·Ember × 라이트·다크 네 모드를 사이드 메뉴 하단에서 고릅니다. 적용 범위는 [디자인 시스템](docs/DESIGN.md)에 있습니다.
+
 ## 화면 둘러보기
 
-> 아래 화면은 v0.3.0을 실행해 그대로 촬영했습니다. 사건과 증거가 열려 있어야 내용이 보이는 분석 화면(디스크 탐색기, 삭제 파일 복구, 카빙, Hex, 타임라인 등)은 이번 촬영에서 제외했습니다.
+> 아래 화면은 v0.3.0을 실행해 촬영했습니다. v0.3.1에서는 사이드 메뉴와 표면 색이 고른 디자인 모드를 따릅니다(맨 아래 네 모드 화면은 v0.3.1). 사건과 증거가 열려 있어야 내용이 보이는 분석 화면(디스크 탐색기, 삭제 파일 복구, 카빙, Hex, 타임라인 등)은 이번 촬영에서 제외했습니다.
 
 ### Visual Lab: 직접 조작하는 시뮬레이션
 
@@ -82,9 +94,13 @@ Learning Center는 입문에서 심화까지 개념을 지도로 잇고, 각 개
 | --- | --- |
 | [![카빙을 검색해 파일 카빙 기능, 개념, 실습이 함께 나온 명령 팔레트](docs/screenshots/palette.webp)](docs/screenshots/palette.webp) | [![The Sleuth Kit, libewf, Volatility 3 등 사용 가능한 엔진과 설치 안내가 표시된 미설치 엔진 목록](docs/screenshots/engines.webp)](docs/screenshots/engines.webp) |
 
-### 한국어 / English · Light / Dark
+### 한국어 / English · Classic / Ember · Light / Dark
 
-모든 화면은 한국어와 영어, 라이트와 다크 테마를 전환할 수 있습니다. 블록 맵이나 개념 지도처럼 데이터를 보여 주는 "렌즈" 패널은 두 테마 모두에서 어두운 배경을 유지합니다.
+모든 화면은 한국어와 영어를 전환할 수 있습니다. v0.3.1부터는 디자인(Classic·Ember)과 테마(라이트·다크)를 조합한 네 모드를 고를 수 있습니다. 처음 열면 Classic과 시스템 테마를 씁니다. 블록 맵이나 개념 지도처럼 데이터를 보여 주는 "렌즈" 패널은 모든 모드에서 어두운 배경을 유지합니다.
+
+![v0.3.1의 같은 사건 작업공간 화면을 네 모드로 보여 주는 2×2 화면. 왼쪽 위 Classic 라이트, 오른쪽 위 Classic 다크, 왼쪽 아래 Ember 라이트(어두운 사이드 레일), 오른쪽 아래 Ember 다크. 주 버튼은 모두 앰버](docs/screenshots/modes.webp)
+
+v0.3.0에서 촬영한 한국어 라이트 / 영어 다크 화면:
 
 ![같은 Learning Center 화면을 대각선으로 나누어 왼쪽은 한국어 라이트 테마, 오른쪽은 영어 다크 테마로 보여 주는 화면](docs/screenshots/themes.webp)
 
@@ -103,8 +119,8 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone https://github.com/hacknyang-back/data-recovery-forensics-center.git
-cd data-recovery-forensics-center
+git clone --branch v0.3.1 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
 ```
@@ -116,7 +132,7 @@ cd data-recovery-forensics-center
 | 시작 | `./scripts/run.sh` |
 | 종료 | 서버를 실행한 터미널에서 **Ctrl+C** |
 | 포트·저장소 변경 | `DFC_PORT=8761 DFC_DATA_DIR="$PWD/data" ./scripts/run.sh` |
-| 선택 엔진 (사용자 영역) | `./scripts/fetch-tools.sh` — 시스템 설치는 [설치 가이드](docs/ADMIN_INSTALL.md) |
+| 선택 엔진 (사용자 영역) | `./scripts/fetch-tools.sh` — TestDisk·PhotoRec·ddrescue·TSK·ExifTool·TShark 등을 `./tools/root`에 풉니다(Ubuntu 22.04 패키지). 시스템 설치는 [설치 가이드](docs/ADMIN_INSTALL.md) |
 | 회귀 테스트·복구 정확도 측정 | `./scripts/test.sh` |
 
 기본 데이터 디렉터리 `./data`에는 사건 DB, 증거 경로, 실습 이미지, 결과물이 저장됩니다. 접근 권한을 제한하고 별도로 백업하세요. 보고서와 내보내기에는 사건 정보, 증거 경로, 분석 결과가 들어갈 수 있습니다.
@@ -132,6 +148,35 @@ cd data-recovery-forensics-center
 | 교육 | Learning Center, Easy Center, Visual Lab 시뮬레이션, Practice Lab 실습 이미지, Investigation Lab 시나리오, Skill Assessment |
 
 각 기능의 검증 범위와 결과는 [테스트 보고서](docs/TEST_REPORT.md)에 정리되어 있습니다.
+
+## 검증 결과와 한계
+
+v0.3.1 검증(2026-12-22, Ubuntu 22.04 VM, sudo 없음). 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)에 있습니다.
+
+| 검사 | 결과 |
+| --- | --- |
+| 회귀 시험 `scripts/test.sh` | pytest **77 통과**, 1 건너뜀(선택 표본 미수신), 타입 검사 통과, 실습 12개 복구 정확도 측정 통과(등급 17/17 일치) |
+| 새 회귀 시험 | 처음 17개 중 16개가 v0.3.0 코드에서 실패하고 v0.3.1에서 통과 |
+| 공통 디자인 점검(HSF `audit_page`) | 네 모드 × 4가지 너비 × 6화면, 실패 **0** (v0.3.0: 8) |
+| 실습 이미지 보존 | 복구·카빙·파티션 스캔·이미징·재검증 전후 외부 `sha256sum` 동일 |
+| 격리 환경 새 설치 | ISOLATED_RESULT |
+
+**확인하지 않은 것.** 실제 물리 디스크·USB 장치(검증에서 접근하지 않았습니다), Ubuntu 24.04, 실제 데이터 10 GB 이상 이미지, Safari와 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
+
+## 개발 진행도와 로드맵
+
+화면 제목 옆 상태 칩과 [프로젝트 현황](docs/PROJECT_STATUS.md)은 시험으로 서로 맞춰집니다.
+
+| 구분 | 검증됨 | 구현 | 시뮬레이션 |
+| --- | --- | --- | --- |
+| 전문 기능 16개 | 12 | 4 (미디어 복구, 타임라인, 보고서, 사건 작업공간) | — |
+| 교육 센터 6개 | 1 (Practice) | 4 (Learning, Easy, Investigation, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
+
+다음 순서(확정된 일정은 아닙니다):
+1. 손상 파일 하나가 아티팩트 분석 전체를 멈추지 않게 하고, 기록된 오류와 상한을 화면에 표시
+2. Linux·dpkg·FAT 시각의 시간대 가정 표시, Easy 마법사와 Visual Lab 내보내기 상태 바로잡기
+3. 깨끗한 Ubuntu 24.04 설치 확인, 10 GB 이상 이미지 성능 시험
+4. 새 영역의 학습 콘텐츠(NTFS·ext4·EVTX·메모리), 해시 세트·YARA, Hex 책갈피
 
 <div align="center">
   <br>

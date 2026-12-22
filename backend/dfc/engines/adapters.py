@@ -54,11 +54,18 @@ _TD_LINE = re.compile(r"^\s*([*PLDE] )?\s*(\S.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+
 def testdisk_analyze(src, timeout=1800):
     """TestDisk partition search (read-only: analyze without write). Parses the log's search_part results."""
     exe = require("testdisk")["path"]
+    cmd = [exe, "/log", "/cmd", str(Path(src).resolve()), "analyze"]  # provenance: the real path
     with tempfile.TemporaryDirectory() as td:
-        cmd = [exe, "/log", "/cmd", str(Path(src).resolve()), "analyze"]
-        run(cmd, timeout=timeout, cwd=td)
-        log = (Path(td) / "testdisk.log").read_text(errors="replace")
+        # TestDisk fails on long image paths (fine at 78 characters, fails at 128): a short link to the folder
+        # keeps the file name, so .E01 is still recognised and its .E02… segments sit beside it
+        real = Path(src).resolve()
+        (Path(td) / "d").symlink_to(real.parent)
+        run([exe, "/log", "/cmd", f"d/{real.name}", "analyze"], timeout=timeout, cwd=td)
+        log_file = Path(td) / "testdisk.log"
+        log = log_file.read_text(errors="replace") if log_file.exists() else ""
     geo = re.search(r"CHS (\d+) (\d+) (\d+), sector size=(\d+)", log)
+    if not geo:  # TestDisk did not open the image: say so instead of failing on the parse
+        raise RuntimeError("TestDisk could not read the image (no disk geometry in its log): " + log[-300:].strip())
     heads, spt = int(geo.group(2)), int(geo.group(3))
     found, in_search = [], False
     for ln in log.splitlines():

@@ -47,7 +47,9 @@ def analyze(dump, os_family="windows", plugins=None, progress=None):
         if err:
             errors[p] = err
     if os_family == "windows":
-        res["hidden"] = hidden_processes(res.get("windows.pslist", []), res.get("windows.psscan", []))
+        # the comparison needs both lists: with one plugin failed it would call every process hidden (or none)
+        both = all(p in res and not errors.get(p) for p in ("windows.pslist", "windows.psscan"))
+        res["hidden"] = hidden_processes(res.get("windows.pslist", []), res.get("windows.psscan", [])) if both else None
         res["tree"] = process_tree(res.get("windows.pslist", []) or res.get("windows.psscan", []))
         cmdl = {r["PID"]: r.get("Args") for r in res.get("windows.cmdline", [])}
         for p in res.get("windows.pslist", []):

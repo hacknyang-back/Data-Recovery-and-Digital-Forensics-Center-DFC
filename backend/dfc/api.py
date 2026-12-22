@@ -76,7 +76,10 @@ def cases():
 
 @app.post("/api/cases")
 def new_case(body: dict = Body(...)):
-    return {"id": services.create_case(body["name"], body.get("description", ""))}
+    name = body.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(400, "사건 이름이 필요합니다 / a case name is required")
+    return {"id": services.create_case(name.strip(), body.get("description", ""))}
 
 
 @app.get("/api/cases/{cid}")
@@ -93,6 +96,10 @@ def case(cid: int):
 
 @app.post("/api/cases/{cid}/notes")
 def add_note(cid: int, body: dict = Body(...)):
+    if not db.one("SELECT id FROM cases WHERE id=?", (cid,)):
+        raise HTTPException(404, f"사건 {cid} 없음 / no case {cid}")
+    if not isinstance(body.get("body"), str) or not body["body"].strip():
+        raise HTTPException(400, "메모 내용이 필요합니다 / a note body is required")
     nid = db.ex("INSERT INTO notes(case_id, ts, kind, ref, body, tags) VALUES(?,?,?,?,?,?)",
                 (cid, time.time(), body.get("kind", "note"), body.get("ref"), body["body"],
                  json.dumps(body.get("tags", []))))
@@ -105,7 +112,11 @@ def add_ev(cid: int, body: dict = Body(...)):
     try:
         eid, jid = services.add_evidence(cid, body["path"], body.get("label"))
     except FileNotFoundError as x:
-        raise HTTPException(404, f"파일 없음: {x}")
+        raise HTTPException(404, f"파일 없음 / not found: {x}")
+    except PermissionError as x:
+        raise HTTPException(403, f"읽기 권한 없음 / no read permission: {x}")
+    except ValueError as x:
+        raise HTTPException(400, str(x))
     return {"id": eid, "hash_job": jid}
 
 
@@ -120,7 +131,7 @@ def ev(eid: int):
 @app.post("/api/evidence/{eid}/verify")
 def verify(eid: int):
     e = _ev(eid)
-    return {"job": jobs.submit("hash_evidence", {"evidence_id": eid}, e["case_id"])}
+    return {"job": jobs.submit("hash_evidence", {"evidence_id": eid}, e["case_id"], reuse=True)}
 
 
 @app.get("/api/evidence/{eid}/fs")
@@ -285,7 +296,10 @@ def dataset_import(cid: int, name: str):
 @app.post("/api/jobs")
 def submit(body: dict = Body(...)):
     try:
-        return {"id": jobs.submit(body["kind"], body.get("params", {}), body.get("case_id"))}
+        kind, params, cid = body["kind"], body.get("params", {}), body.get("case_id")
+        twin = jobs.running_twin(kind, params, cid) if kind in jobs.KINDS else None
+        jid = jobs.submit(kind, params, cid, reuse=True)
+        return {"id": jid, "existing": jid == twin} if twin else {"id": jid}
     except ValueError as x:
         raise HTTPException(400, str(x))
 
@@ -305,20 +319,32 @@ def job(jid: int):
 
 @app.post("/api/jobs/{jid}/cancel")
 def cancel(jid: int):
-    jobs.cancel(jid)
+    j = jobs.get(jid)
+    if not j:
+        raise HTTPException(404)
+    if j["status"] not in ("queued", "running"):
+        raise HTTPException(409, "이미 끝난 작업입니다. / This job has already finished.")
+    if not jobs.cancel(jid):
+        raise HTTPException(409, "이 작업은 중간에 멈출 수 없습니다. 끝날 때까지 기다리세요. / "
+                                 "This job cannot stop part-way; wait for it to finish.")
     return {"ok": True}
 
 
 @app.post("/api/jobs/{jid}/resume")
 def resume(jid: int):
-    return {"id": jobs.resume(jid)}
+    if not jobs.get(jid):
+        raise HTTPException(404)
+    rid = jobs.resume(jid)
+    if rid != jid:
+        raise HTTPException(409, f"같은 작업 #{rid}이 이미 실행 중입니다. / The same job #{rid} is already running.")
+    return {"id": rid}
 
 
 @app.get("/api/files")
 def serve_output(path: str):
-    """Serve a recovery output for preview. Only files under the DFC data dir."""
+    """Serve a recovery output for preview. Only case outputs: not lab answer manifests, caches or the database."""
     p = Path(path).resolve()
-    if config.DATA_DIR not in p.parents or not p.is_file():
+    if (config.DATA_DIR / "cases") not in p.parents or not p.is_file():
         raise HTTPException(403)
     return FileResponse(p, headers={
         "Content-Security-Policy": "sandbox; default-src 'none'",
@@ -394,10 +420,13 @@ def report(cid: int):
     c = case(cid)
     esc = html.escape
 
+    def integrity(e):  # three honest states: matched, differs, could not be checked
+        return {1: "OK", 0: "불일치 / MISMATCH"}.get(e["verify_ok"], "확인 못 함 / not verified")
+
     def prov(p):
         return esc(json.dumps(p, ensure_ascii=False)) if p else "-"
     ev_rows = "".join(f"<tr><td>{e['id']}</td><td>{esc(e['label'])}</td><td>{e['kind']}</td><td>{e['size']}</td>"
-                      f"<td class=m>{e['sha256']}</td><td>{'OK' if e['verify_ok'] else 'FAIL/미검증'}</td></tr>"
+                      f"<td class=m>{esc(e['sha256'] or '-')}</td><td>{integrity(e)}</td></tr>"
                       for e in c["evidence"])
     job_rows = "".join(f"<tr><td>{j['id']}</td><td>{j['kind']}</td><td>{j['status']}</td>"
                        f"<td class=m>{prov(j['provenance'])}</td></tr>" for j in c["jobs"])
@@ -418,7 +447,7 @@ td,th{{border:1px solid #ccc;padding:4px;vertical-align:top}}.m{{font-family:mon
 @app.get("/api/cases/{cid}/export.json")
 def export_json(cid: int):
     c = case(cid)
-    c["timeline"] = timeline(cid)
+    c["timeline"] = timeline(cid, limit=-1)  # exports are complete; SQLite LIMIT -1 = no limit
     return Response(json.dumps(c, ensure_ascii=False, indent=1, default=str), media_type="application/json",
                     headers={"Content-Disposition": f"attachment; filename=dfc-case-{cid}.json"})
 
@@ -428,7 +457,7 @@ def export_csv(cid: int):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts_utc", "source", "type", "description", "evidence"])
-    for r in timeline(cid):
+    for r in timeline(cid, limit=-1):
         w.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r["ts"])), r["source"], r["type"],
                     r["description"], r["evidence_label"]])
     return buf.getvalue()

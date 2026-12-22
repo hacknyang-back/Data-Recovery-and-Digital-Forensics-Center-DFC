@@ -1,0 +1,14 @@
+/* DFC brand for the HackNyang Shared Foundation (five --hn-brand slots only).
+   Values are DFC's own official colours from docs/DESIGN.md / styles/tokens.css (amber #F2B233, amber-600,
+   amber-soft, accent-ink). Light mode uses DFC's own amber-700 as the mark colour because #F2B233 is only
+   1.7–1.9:1 on light panels (HSF needs 3:1). Only the ring alpha (.45) was chosen during HSF adoption (2026-12-22). */
+:root, [data-theme="light"] {
+  --hn-brand: #B97F10;
+  --hn-brand-strong: #8A5A00;
+  --hn-brand-soft: #FFF3D1;
+  --hn-brand-text: #8A5A00;
+  --hn-brand-ring: rgba(242, 178, 51, .45);
+}
+[data-theme="dark"] {
+  --hn-brand: #F2B233; --hn-brand-strong: #E0A020; --hn-brand-soft: #2E2410; --hn-brand-text: #F5C25A; --hn-brand-ring: rgba(242, 178, 51, .45);
+}

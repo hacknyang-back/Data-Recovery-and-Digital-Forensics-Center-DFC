@@ -20,40 +20,62 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
+  const okPath = useRef<string | null>(null);  // the path the shown data came from
   const load = useCallback(() => {
     if (!path) { setData(null); return; }
     const my = ++seq.current;  // drop responses of superseded requests (fast evidence switching)
     setLoading(true); setError(null);
-    api<T>(path).then((d) => my === seq.current && setData(d), (e) => my === seq.current && setError(String(e.message)))
+    // a failed read never leaves another path's (e.g. another evidence's) answer on screen; a failed refresh of the same path keeps it beside the error
+    api<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
+      (e) => { if (my === seq.current) { if (okPath.current !== path) setData(null); setError(String(e.message)); } })
       .finally(() => my === seq.current && setLoading(false));
   }, [path, ...deps]);
   useEffect(load, [load]);
   return { data, error, loading, reload: load };
 }
 
+/* One shared poller per job: every screen showing job #n reads the same request (the dock and a page's
+   progress bar used to poll the same job twice). Polling pauses while the tab is hidden. */
+const jobCache = new Map<number, any>();
+const jobSubs = new Map<number, Set<(j: any) => void>>();
+const jobTimers = new Map<number, number>();
+const jobBusy = new Set<number>();
+const active = (j: any) => j && (j.status === "queued" || j.status === "running");
+
+export function pollJob(id: number) {
+  clearTimeout(jobTimers.get(id)); jobTimers.delete(id);
+  if (!jobSubs.get(id)?.size || document.hidden || jobBusy.has(id)) return;
+  jobBusy.add(id);
+  api(`/api/jobs/${id}`).then((j) => { jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); return active(j) ? 500 : 0; }, () => 1500)
+    .then((wait) => { jobBusy.delete(id); if (wait && jobSubs.get(id)?.size) jobTimers.set(id, setTimeout(() => pollJob(id), wait)); });
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) jobSubs.forEach((_, id) => (!jobCache.has(id) || active(jobCache.get(id))) && pollJob(id)); });
+
+/** Stop or resume a job, then re-read it (polling had ended for a finished job). Returns an error message or "". */
+export async function jobAction(id: number, act: "cancel" | "resume") {
+  try { await api(`/api/jobs/${id}/${act}`, { method: "POST" }); return ""; }
+  catch (e: any) { return String(e.message); }
+  finally { pollJob(id); }
+}
+
 /** Poll a job until it finishes. */
 export function useJob(id: number | null) {
-  const [job, setJob] = useState<any>(null);
+  const [job, setJob] = useState<any>(() => (id ? jobCache.get(id) ?? null : null));
   useEffect(() => {
     if (!id) { setJob(null); return; }
-    let stop = false;
-    const tick = async () => {
-      try {
-        const j = await api(`/api/jobs/${id}`);
-        if (stop) return;
-        setJob(j);
-        if (j.status === "queued" || j.status === "running") setTimeout(tick, 500);
-      } catch { if (!stop) setTimeout(tick, 1500); }
-    };
-    tick();
-    return () => { stop = true; };
+    setJob(jobCache.get(id) ?? null);
+    let subs = jobSubs.get(id);
+    if (!subs) jobSubs.set(id, (subs = new Set()));
+    subs.add(setJob);
+    if (!jobCache.has(id) || (active(jobCache.get(id)) && !jobTimers.has(id))) pollJob(id);
+    return () => { subs!.delete(setJob); if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); } };
   }, [id]);
   return job;
 }
 
 type Lang = "ko" | "en";
 type State = {
-  lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void;
+  lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; design: string; setDesign: (d: string) => void;
   learn: boolean; setLearn: (b: boolean) => void;
   caseId: number | null; setCaseId: (n: number | null) => void;
   evId: number | null; setEvId: (n: number | null) => void;
@@ -64,23 +86,25 @@ const Ctx = createContext<State>(null as any);
 function persisted<T>(key: string, init: T, store: Storage = localStorage): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
     const s = store.getItem("dfc." + key);
-    try { return s === null ? init : JSON.parse(s); } catch { return init; }
+    // strings are stored plain, as HSF initLook does (dfc.design / dfc.theme); older JSON values still read
+    try { return s === null ? init : JSON.parse(s); } catch { return typeof init === "string" ? (s as T) : init; }
   });
-  return [v, (x: T) => { store.setItem("dfc." + key, JSON.stringify(x)); setV(x); }];
+  return [v, (x: T) => { store.setItem("dfc." + key, typeof x === "string" ? x : JSON.stringify(x)); setV(x); }];
 }
 const sysTheme = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 export function StateProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = persisted<Lang>("lang", navigator.language.startsWith("ko") ? "ko" : "en");
   const [theme, setTheme] = persisted("theme", sysTheme());
+  const [design, setDesign] = persisted("design", "classic");
   const [learn, setLearn] = persisted("learn", false);
   const [caseId, setCaseId] = persisted<number | null>("case", null);
   const [evId, setEvId] = persisted<number | null>("ev", null);
   const [tracked, setTracked] = persisted<number[]>("jobs", [], sessionStorage);
   const [bump, setBump] = useState(0);
-  useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.lang = lang; }, [theme, lang]);
+  useEffect(() => { const d = document.documentElement.dataset; d.theme = theme; d.design = design; document.documentElement.lang = lang; }, [theme, design, lang]);
   const track = (id: number) => setTracked([...tracked.filter((x) => x !== id), id].slice(-6));
   const untrack = (id: number) => setTracked(tracked.filter((x) => x !== id));
-  return <Ctx.Provider value={{ lang, setLang, theme, setTheme, learn, setLearn, caseId, setCaseId, evId, setEvId,
+  return <Ctx.Provider value={{ lang, setLang, theme, setTheme, design, setDesign, learn, setLearn, caseId, setCaseId, evId, setEvId,
     tracked, track, untrack, bump, refresh: () => setBump((b) => b + 1) }}>{children}</Ctx.Provider>;
 }
 export const useSt = () => useContext(Ctx);
@@ -160,6 +184,8 @@ export const STATUS_NAMES: Record<string, [string, string]> = {
 /** Compact inline job status (the dock shows the same job globally). */
 export function JobBar({ job }: { job: any }) {
   const { t } = useT();
+  const [err, setErr] = useState("");
+  useEffect(() => setErr(""), [job?.status]);  // a stop/resume error belongs to the state it was about
   if (!job) return null;
   const n = JOB_NAMES[job.kind] ?? [job.kind, job.kind];
   const s = STATUS_NAMES[job.status] ?? [job.status, job.status];
@@ -170,12 +196,13 @@ export function JobBar({ job }: { job: any }) {
         <span><b>{t(n[0], n[1])}</b> <span className="muted">#{job.id}</span> · <span className={`chip ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : ""}`}>{t(s[0], s[1])}</span>
           {job.message && <span className="muted small"> {job.message}</span>}</span>
         <span className="row">
-          {job.status === "running" && <button className="btn ghost small" onClick={() => api(`/api/jobs/${job.id}/cancel`, { method: "POST" })}><Icon name="stop" />{t("중지", "Stop")}</button>}
-          {["interrupted", "cancelled", "failed"].includes(job.status) && <button className="btn ghost small" onClick={() => api(`/api/jobs/${job.id}/resume`, { method: "POST" })}><Icon name="play" />{t("재개", "Resume")}</button>}
+          {job.status === "running" && job.cancellable && <button className="btn ghost small" onClick={async () => setErr(await jobAction(job.id, "cancel"))}><Icon name="stop" />{t("중지", "Stop")}</button>}
+          {["interrupted", "cancelled", "failed"].includes(job.status) && <button className="btn ghost small" onClick={async () => setErr(await jobAction(job.id, "resume"))}><Icon name="play" />{t("재개", "Resume")}</button>}
           <span className="mono">{pct}%</span>
         </span>
       </div>
       <div className={`bar ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : ""}`} style={{ marginTop: 8 }}><i style={{ width: `${job.status === "done" ? 100 : pct}%` }} /></div>
+      {err && <p className="err" role="alert">{err}</p>}
       {job.provenance && <Prov p={job.provenance} />}
     </div>
   );
@@ -203,6 +230,6 @@ export function Md({ src }: { src: string }) {
 
 /** Engine availability (from /api/system), for engine pickers. */
 export function useEngines() {
-  const { data } = useApi<any>("/api/system");
-  return { list: (data?.engines ?? []) as any[], has: (id: string) => (data?.engines ?? []).some((e: any) => e.id === id && e.available), sys: data };
+  const { data, error } = useApi<any>("/api/system");
+  return { list: (data?.engines ?? []) as any[], has: (id: string) => (data?.engines ?? []).some((e: any) => e.id === id && e.available), sys: data, error };
 }
