@@ -61,10 +61,13 @@ Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT)
 ## v0.3.2 candidate (2026-12-23, branch `hotfix/0.3.2`, not merged, tagged or released)
 Linux only. 31 defects that v0.3.1 already had, in three groups: original protection, disk imaging, damaged files. Each one with its
 situation, severity and how it was checked: `docs/DEFECTS_v0.3.2.md`. Update test from a real v0.3.1 install: TEST_REPORT.
-**Not released:** two independent reviews found problems (R1-R6 and S1-S8 in that file). They are fixed; a third independent review comes before any release.
+**Not released, waits for the user:** three independent reviews found problems (R1-R6, S1-S8 and T1-T5 in that file), all fixed. A fourth one found nothing that blocks a release.
+Real devices (`/dev/...`) are copied from the Easy Center only; the expert screens refuse them (same in v0.3.1).
 Not verified: physical disks, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the memory sample.
 
 Still open (recorded, not changed in v0.3.1 or v0.3.2):
+- Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
+- Temporary copies (browser databases, documents) go to the system temp folder without a check of its disk.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - Caps of the analyses (metadata, logs, journal, EVTX) are not shown (Windows/Linux/browser).
 - A cut-off PCAP fails the whole network analysis (the reason is shown). One very long Korean file name fails a whole recovery.
