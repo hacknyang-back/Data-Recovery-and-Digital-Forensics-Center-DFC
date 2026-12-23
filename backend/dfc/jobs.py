@@ -1,5 +1,6 @@
 """Background jobs: progress, cancel, interrupt-safe state, resume (for kinds that support it)."""
 import json
+import sqlite3
 import threading
 import time
 import traceback
@@ -9,6 +10,7 @@ from . import db
 KINDS = {}  # kind -> fn(params, ctx) -> (result, provenance)
 CANCELLABLE = {}  # kind -> True or fn(params) -> bool: only kinds that really check ctx.should_stop()
 _stops: dict[int, threading.Event] = {}
+_unsaved: dict[int, dict] = {}  # how a job ended, while the database cannot take it (disk full)
 _submit_lock = threading.Lock()
 
 
@@ -80,9 +82,9 @@ def _start(jid):
 
 def _run(jid):
     job = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
-    db.ex("UPDATE jobs SET status='running', updated=? WHERE id=?", (time.time(), jid))
     ctx = Ctx(jid)
     try:
+        db.ex("UPDATE jobs SET status='running', updated=? WHERE id=?", (time.time(), jid))
         result, prov = KINDS[job["kind"]](json.loads(job["params"]), ctx)
         # "cancelled" only when the kind actually stopped early; a job that ran to the end is done
         status = "cancelled" if ctx.stopped else "done"
@@ -90,13 +92,28 @@ def _run(jid):
               (status, 1.0 if status == "done" else None, json.dumps(result, default=str), json.dumps(prov),
                time.time(), jid))
     except Cancelled:
-        db.ex("UPDATE jobs SET status='cancelled', progress=NULL, message=?, updated=? WHERE id=?",
-              ("stopped before a result", time.time(), jid))
+        _until_saved(jid, lambda: db.ex("UPDATE jobs SET status='cancelled', progress=NULL, message=?, updated=? WHERE id=?",
+                                        ("stopped before a result", time.time(), jid)),
+                     status="cancelled", progress=None, message="stopped before a result")
     except Exception as e:  # failure reason is shown to the user, never swallowed
-        db.ex("UPDATE jobs SET status='failed', message=?, updated=? WHERE id=?",
-              (f"{type(e).__name__}: {e}", time.time(), jid))
         traceback.print_exc()
-    db.audit(job["case_id"], "job.finish", job=jid, kind=job["kind"])
+        why = f"{type(e).__name__}: {e}"
+        _until_saved(jid, lambda: db.ex("UPDATE jobs SET status='failed', message=?, updated=? WHERE id=?", (why, time.time(), jid)),
+                     status="failed", message=why)
+    _until_saved(jid, lambda: db.audit(job["case_id"], "job.finish", job=jid, kind=job["kind"]))
+
+
+def _until_saved(jid, save, **state):
+    """Store how a job ended. On a full disk even that fails, and the job would look 'running' until the next start:
+    get() reports the remembered state at once, and it is written as soon as there is room."""
+    while True:
+        try:
+            save()
+            _unsaved.pop(jid, None)
+            return
+        except sqlite3.Error:
+            _unsaved[jid] = state or _unsaved.get(jid, {})
+            time.sleep(1)
 
 
 def cancel(jid):
@@ -128,12 +145,23 @@ def recover_after_restart():
     db.ex("UPDATE jobs SET status='interrupted', message='process restarted' WHERE status IN ('running','queued')")
 
 
+def gaps(result):
+    """What a finished job could not read, as text. A result with gaps is never shown as plain 'done'."""
+    if not isinstance(result, dict):
+        return []
+    parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
+    parts += [p["windows"] for p in parts if isinstance(p.get("windows"), dict)]  # v0.3.1 kept its errors there
+    return [*(result.get("limits") or []), *(x for p in parts for k in ("errors", "limits") for x in p.get(k) or [])]
+
+
 def get(jid):
     j = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
     if j:
+        j.update(_unsaved.get(jid, {}))
         for k in ("params", "result", "provenance"):
             j[k] = json.loads(j[k]) if j[k] else None
         j["cancellable"] = cancellable(j["kind"], j["params"] or {})
+        j["gaps"] = len(gaps(j["result"]))
     return j
 
 

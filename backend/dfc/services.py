@@ -2,11 +2,15 @@
 import getpass
 import json
 import os
+import sqlite3
 import time
 from pathlib import Path
 
 from . import carve, config, db, disk, engines, imaging, jobs, labfactory, safety
 from .engines import adapters
+
+
+safety.protected_files = lambda: [r["path"] for r in db.q("SELECT DISTINCT path FROM evidence WHERE is_device=0")]
 
 
 # ---------------- cases ----------------
@@ -94,11 +98,15 @@ def _recover(params, ctx):
                                       if d["inode"] and d["grade"] in params.get("grades", ["A", "B"])]
     ctx.progress(0.1, f"{len(inodes)} files")
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "recovered" / f"job{ctx.id}")
-    res = disk.recover(img, off, inodes, out, e["path"])
+    errors = Notes()
+    res = disk.recover(img, off, inodes, out, e["path"], errors)
+    if errors and not res:
+        raise OSError(errors[0])
+    errors.close()
     for r in res:
         db.ex("INSERT INTO events(case_id, ts, source, type, description, evidence_id, ref) VALUES(?,?,?,?,?,?,?)",
               (e["case_id"], time.time(), "recovery", "file.recovered", f"recovered {r['path']}", e["id"], r["out"]))
-    return {"files": res, "out_dir": str(out)}, engines.provenance(
+    return {"files": res, "out_dir": str(out), "limits": errors}, engines.provenance(
         "sleuthkit", f"pytsk3 FS_Info(offset={off}).open_meta(inode).read_random for inodes {inodes}", e["sha256"])
 
 
@@ -127,10 +135,33 @@ def _carve(params, ctx):
 @jobs.kind("image", cancellable=lambda p: bool(p.get("simulate_lab")) or p.get("engine") not in ("e01", "ddrescue"))
 def _image(params, ctx):
     e = evidence(params["evidence_id"])
-    dest = Path(params.get("dest") or case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd")
+    engine = params.get("engine") if not params.get("simulate_lab") else None
+    if params.get("dest"):
+        return _copy_to(Path(params["dest"]), engine, e, params, ctx)
+    dest = _copy_name(e, engine)
+    try:
+        return _copy_to(dest, engine, e, params, ctx)
+    except imaging.OldCopyDiffers:  # only copies of v0.3.1: that file stays as it is, a new one is read from the source
+        return _copy_to(dest.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}.dd"), engine, e, params, ctx)
+
+
+def _copy_name(e, engine):
+    """File of a copy when the caller names none. One per engine: each keeps its own progress map, and neither may continue
+    the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it."""
+    shared = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
+    if engine == "e01":
+        return shared  # only the stem counts
+    dfc, dd = (Path(f"{shared}{x}").exists() for x in (".map.json", ".ddrescue.map"))
+    own = shared.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}.dd")
+    if own.exists() or (dfc or not dd if engine == "ddrescue" else dd):
+        return own
+    return shared
+
+
+def _copy_to(dest, engine, e, params, ctx):
     dest = safety.check_output_file(dest, e["path"])
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if params.get("engine") == "e01" and not params.get("simulate_lab"):
+    if engine == "e01":
         ctx.progress(0.05, "ewfacquire running (E01, deflate, MD5+SHA-1 embedded)")
         e01, out, cmd = adapters.ewf_acquire(e["path"], dest.with_suffix(""), case_number=str(e["case_id"]),
                                              description=e["label"])
@@ -141,21 +172,25 @@ def _image(params, ctx):
                 "md5_match": bool(v["md5_stored"] and v["md5_stored"] == md5_src),
                 "size": os.path.getsize(e01)}, \
             engines.provenance("ewf_tools", " ".join(cmd) + " && " + " ".join(vcmd), e["sha256"])
-    if params.get("engine") == "ddrescue" and not params.get("simulate_lab"):
+    if engine == "ddrescue":
         ctx.progress(0.05, "GNU ddrescue running")
         rmap, cmds, mapf = adapters.ddrescue_image(e["path"], dest)
         h = disk.hash_file(dest)
         st = {"size": os.path.getsize(dest), "map": rmap}
-        return {"status": "done", "sha256": h["sha256"], "map_file": mapf, **imaging.summary(st)}, \
+        return {"status": "done", "dest": str(dest), "sha256": h["sha256"], "map_file": mapf, **imaging.summary(st)}, \
             engines.provenance("ddrescue", " && ".join(" ".join(c) for c in cmds), e["sha256"])
-    reader = imaging.FileReader(e["path"])
-    if params.get("simulate_lab"):  # lab images may carry simulated bad sectors from their manifest
+    if not params.get("simulate_lab"):
+        reader = imaging.FileReader(e["path"])
+    else:  # lab images may carry simulated bad sectors from their manifest
         m = json.loads(Path(e["path"]).with_suffix("").with_suffix(".manifest.json").read_text()) \
             if Path(e["path"]).suffix == ".img" else {}
         reader = imaging.SimulatedBadReader(e["path"], m.get("bad_sectors", []))
-    res = imaging.image(reader, dest, e["path"], progress=lambda p: ctx.progress(p, "imaging"),
-                        should_stop=ctx.should_stop)
-    return res, {"engine": "DFC imager (ddrescue-style)", "version": config.VERSION,
+    try:
+        res = imaging.image(reader, dest, e["path"], progress=lambda p: ctx.progress(p, "imaging"),
+                            should_stop=ctx.should_stop)
+    finally:
+        reader.close()
+    return {**res, "dest": str(dest)}, {"engine": "DFC imager (ddrescue-style)", "version": config.VERSION,
                  "command": f"image {e['path']} -> {dest} (map {dest}.map.json)", "input_sha256": e["sha256"]}
 
 
@@ -165,7 +200,9 @@ def _pscan(params, ctx):
     img = disk.open_image(e["path"])
     found = carve.scan_partitions(img.read, img.get_size())
     for c in found:  # verify each candidate by actually opening it through an overlay (nothing written)
-        fix = disk.PatchedImg(img, {0: disk.mbr_with_partition(img, c["start_lba"], c["sectors"])})
+        # an MBR entry holds 32-bit numbers: a larger partition is read in place, its offset is all the preview needs
+        fits = max(c["start_lba"], c["sectors"]) <= 0xFFFFFFFF
+        fix = disk.PatchedImg(img, {0: disk.mbr_with_partition(img, c["start_lba"], c["sectors"])}) if fits else img
         try:
             c["preview_files"] = len(disk.list_files(fix, c["offset"]))
             c["opens"] = True
@@ -248,12 +285,13 @@ def _import_dataset(params, ctx):
 
 
 # ---------------- artifact analysis (Windows / Linux / browser / memory) ----------------
-def add_events(case_id, evidence_id, rows):
-    """rows: (ts, source, type, description, ref). Bulk insert into the shared timeline."""
-    c = db.conn()
-    c.executemany("INSERT INTO events(case_id, ts, source, type, description, evidence_id, ref) VALUES(?,?,?,?,?,?,?)",
-                  [(case_id, ts, src, typ, desc, evidence_id, ref) for ts, src, typ, desc, ref in rows if ts])
-    c.commit()
+def replace_events(case_id, evidence_id, sources, rows):
+    """Put `rows` (ts, source, type, description, ref) into the shared timeline in place of what these sources gave before.
+    One transaction: when it fails (disk full) the old events are still there."""
+    with db.conn() as c:
+        c.execute(f"DELETE FROM events WHERE evidence_id=? AND source IN ({','.join('?' * len(sources))})", (evidence_id, *sources))
+        c.executemany("INSERT INTO events(case_id, ts, source, type, description, evidence_id, ref) VALUES(?,?,?,?,?,?,?)",
+                      [(case_id, ts, src, typ, desc, evidence_id, ref) for ts, src, typ, desc, ref in rows])
 
 
 def derive_evidence(parent, img, offset, inode, path, out_dir):
@@ -262,7 +300,13 @@ def derive_evidence(parent, img, offset, inode, path, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     dst = safety.safe_join(out_dir, f"ev{parent['id']}_{inode}_{path.rsplit('/', 1)[-1]}")
     if not dst.exists():
-        dst.write_bytes(data)
+        part = dst.with_name(dst.name + ".part")
+        try:  # complete or absent: half a file must not be taken for the evidence by the next run
+            part.write_bytes(data)
+            os.replace(part, dst)
+        except OSError as x:
+            part.unlink(missing_ok=True)
+            raise StorageError(f"결과를 저장할 수 없습니다 / could not save results: {x}") from x
     existing = db.one("SELECT id FROM evidence WHERE case_id=? AND path=?", (parent["case_id"], str(dst)))
     if existing:
         return existing["id"]
@@ -270,6 +314,49 @@ def derive_evidence(parent, img, offset, inode, path, out_dir):
     custody(eid, "derived", f"extracted from evidence #{parent['id']} inode {inode} path {path}")
     custody(parent["id"], "derive", f"file {path} (inode {inode}) extracted as evidence #{eid}")
     return eid
+
+
+class StorageError(Exception):
+    """Our own side failed (disk full, folder gone). Says nothing about the evidence, so it ends the job."""
+
+
+class Notes(list):
+    """What could not be read. Bounded: thousands of damaged files must not flood the result; the rest is counted."""
+    MAX = 200
+
+    def __init__(self):
+        super().__init__()
+        self.more = 0
+
+    def append(self, text):
+        if len(self) < self.MAX:
+            super().append(text[:300])
+        else:
+            self.more += 1
+
+    def close(self):
+        if self.more:
+            super().append(f"… 외 {self.more}개 / and {self.more} more")
+            self.more = 0
+
+
+def attempt(errors, what, fn):
+    """One damaged file or structure must not end the whole analysis: record it, carry on. None = this part failed."""
+    try:
+        return fn()
+    except (jobs.Cancelled, StorageError):
+        raise
+    except Exception as x:  # parsers of hostile input raise anything
+        errors.append(f"{what}: {str(x) or type(x).__name__}"[:300])
+        return None
+
+
+def walk_noted(fs, errors, limits):
+    """disk.walk() for an analysis with other parts: a folder tree that cannot be opened at all is an entry in `errors`."""
+    try:
+        yield from disk.walk(fs, limits=limits)
+    except OSError as x:
+        errors.append(f"폴더 목록 / folder tree: {x}")
 
 
 @jobs.kind("artifacts")
@@ -281,6 +368,10 @@ def _artifacts(params, ctx):
     if kind == "evtx":
         r = windows.evtx(e["path"])
         res["evtx"] = r
+        res["limits"] = \
+            [f"읽지 못한 레코드 {r['parse_errors']:,}개 / {r['parse_errors']:,} unreadable records"] * bool(r["parse_errors"]) + \
+            [f"로그 파일이 잘렸거나 손상되어 64 KB 묶음 {r['lost_chunks']:,}개를 읽지 못했습니다 / the log file is cut off or damaged: "
+             f"{r['lost_chunks']:,} blocks of 64 KB could not be read"] * bool(r["lost_chunks"])
         ev += [(x["ts"], "windows", f"evtx.{x['event_id']}", f"{x['event_id']} {both(x['meaning'])} "
                 f"{x['user'] or ''} {x['ip'] or ''} {x['process'] or ''}".strip(), src) for x in r["records"]]
         prov = engines.provenance("evtx", f"python-evtx parse {e['path']}", e["sha256"])
@@ -329,19 +420,22 @@ def _artifacts(params, ctx):
         for i, f in enumerate(fss):
             off = f["offset"]
             ctx.progress(i / max(1, len(fss)), f"{f['fs']} @ {off}")
-            part = {"fs": f["fs"], "offset": off}
+            errors, limits = Notes(), Notes()
+            part = {"fs": f["fs"], "offset": off, "errors": errors, "limits": limits}
             if "EXT" in f["fs"]:
-                part["linux"] = linux.analyze(img, off, params.get("year"))
-                L = part["linux"]
-                ev += [(a["ts"], "linux", a["type"], a["raw"][:300], src) for a in L["auth"]]
-                ev += [(p["ts"], "linux", f"dpkg.{p['action']}", f"{p['package']} {p['version']}", src)
-                       for p in L["packages"]]
+                L = attempt(errors, "Linux", lambda: linux.analyze(img, off, params.get("year"), errors))
+                if L:
+                    part["linux"] = L
+                    ev += [(a["ts"], "linux", a["type"], a["raw"][:300], src) for a in L["auth"]]
+                    ev += [(p["ts"], "linux", f"dpkg.{p['action']}", f"{p['package']} {p['version']}", src)
+                           for p in L["packages"]]
             if "NTFS" in f["fs"]:
-                part["timestomp"] = [t for t in windows.si_fn_times(img, off) if t["flags"]]
+                part["timestomp"] = [t for t in attempt(errors, "$MFT", lambda: windows.si_fn_times(img, off)) or []
+                                     if t["flags"]]
                 found = {"hives": [], "evtx": [], "lnk": [], "prefetch": [], "recycle": []}
                 import pytsk3
                 fs = pytsk3.FS_Info(img, offset=off)
-                for path, fo in disk.walk(fs):
+                for path, fo in walk_noted(fs, errors, limits):
                     m = fo.info.meta
                     if not m or m.type != pytsk3.TSK_FS_META_TYPE_REG or not m.size:
                         continue
@@ -365,22 +459,27 @@ def _artifacts(params, ctx):
                         elif low.endswith(".pf") and m.size < (4 << 20):
                             p = derive_evidence(e, img, off, m.addr, path, derived_dir)
                             found["prefetch"].append({"path": path, **windows.prefetch(evidence(p)["path"])})
-                    except (OSError, ValueError, IOError) as x:
-                        found.setdefault("errors", []).append(f"{path}: {x}")
+                    except (jobs.Cancelled, StorageError, sqlite3.Error):  # not about this file
+                        raise
+                    except Exception as x:  # one damaged artifact file: reported, the others still count
+                        errors.append(f"{path}: {str(x) or type(x).__name__}")
                 part["windows"] = found
                 ev += [(t["si"]["created"], "windows", "timestomp.suspect", f"{t['path']}: {'; '.join(map(both, t['flags']))}", src)
                        for t in part["timestomp"]]
-            part["browser"] = browser.find_browser_dbs(img, off)
+            noted = Notes() if "NTFS" in f["fs"] else limits  # every part walks the same folders: name an unreadable one once
+            part["browser"] = attempt(errors, "Browser", lambda: browser.find_browser_dbs(img, off, errors, noted)) or []
             for b in part["browser"]:
                 ev += [(v["ts"], "browser", "visit", f"{v['browser']} {v['url']}", src) for v in b["visits"]]
                 ev += [(d["ts"], "browser", "download", f"{d['url']} → {d['target']}", src) for d in b["downloads"]]
-            part["metadata"] = browser.scan_metadata(img, off)
+            part["metadata"] = attempt(errors, "Metadata", lambda: browser.scan_metadata(img, off, errors=errors)) or []
+            errors.close()
+            limits.close()
             res.setdefault("partitions", []).append(part)
         prov = engines.provenance("sleuthkit", "pytsk3 walk + DFC artifact parsers (linux/windows/browser/metadata)",
                                   e["sha256"])
-    db.ex("DELETE FROM events WHERE evidence_id=? AND source IN ('linux','windows','browser','memory')", (e["id"],))
-    add_events(e["case_id"], e["id"], ev)
-    res["events_added"] = len([x for x in ev if x[0]])
+    ev = [x for x in ev if x[0]]
+    replace_events(e["case_id"], e["id"], ("linux", "windows", "browser", "memory"), ev)
+    res["events_added"] = len(ev)
     return res, prov
 
 

@@ -207,7 +207,8 @@ def _utc(s):
     return calendar.timegm(time.strptime(s, "%Y-%m-%d %H:%M:%S"))
 
 
-def analyze(img, offset, year=None):
+def analyze(img, offset, year=None, errors=None):
+    errors = [] if errors is None else errors
     fs = pytsk3.FS_Info(img, offset=offset)
     auth, assumptions = [], []
     for name in ("auth.log.1", "auth.log", "secure"):
@@ -224,11 +225,11 @@ def analyze(img, offset, year=None):
     for d in list_dir(fs, "/var/log/journal"):
         for n in list_dir(fs, f"/var/log/journal/{d}"):
             if n.endswith(".journal"):
-                data = read_path(fs, f"/var/log/journal/{d}/{n}", limit=256 << 20)
+                p = f"/var/log/journal/{d}/{n}"
                 try:
-                    journals += journal_entries(data, limit=20000)
-                except ValueError:
-                    pass
+                    journals += journal_entries(read_path(fs, p, limit=256 << 20) or b"", limit=20000)
+                except Exception as x:  # damaged journal: named, the others are still read
+                    errors.append(f"{p}: {str(x) or type(x).__name__}")
     host = (read_path(fs, "/etc/hostname") or b"").decode(errors="replace").strip()
     return {"hostname": host, "os_release": (read_path(fs, "/etc/os-release") or b"").decode(errors="replace")[:400],
             "accounts": accounts(fs), "auth": auth, "brute_force": brute_force(auth),

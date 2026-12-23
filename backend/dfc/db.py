@@ -53,9 +53,8 @@ def one(sql, args=()):
 
 def ex(sql, args=()) -> int:
     c = conn()
-    cur = c.execute(sql, args)
-    c.commit()
-    return cur.lastrowid
+    with c:  # commits, or rolls back: a write that failed (disk full) must not keep the database locked for the others
+        return c.execute(sql, args).lastrowid
 
 
 def audit(case_id, action, **detail):

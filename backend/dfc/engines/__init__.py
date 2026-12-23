@@ -3,7 +3,9 @@ import importlib
 import os
 import shutil
 import subprocess
+import sys
 from functools import lru_cache
+from pathlib import Path
 
 from .. import config
 
@@ -23,6 +25,11 @@ def tool_env():
 
 def which(name):
     return shutil.which(name, path=tool_env()["PATH"])
+
+
+def writes_only_in(folder, args):
+    """Command line that runs `args` without write access to anything outside `folder` (see readonly.py)."""
+    return [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), str(folder), *args]
 
 
 def run(args, timeout=600, **kw):

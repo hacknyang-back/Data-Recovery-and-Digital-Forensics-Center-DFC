@@ -149,8 +149,10 @@ def blockmap(eid: int, offset: int = 0, cells: int = 1024, start: int = 0, end: 
     cells = max(16, min(cells, 8192))
     key = f"{e.get('sha256') or e['id']}-{offset}-{cells}-{start}-{end}-v2"
     cache = config.DATA_DIR / "cache" / f"blockmap-{key}.json"
-    if cache.exists():
+    try:
         return json.loads(cache.read_text())
+    except (OSError, ValueError):  # not there yet, or cut off by a full disk: compute it
+        pass
     try:
         m = disk.block_map(_img(e), offset, cells, image_path=e["path"] if e["kind"] == "raw" else None,
                            start=start, end=end or None)
@@ -357,9 +359,7 @@ def serve_output(path: str):
 @jobs.kind("timeline")
 def _timeline(params, ctx):
     e = services.evidence(params["evidence_id"])
-    db.ex("DELETE FROM events WHERE evidence_id=? AND source IN ('fs','network')", (e["id"],))
-    n = 0
-    rows = []
+    rows, limits, unread = [], [], []
     if e["kind"] == "pcap":
         r = network.analyze(e["path"])
         for d in r["dns"]:
@@ -372,16 +372,19 @@ def _timeline(params, ctx):
         for f in disk.filesystems(img)["filesystems"]:
             if not f["fs"]:
                 continue
-            for x in disk.list_files(img, f["offset"]):
+            try:
+                found = disk.list_files(img, f["offset"], limits=limits)
+            except OSError as x:  # this file system cannot be listed; the others can
+                unread.append(f"{f['fs']} @ {f['offset']}: {x}"[:300])
+                continue
+            for x in found:
                 for k, label in (("mtime", "M"), ("atime", "A"), ("ctime", "C"), ("crtime", "B")):
                     if x.get(k):
                         rows.append((x[k], "fs", f"file.{label}", f"{'[삭제] ' if x['deleted'] else ''}{x['path']}"))
-    for ts, src, typ, desc in rows:
-        db.conn().execute("INSERT INTO events(case_id, ts, source, type, description, evidence_id) "
-                          "VALUES(?,?,?,?,?,?)", (e["case_id"], ts, src, typ, desc, e["id"]))
-        n += 1
-    db.conn().commit()
-    return {"events": n}, {"engine": "DFC timeline (TSK/TShark)", "version": config.VERSION,
+    if unread and not rows:
+        raise OSError(unread[0])
+    services.replace_events(e["case_id"], e["id"], ("fs", "network"), [(*r, None) for r in rows])
+    return {"events": len(rows), "limits": limits + unread}, {"engine": "DFC timeline (TSK/TShark)", "version": config.VERSION,
                            "command": "fs MACB + network metadata", "input_sha256": e["sha256"]}
 
 
@@ -401,12 +404,19 @@ def search(cid: int, q: str):
         if ql in (e["sha256"] or "") or ql in (e["md5"] or ""):
             hits.append({"kind": "evidence", "evidence_id": e["id"], "text": e["label"]})
         if e["kind"] in ("raw", "e01", "device"):
-            img = disk.open_image(e["path"])
-            for f in disk.filesystems(img)["filesystems"]:
-                if f["fs"]:
-                    hits += [{"kind": "file", "evidence_id": e["id"], "offset": f["offset"], "inode": x["inode"],
-                              "text": x["path"], "deleted": x["deleted"]}
-                             for x in disk.list_files(img, f["offset"]) if ql in x["path"].lower()]
+            limits = []
+            try:
+                img = disk.open_image(e["path"])
+                for f in disk.filesystems(img)["filesystems"]:
+                    if f["fs"]:
+                        hits += [{"kind": "file", "evidence_id": e["id"], "offset": f["offset"], "inode": x["inode"],
+                                  "text": x["path"], "deleted": x["deleted"]}
+                                 for x in disk.list_files(img, f["offset"], limits=limits) if ql in x["path"].lower()]
+            except Exception as x:  # moved, unplugged or damaged evidence: said in the result, the rest is searched
+                hits.append({"kind": "error", "evidence_id": e["id"],
+                             "text": f"{e['label']}: 증거를 끝까지 읽지 못해 결과가 빠졌을 수 있습니다 / could not be read to "
+                                     f"the end, matches may be missing ({str(x)[:200]})"})
+            hits += [{"kind": "error", "evidence_id": e["id"], "text": f"{e['label']}: {x}"} for x in limits]
     hits += [{"kind": "event", "text": r["description"], "ts": r["ts"]}
              for r in db.q("SELECT * FROM events WHERE case_id=? AND description LIKE ? LIMIT 200", (cid, f"%{q}%"))]
     hits += [{"kind": "note", "text": r["body"]}
@@ -428,8 +438,12 @@ def report(cid: int):
     ev_rows = "".join(f"<tr><td>{e['id']}</td><td>{esc(e['label'])}</td><td>{e['kind']}</td><td>{e['size']}</td>"
                       f"<td class=m>{esc(e['sha256'] or '-')}</td><td>{integrity(e)}</td></tr>"
                       for e in c["evidence"])
-    job_rows = "".join(f"<tr><td>{j['id']}</td><td>{j['kind']}</td><td>{j['status']}</td>"
+    def state(j):
+        return j["status"] + (f"<br><b>빠진 항목 {j['gaps']} / {j['gaps']} not covered</b>" if j["gaps"] else "")
+    job_rows = "".join(f"<tr><td>{j['id']}</td><td>{j['kind']}</td><td>{state(j)}</td>"
                        f"<td class=m>{prov(j['provenance'])}</td></tr>" for j in c["jobs"])
+    gaps = "".join(f"<li>#{j['id']} {j['kind']}: {esc(str(g))}</li>" for j in c["jobs"] if j["gaps"] for g in jobs.gaps(j["result"]))
+    missing = f"<h3>읽지 못해 빠진 항목 / Could not be read</h3><ul>{gaps}</ul>" if gaps else ""
     notes = "".join(f"<li>{esc(n['body'])}</li>" for n in c["notes"])
     sim = "<p class=sim>교육용 시뮬레이션 데이터 사건 / TRAINING CASE (simulated data)</p>" if c["kind"] == "training" else ""
     return f"""<!doctype html><html lang=ko><meta charset=utf-8><title>DFC Report — {esc(c['name'])}</title>
@@ -440,6 +454,7 @@ td,th{{border:1px solid #ccc;padding:4px;vertical-align:top}}.m{{font-family:mon
 <p>생성: {time.strftime('%Y-%m-%d %H:%M:%S %Z')} · HackNyang DFC {config.VERSION}</p>
 <h2>1. 증거 / Evidence</h2><table><tr><th>#</th><th>Label</th><th>Kind</th><th>Bytes</th><th>SHA-256</th><th>무결성</th></tr>{ev_rows}</table>
 <h2>2. 분석 작업과 출처 / Jobs & provenance</h2><table><tr><th>#</th><th>Kind</th><th>Status</th><th>Provenance</th></tr>{job_rows}</table>
+{missing}
 <h2>3. 분석가 메모 / Findings</h2><ul>{notes or '<li>-</li>'}</ul>
 <p><small>PDF: 브라우저 인쇄 → PDF로 저장.</small></p></html>"""
 

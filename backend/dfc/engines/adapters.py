@@ -6,8 +6,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .. import safety
-from . import detect, require, run
+from .. import imaging, safety
+from . import detect, require, run, writes_only_in
 
 _PHOTOREC_TYPES = {"jpg": "jpg", "png": "png", "gif": "gif", "pdf": "pdf", "zip": "zip", "doc": "doc", "mp4": "mov",
                    "mov": "mov", "txt": "txt", "exe": "exe", "sqlite": "sqlite"}
@@ -60,10 +60,11 @@ def testdisk_analyze(src, timeout=1800):
         # keeps the file name, so .E01 is still recognised and its .E02… segments sit beside it
         real = Path(src).resolve()
         (Path(td) / "d").symlink_to(real.parent)
-        run([exe, "/log", "/cmd", f"d/{real.name}", "analyze"], timeout=timeout, cwd=td)
+        # TestDisk asks for write access even to analyse. The system refuses it, and TestDisk goes on read-only ("(RO)" in its log)
+        run(writes_only_in(td, [exe, "/log", "/cmd", f"d/{real.name}", "analyze"]), timeout=timeout, cwd=td)
         log_file = Path(td) / "testdisk.log"
         log = log_file.read_text(errors="replace") if log_file.exists() else ""
-    geo = re.search(r"CHS (\d+) (\d+) (\d+), sector size=(\d+)", log)
+    geo = re.search(r"CHS (\d+) (\d+) (\d+)(?: \(RO\))?, sector size=(\d+)", log)
     if not geo:  # TestDisk did not open the image: say so instead of failing on the parse
         raise RuntimeError("TestDisk could not read the image (no disk geometry in its log): " + log[-300:].strip())
     heads, spt = int(geo.group(2)), int(geo.group(3))
@@ -87,6 +88,20 @@ def ddrescue_image(src, dest, timeout=86400):
     exe = require("ddrescue")["path"]
     dest = safety.check_output_file(dest, src)
     mapf = safety.check_output_file(str(dest) + ".ddrescue.map", src)
+    note = safety.check_output_file(str(dest) + ".source.json", src)
+    imaging.refuse_foreign_output(dest, mapf)
+    for p in (dest, mapf, note):
+        safety.refuse_protected(p)
+    reader = imaging.FileReader(src)
+    try:
+        rows = _read_ddrescue_map(mapf) if mapf.exists() and dest.exists() else None
+        if rows is not None:
+            imaging.check_same_source(_read_note(note), src, reader, dest, rows)
+        else:
+            mapf.unlink(missing_ok=True)  # a map without its image would skip everything it calls finished
+        note.write_text(json.dumps(imaging.source_id(src, reader.size)))
+    finally:
+        reader.close()
     direct = ["-d"] if Path(src).is_block_device() else []  # O_DIRECT only makes sense on devices
     cmds = [[exe, *direct, "-n", "-b", "512", str(src), str(dest), str(mapf)],
             [exe, *direct, "-r1", "-b", "512", str(src), str(dest), str(mapf)]]
@@ -128,6 +143,23 @@ def ewf_verify(e01):
     calc = re.search(r"MD5 hash calculated over data:\s+([0-9a-f]{32})", out)
     return {"ok": r.returncode == 0 and "SUCCESS" in out, "md5_stored": md5 and md5.group(1),
             "md5_calculated": calc and calc.group(1), "output": out[-1500:]}, cmd
+
+
+def _read_note(note):
+    try:
+        return json.loads(note.read_text())
+    except (OSError, ValueError):  # not there (v0.3.1) or cut off: the copy is compared by content instead
+        return None
+
+
+def _read_ddrescue_map(mapf):
+    try:
+        rows = parse_ddrescue_map(mapf.read_text())
+        if rows:
+            return rows
+    except ValueError:
+        pass
+    return imaging.damaged_map(mapf)
 
 
 def parse_ddrescue_map(text):

@@ -1,12 +1,13 @@
 """Regression tests for the 2026-12 stability review: honest job/integrity state and clear input errors."""
 import os
+import sqlite3
 import threading
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, config, jobs
+from dfc import api, config, db, jobs, services
 
 c = TestClient(api.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
 
@@ -65,6 +66,53 @@ def test_stop_is_refused_for_a_job_that_cannot_stop():
         assert jobs.wait(jid)["status"] == "done"
     finally:
         jobs.KINDS.pop("_slow")
+
+
+def test_a_job_that_cannot_store_its_end_is_not_shown_as_running(monkeypatch):
+    """Seen on a really full disk: the result, and then the word 'failed', could not be written; the job ran for ever."""
+    real, full = db.ex, threading.Event()
+
+    def ex(sql, args=()):
+        if full.is_set():
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(sql, args)
+
+    def fills_the_disk(params, ctx):
+        full.set()
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(db, "ex", ex)
+    monkeypatch.setitem(jobs.KINDS, "_full", fills_the_disk)
+    jid = jobs.submit("_full", {})
+    j = jobs.wait(jid, 5)
+    assert j["status"] == "failed" and "No space" in j["message"]
+    assert c.get(f"/api/jobs/{jid}").json()["status"] == "failed"
+    assert db.one("SELECT status FROM jobs WHERE id=?", (jid,))["status"] == "running"  # nothing could be stored yet
+    full.clear()
+    end = time.time() + 10
+    while not db.q("SELECT 1 FROM audit WHERE action='job.finish' AND detail LIKE ?", (f'%"job": {jid},%',)) and time.time() < end:
+        time.sleep(0.05)
+    assert db.one("SELECT status FROM jobs WHERE id=?", (jid,))["status"] == "failed" and jid not in jobs._unsaved
+
+
+def test_a_failed_write_releases_the_database_and_keeps_the_old_timeline():
+    cid = _case()
+    services.replace_events(cid, 9001, ("fs",), [(1.0, "fs", "file.M", "old", None)])
+    pages = db.conn().execute("PRAGMA page_count").fetchone()[0]
+    db.conn().execute(f"PRAGMA max_page_count={pages + 20}")  # SQLite's own "disk full"
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="full"):
+            services.replace_events(cid, 9001, ("fs",), ((2.0, "fs", "file.M", "x" * 4000, None) for _ in range(500)))
+        assert not db.conn().in_transaction
+        with pytest.raises(sqlite3.OperationalError, match="full"):
+            db.ex("INSERT INTO notes(case_id, ts, kind, body) VALUES(?,?,?,?)", (cid, 1.0, "note", "x" * 4_000_000))
+        assert not db.conn().in_transaction
+    finally:
+        db.conn().execute("PRAGMA max_page_count=1073741823")
+    assert [e["description"] for e in db.q("SELECT description FROM events WHERE evidence_id=9001")] == ["old"]
+    t = threading.Thread(target=lambda: db.ex("INSERT INTO notes(case_id, ts, kind, body) VALUES(?,?,?,?)", (cid, 1.0, "note", "after")))
+    t.start()
+    t.join(5)
+    assert not t.is_alive() and db.q("SELECT 1 FROM notes WHERE body='after'")
 
 
 def test_finished_before_noticing_stop_is_done_not_cancelled():
