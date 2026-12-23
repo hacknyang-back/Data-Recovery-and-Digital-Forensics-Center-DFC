@@ -61,7 +61,8 @@ Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT)
 ## v0.3.2 candidate (2026-12-23, branch `hotfix/0.3.2`, not merged, tagged or released)
 Linux only. 22 defects that v0.3.1 already had, in three groups: original protection, disk imaging, damaged files. Each one with its
 situation, severity and how it was checked: `docs/DEFECTS_v0.3.2.md`. Update test from a real v0.3.1 install: TEST_REPORT.
-Not verified: physical disks, real LVM/LUKS/RAID (simulated device data only), Ubuntu 22.04, the memory sample.
+**On hold:** a fresh review found six problems (R1-R6 at the top of that file), among them a wrong image reported as done after a power cut.
+Not verified: physical disks, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the memory sample.
 
 Still open (recorded, not changed in v0.3.1 or v0.3.2):
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
