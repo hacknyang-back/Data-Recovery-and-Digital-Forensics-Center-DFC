@@ -1,7 +1,9 @@
 """Case workspace + evidence center + job kinds. Shared by professional UI, Easy Center and labs."""
 import getpass
+import itertools
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -139,54 +141,76 @@ def _image(params, ctx):
     e = evidence(params["evidence_id"])
     engine = params.get("engine") if not params.get("simulate_lab") else None
     if params.get("dest"):
+        if params.get("fresh"):
+            raise safety.SafetyError("저장할 파일을 직접 정했으면 다른 이름을 적으세요 / the file name is yours, choose another name")
         return _copy_to(Path(params["dest"]), engine, e, params, ctx)
     if params.pop("fresh", None):  # not the file that is there: remember which, so that a resumed job goes on with the new one
-        params["leave"] = next(_copy_names(e, engine)).name
+        newest = next(_copy_names(e, engine))
+        if _writing(newest, engine) in _being_written:  # pressed twice
+            raise imaging.Busy(newest.name)
+        params["leave"] = newest.name
         db.ex("UPDATE jobs SET params=? WHERE id=?", (json.dumps(params), ctx.id))
     kept = []
+
+    def copy(dest):
+        res, prov = _copy_to(dest, engine, e, params, ctx)
+        return {**res, "kept": kept}, prov
     for dest in _copy_names(e, engine):
         if dest.name == params.get("leave"):
             continue
         try:
-            res, prov = _copy_to(dest, engine, e, params, ctx)
-            return {**res, "kept": kept}, prov
+            return copy(dest)
         except imaging.NotContinued as x:  # that file stays as it is; a new copy is read from the source
             kept.append(f"{dest.name}: {x.why}")
+        except imaging.NameTaken:  # the wrong disk was connected when "new file" was pressed? Then an older one is the copy of this
+            for older in reversed(_copies(e, engine)[0] if engine != "e01" else []):
+                if older.exists() and older.name not in (dest.name, params.get("leave")):
+                    try:
+                        return copy(older)
+                    except safety.SafetyError:
+                        pass
+            raise
+
+
+def _copies(e, engine):
+    """The copies so far, oldest first, and the names that are still free. One file per engine: each keeps its own progress map, and
+    neither may continue the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it."""
+    shared = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
+    dfc, dd = (Path(f"{shared}{x}").exists() for x in (".map.json", ".ddrescue.map"))
+    mine = f"{shared.stem}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}"
+    taken = sorted(int(m[1] or 1) for f in shared.parent.glob("*.dd") if (m := re.fullmatch(re.escape(mine) + r"(\d*)\.dd", f.name)))
+    own = lambda n: shared.with_name(f"{mine}{n if n > 1 else ''}.dd")  # noqa: E731
+    return [shared] * (dd and not dfc if engine == "ddrescue" else not dd) + [own(n) for n in taken], \
+        (own(n) for n in itertools.count(max(taken, default=0) + 1))
 
 
 def _copy_names(e, engine):
-    """Where a copy goes when the caller names no file, best first. One file per engine: each keeps its own progress map, and
-    neither may continue the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it.
-    After a copy that cannot be continued the next number is taken, and that one is the copy from then on."""
-    shared = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
+    """Where a copy goes when the caller names no file, best first: the newest copy, and after one that cannot be continued the
+    next number, which is the copy from then on."""
     if engine == "e01":  # never continued; only the stem counts
-        names = [shared, *(shared.with_name(f"ev{e['id']}.{n}.dd") for n in range(2, 1000))]
+        first = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
+        names = [first, *(first.with_name(f"ev{e['id']}.{n}.dd") for n in range(2, 1000))]
         used = [x for x in names if x.with_suffix(".E01").exists()]
         yield from names[names.index(used[-1]) if used else 0:]
         return
-    own = lambda n: shared.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}{n if n > 1 else ''}.dd")  # noqa: E731
-    n = 0
-    while own(n + 1).exists():
-        n += 1
-    dfc, dd = (Path(f"{shared}{x}").exists() for x in (".map.json", ".ddrescue.map"))
-    if n:
-        yield own(n)
-    elif dd and not dfc if engine == "ddrescue" else not dd:
-        yield shared
-    while True:
-        n += 1
-        yield own(n)
+    copies, free = _copies(e, engine)
+    yield from copies[-1:]
+    yield from free
 
 
 _being_written, _writing_lock = set(), threading.Lock()
 
 
+def _writing(dest, engine):
+    return os.path.normcase((dest.with_suffix(".E01") if engine == "e01" else dest).resolve())
+
+
 def _copy_to(dest, engine, e, params, ctx):
     """One job per file: two at once would mix two sources in it."""
-    key = os.path.normcase(dest.resolve())
+    key = _writing(dest, engine)
     with _writing_lock:
         if key in _being_written:
-            raise imaging.NameTaken(f"다른 작업이 지금 이 파일에 쓰고 있습니다. 끝난 뒤에 다시 하세요 / another job is writing to this file: {dest.name}")
+            raise imaging.Busy(dest.name)
         _being_written.add(key)
     try:
         return _copy_with(dest, engine, e, params, ctx)
@@ -210,6 +234,9 @@ def _copy_with(dest, engine, e, params, ctx):
                   f"{' …' if len(lost) > 20 else ''}) / {sum(n for _, n in lost):,} sectors could not be read and are empty in the image"] * bool(lost)
         if not v["ok"]:
             limits.append("ewfverify가 이 E01을 확인하지 못했습니다 / ewfverify could not verify this E01")
+        want = evidence(e["id"])["md5"]
+        if want and not lost and v["md5_stored"] not in (None, want):
+            limits.append(_other_hash("MD5"))
         return {"status": "done", "e01": e01, "verify": v, "source_md5": md5_src, "limits": limits,
                 "md5_match": bool(v["md5_stored"] and v["md5_stored"] == md5_src),
                 "size": os.path.getsize(e01)}, \
@@ -237,22 +264,32 @@ def _copy_with(dest, engine, e, params, ctx):
                  "command": f"image {e['path']} -> {dest} (map {dest}.map.json)", "input_sha256": e["sha256"]}
 
 
+def _other_hash(kind):
+    return (f"복제본의 {kind} 값이 증거를 등록할 때와 다릅니다. 그 뒤에 원본이 바뀌었거나, 다른 디스크가 연결됐거나, 저장 디스크가 데이터를 잃었을 수 있습니다. "
+            "원본의 해시와 저장 디스크를 확인하고 새 파일로 처음부터 복제하세요 / "
+            f"the copy does not have the {kind} that the evidence was registered with: the source changed since, another disk is connected, or the "
+            "output disk lost data. Check the hash of the source and the output disk, then copy anew to a new file")
+
+
 def _against_registered(res, e):
     """A complete copy must have the hash that the evidence was registered with. The last net under everything before it:
     another disk under the same name, a changed source. None: not comparable (unfinished, bad sectors, never hashed)."""
     if res["status"] != "done":
         return {"source_match": None}
     want = evidence(e["id"])["sha256"]  # asked again: the first hash may have been finished in the meantime
+    end = res["unread_end"]
     if res["bad_bytes"] or res["rescued"] != res["size"] or not want:
         return {"source_match": None, "limits": [
-            f"멈췄다가 이어서 한 복제본입니다. 앞서 복사한 부분은 앞쪽 8 MiB와 고르게 고른 약 {imaging.PLACES:,}곳만 지금의 원본과 비교했고, 읽지 못한 섹터가 있거나 "
+            f"원본의 끝부분 {end:,}바이트가 하나도 읽히지 않았습니다. 복제하는 동안 원본의 연결이 끊겼을 때도 이렇게 됩니다. 원본을 뺐다가 다시 연결하고 "
+            "복제를 다시 시작하면, 읽히는 곳을 이어서 복제합니다 / "
+            f"nothing of the last {end:,} bytes of the source could be read. A source that was disconnected during the copy looks like this too: "
+            "connect it anew and start again, what can be read is then added"] * bool(end) + [
+            f"멈췄다가 이어서 한 복제본입니다. 앞서 복사한 부분은 앞쪽 8 MiB와 고르게 고른 최대 약 {imaging.PLACES:,}곳만 지금의 원본과 비교했고, 읽지 못한 섹터가 있거나 "
             "등록한 해시가 없어 전체를 확인하지 못했습니다. 그 사이에 원본을 바꿔 끼웠거나 저장 디스크에 오류가 있었다면 처음부터 다시 복제하세요 / "
-            f"this copy was stopped and continued. Of what was copied before, only the start and about {imaging.PLACES:,} places were compared with the "
+            f"this copy was stopped and continued. Of what was copied before, only the start and at most about {imaging.PLACES:,} places were compared with the "
             "source, and there is no hash to check all of it: if the source was exchanged or the output disk had errors in between, make a new copy"] * res["partly_compared"]}
     ok = res["sha256"] == want
-    return {"source_match": ok, "limits": [] if ok else [
-        "복제본의 SHA-256이 증거를 등록할 때의 값과 다릅니다. 그 뒤에 원본이 바뀌었거나 다른 디스크가 연결됐을 수 있습니다. 원본의 해시를 다시 확인하세요 / "
-        "the copy does not have the SHA-256 that the evidence was registered with: the source changed since, or another disk is connected"]}
+    return {"source_match": ok, "limits": [] if ok else [_other_hash("SHA-256")]}
 
 
 @jobs.kind("partition_scan")

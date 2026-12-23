@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cat, type Mood } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, canPickFile, fmtBytes, JobBar, Md, pickFile, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
+import { api, canPickFile, CopyAnew, CopyNotes, fmtBytes, JobBar, Md, pickFile, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
 import { Empty, Grade, GRADE_TEXT, Lens, Page, Panel, Steps, Tabs, VTable } from "../ui";
 
 const ROUTE: Record<string, string> = { concepts: "edu/learn", visuals: "edu/visual", practice: "edu/practice", scenarios: "edu/investigation",
@@ -218,8 +218,9 @@ function Wizard({ w }: { w: any }) {
             {step === "check" && tri.data && <div className="stack">
               <ul style={{ margin: 0, paddingLeft: 18 }}>{tri.data.facts.map((f: any, k: number) => <li key={k}>{tt(f)}</li>)}</ul>
               <p style={{ margin: 0 }}><b>{t("추천 순서", "Recommended order")}</b>: {tri.data.steps.map((s: any) => s.do).join(" → ")}</p></div>}
-            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} />
-              {job?.status === "done" && <p className={`chip ${job.result.bad_bytes ? "warn" : "ok"}`}>{job.result.bad_bytes ? t(`복제 완료 · 읽지 못한 곳 ${fmtBytes(job.result.bad_bytes)}`, `Copy done · ${fmtBytes(job.result.bad_bytes)} unreadable`) : t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}
+            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
+              {job?.status === "done" && <CopyNotes r={job.result} />}
+              {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{job.result.bad_bytes ? t(`복제 완료 · 읽지 못한 곳 ${fmtBytes(job.result.bad_bytes)}`, `Copy done · ${fmtBytes(job.result.bad_bytes)} unreadable`) : t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}
               {job?.status === "done" && w.scan !== "none" && <p className="muted small">{t("다음 단계부터는 이 복제본으로 작업해요.", "The next steps work on this copy.")}</p>}</>}
             {step === "scan" && w.scan === "deleted" && <p style={{ margin: 0, fontSize: 16 }}>{del.loading ? t("찾는 중…", "Scanning…") : <>{t("지워진 사진", "Deleted pictures found")}: <b style={{ fontSize: 22 }}>{photos.length}</b></>}</p>}
             {step === "scan" && w.scan === "deleted" && del.error && <p className="err">{del.error}</p>}
