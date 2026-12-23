@@ -233,6 +233,9 @@ def _copy_with(dest, engine, e, params, ctx):
                   f"{' …' if len(lost) > 20 else ''}) / {sum(n for _, n in lost):,} sectors could not be read and are empty in the image"] * bool(lost)
         if not v["ok"]:
             limits.append("ewfverify가 이 E01을 확인하지 못했습니다 / ewfverify could not verify this E01")
+        want = evidence(e["id"])["md5"]
+        if want and not lost and v["md5_stored"] not in (None, want):
+            limits.append(_other_hash("MD5"))
         return {"status": "done", "e01": e01, "verify": v, "source_md5": md5_src, "limits": limits,
                 "md5_match": bool(v["md5_stored"] and v["md5_stored"] == md5_src),
                 "size": os.path.getsize(e01)}, \
@@ -260,6 +263,13 @@ def _copy_with(dest, engine, e, params, ctx):
                  "command": f"image {e['path']} -> {dest} (map {dest}.map.json)", "input_sha256": e["sha256"]}
 
 
+def _other_hash(kind):
+    return (f"복제본의 {kind} 값이 증거를 등록할 때와 다릅니다. 그 뒤에 원본이 바뀌었거나, 다른 디스크가 연결됐거나, 저장 디스크가 데이터를 잃었을 수 있습니다. "
+            "원본의 해시와 저장 디스크를 확인하고 새 파일로 처음부터 복제하세요 / "
+            f"the copy does not have the {kind} that the evidence was registered with: the source changed since, another disk is connected, or the "
+            "output disk lost data. Check the hash of the source and the output disk, then copy anew to a new file")
+
+
 def _against_registered(res, e):
     """A complete copy must have the hash that the evidence was registered with. The last net under everything before it:
     another disk under the same name, a changed source. None: not comparable (unfinished, bad sectors, never hashed)."""
@@ -278,9 +288,7 @@ def _against_registered(res, e):
             f"this copy was stopped and continued. Of what was copied before, only the start and at most about {imaging.PLACES:,} places were compared with the "
             "source, and there is no hash to check all of it: if the source was exchanged or the output disk had errors in between, make a new copy"] * res["partly_compared"]}
     ok = res["sha256"] == want
-    return {"source_match": ok, "limits": [] if ok else [
-        "복제본의 SHA-256이 증거를 등록할 때의 값과 다릅니다. 그 뒤에 원본이 바뀌었거나 다른 디스크가 연결됐을 수 있습니다. 원본의 해시를 다시 확인하세요 / "
-        "the copy does not have the SHA-256 that the evidence was registered with: the source changed since, or another disk is connected"]}
+    return {"source_match": ok, "limits": [] if ok else [_other_hash("SHA-256")]}
 
 
 @jobs.kind("partition_scan")

@@ -224,10 +224,12 @@ export function CopyNotes({ r }: { r: any }) {
   </>;
 }
 
-/** After a refusal that only the user can settle: is the right source connected? */
+/** After a refusal that only the user can settle (is the right source connected?), and beside a finished copy that is not to be relied on:
+ * starting again would only show that one once more. */
 export function CopyAnew({ job, submit }: { job: any; submit: (kind: string, params: any) => void }) {
   const { t } = useT();
-  if (job?.status !== "failed" || !job.message?.startsWith("NameTaken")) return null;
+  const r = job?.status === "done" ? job.result : null, doubtful = r?.source_match === false || (r?.partly_compared && r.source_match == null);
+  if (!doubtful && !(job?.status === "failed" && job.message?.startsWith("NameTaken"))) return null;
   return <p className="row small">
     <button className="btn ghost small" onClick={() => submit("image", { ...job.params, fresh: true })}><Icon name="imaging" />{t("새 파일로 처음부터 복제", "Copy anew to a new file")}</button>
     <span className="muted">{t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>;

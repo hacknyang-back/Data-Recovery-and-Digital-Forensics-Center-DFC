@@ -620,7 +620,23 @@ def test_a_finished_copy_is_compared_with_the_registered_hash(src, name):
     data[300_000] ^= 1
     out.write_bytes(data)
     j = run("image", cid, eid, engine=name)
-    assert j["result"]["source_match"] is False and j["gaps"] == 1
+    assert j["result"]["source_match"] is False and j["gaps"] == 1 and "the output disk lost data" in j["result"]["limits"][0]
+    j = run("image", cid, eid, engine=name, fresh=True)  # the button beside it
+    assert j["result"]["source_match"] is True and j["result"]["dest"] != r["dest"]
+    assert out.read_bytes() == data
+
+
+def test_an_e01_is_compared_with_the_registered_hash_too(src):
+    """It was compared with what the source holds now: "matches the source" for a file that was changed since."""
+    if not engines.detect("ewf_tools")["available"]:
+        pytest.skip("ewf-tools not installed")
+    src.write_bytes(os.urandom(409_600))  # whole sectors: ewfverify fails on others
+    cid, eid = add(src)
+    j = run("image", cid, eid, engine="e01")
+    assert j["result"]["md5_match"] and not j["gaps"]
+    src.write_bytes(os.urandom(409_600))
+    j = run("image", cid, eid, engine="e01", fresh=True)
+    assert j["status"] == "done" and j["gaps"] == 1 and "registered" in j["result"]["limits"][0]
 
 
 def test_a_copy_continued_on_a_disk_with_bad_sectors_says_what_was_compared(src, monkeypatch):
