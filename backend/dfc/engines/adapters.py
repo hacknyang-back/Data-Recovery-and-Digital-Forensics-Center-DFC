@@ -113,7 +113,7 @@ def testdisk_analyze(src, timeout=1800):
     return found, cmd, log
 
 
-def ddrescue_image(src, dest, timeout=86400):
+def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
     """Two-pass GNU ddrescue: -n (no scraping) then -r1 retries, sharing one mapfile (resumable)."""
     exe = require("ddrescue")["path"]
     safety.require_device_access(src)
@@ -121,27 +121,50 @@ def ddrescue_image(src, dest, timeout=86400):
     mapf = safety.check_output_file(str(dest) + ".ddrescue.map", src)
     note = safety.check_output_file(str(dest) + ".source.json", src)
     imaging.refuse_foreign_output(dest, mapf)
-    for p in (dest, mapf, note):
+    for p in (mapf, note):
         safety.refuse_protected(p)
-    reader = imaging.FileReader(src)
+    reader, saved = imaging.FileReader(src), _read_note(note)
     try:
-        rows = _read_ddrescue_map(mapf) if mapf.exists() and dest.exists() else None
+        rows, partly = _read_ddrescue_map(mapf) if mapf.exists() and dest.exists() else None, False
         if rows is not None:
-            imaging.check_same_source(_read_note(note), src, reader, dest, rows)
+            partly = imaging.check_same_source(saved, src, reader, dest, rows, tick, short_reads=False)
+            try:
+                imaging.keep_evidence(dest)
+            except imaging.NotContinued:
+                if any(s not in "+B" for _, _, s in rows):
+                    raise
+                return rows, [], str(mapf)  # finished, and evidence by now: nothing writes to it any more
         else:
+            safety.refuse_protected(dest)
             mapf.unlink(missing_ok=True)  # a map without its image would skip everything it calls finished
-        note.write_text(json.dumps(imaging.source_id(src, reader.size)), encoding="utf-8")
+        partly = partly and any(s not in "+B" for _, _, s in rows) or bool(rows and saved and saved.get("partly_compared"))
+        note.write_text(json.dumps({**imaging.source_id(src, reader.size), "partly_compared": partly}), encoding="utf-8")
     finally:
         reader.close()
+    imaging.to_disk(note)
     direct = ["-d"] if safety.is_block_device(src) else []  # O_DIRECT only makes sense on devices
     cmds = [[exe, *direct, "-n", "-b", "512", str(src), str(dest), str(mapf)],
             [exe, *direct, "-r1", "-b", "512", str(src), str(dest), str(mapf)]]
-    for c in cmds:
-        r = run_on(src, c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
-        if r.returncode not in (0,):
-            raise RuntimeError(r.stderr[-400:])
-    if dest.stat().st_size < reader.size:  # it ends the file before unreadable sectors at the end of the disk
-        os.truncate(dest, reader.size)
+    # Open before ddrescue writes. When the disk loses data that it had taken, the kernel tells every file that is open at that
+    # moment, once. ddrescue is told, says nothing and ends well; a file opened afterwards would hear nothing.
+    with open(dest, "ab") as image:
+        try:
+            for c in cmds:
+                r = run_on(src, c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
+                if r.returncode not in (0,):
+                    raise RuntimeError(r.stderr[-400:])
+        finally:
+            try:
+                imaging.sync(image)
+            except OSError:  # nobody knows which parts are missing, and the map calls them copied
+                imaging.discard(mapf)
+                raise
+        if dest.stat().st_size < reader.size:  # it ends the file before unreadable sectors at the end of the disk
+            os.truncate(dest, reader.size)
+            imaging.sync(image)
+        imaging.forget(image)
+    imaging.to_disk(mapf)
+    imaging.names_to_disk(dest.parent)
     return parse_ddrescue_map(mapf.read_text(encoding="utf-8")), cmds, str(mapf)
 
 
@@ -154,6 +177,10 @@ def _ewf_path(p):
     return f"/cygdrive/{p[0].lower()}{p[2:]}" if p[1:2] == ":" else p
 
 
+def partly_compared(dest):
+    return bool((_read_note(Path(str(dest) + ".source.json")) or {}).get("partly_compared"))
+
+
 def ewf_acquire(src, dest_base, case_number="", examiner="DFC", description="", timeout=86400):
     """Read-only acquisition of an image file or device into EnCase 6 E01 (deflate), with MD5+SHA-1 stored inside.
     Returns (e01_path, ewfacquire stdout, cmd)."""
@@ -162,18 +189,29 @@ def ewf_acquire(src, dest_base, case_number="", examiner="DFC", description="", 
     dest_base = Path(dest_base).absolute()
     first_segment = safety.check_output_file(str(dest_base) + ".E01", src)
     first_segment.parent.mkdir(parents=True, exist_ok=True)
-    for sibling in first_segment.parent.iterdir():
-        stem, sep, suffix = sibling.name.rpartition(".")
-        if (sep and stem == dest_base.name
-                and re.fullmatch(r"(?:e[0-9]{2}|[e-z][a-z]{2})", suffix, re.IGNORECASE)):
-            raise safety.SafetyError("E01 output segment already exists")
+    if _segments(dest_base):
+        raise imaging.NameTaken("같은 이름의 E01 파일이 이미 있습니다. 새 파일로 처음부터 만들 수 있습니다 / "
+                                f"E01 output segment already exists, start a new file: {first_segment.name}")
     cmd = [exe, "-u", "-t", _ewf_path(dest_base), "-f", "encase6", "-c", "deflate:fast", "-d", "sha1", "-S", "1.9GiB",
            "-C", case_number or "-", "-D", description or "-", "-e", examiner, "-E", "-", "-N", "-", "-m", "fixed",
            "-M", "logical", "-b", "64", "-g", "64", _ewf_path(src)]
     r = run(cmd, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout)[-400:])
+    for p in _segments(dest_base):  # ewfverify must see what the disk holds
+        imaging.to_disk(p)
+    imaging.names_to_disk(dest_base.parent)
     return str(dest_base) + ".E01", r.stdout, cmd
+
+
+def _segments(dest_base):
+    """Files of an E01 with this name: .E01 to .E99, then .EAA and on."""
+    found = []
+    for p in dest_base.parent.iterdir():
+        stem, sep, suffix = p.name.rpartition(".")
+        if sep and stem == dest_base.name and re.fullmatch(r"(?:e[0-9]{2}|[e-z][a-z]{2})", suffix, re.IGNORECASE):
+            found.append(p)
+    return found
 
 
 def ewf_unread(out):

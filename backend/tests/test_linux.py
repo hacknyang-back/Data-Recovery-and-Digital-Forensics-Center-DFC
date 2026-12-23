@@ -142,12 +142,14 @@ MOUNTINFO = """\
 71 60 0:48 /@home /mnt rw - btrfs /dev/sdb1 rw,subvol=/@home
 72 71 8:33 / /mnt/usb\\040stick rw - ext4 /dev/sdc1 rw
 73 72 8:34 / /mnt/usb\\040stick rw - ext4 /dev/sdc2 rw
+74 60 0:50 / /ntfs rw - fuseblk /srv/my\\040case/disk.img rw
 """
 
 
 @pytest.mark.parametrize("path, source", [
     ("/home/x", "/dev/sda2"), ("/run/user", "tmpfs"),  # mounted before the root folder was switched
     ("/mnt/out/x", "/dev/sdb1"),  # an older mount that a later one on its parent folder has covered
+    ("/ntfs/x", "/srv/my case/disk.img"),  # ntfs-3g over an image file
     ("/mnt/usb stick/x", "/dev/sdc2"), ("/mnt/usb stick2", "/dev/sdb1"), ("/mntx", "/dev/sda2")])
 def test_the_mount_that_holds_a_path(tmp_path, monkeypatch, path, source):
     (tmp_path / "mountinfo").write_text(MOUNTINFO)
@@ -421,3 +423,26 @@ def test_a_copy_onto_btrfs_that_holds_a_mounted_btrfs_image(tmp_path, undo):
         assert safety.check_output_dir(tmp_path / name, dev) == tmp_path / name
         with pytest.raises(safety.SafetyError):
             safety.check_output_dir(tmp_path / name, undo[0][-1])  # the disk below both
+
+
+@pytest.mark.parametrize("engine", ["", "ddrescue", "e01"])
+def test_an_output_disk_that_loses_data_later(tmp_path, undo, engine):
+    """The disk says it has more room than it really has (a fake stick): it takes the data, and writing fails afterwards. The copy
+    was checked against what was still in memory and called good."""
+    if engine and not engines.detect("ddrescue" if engine == "ddrescue" else "ewf_tools")["available"]:
+        pytest.skip(f"{engine} not installed")
+    small, at, src = tmp_path / "small", tmp_path / "out", tmp_path / "src.img"
+    small.mkdir()
+    made("mount", "-t", "tmpfs", "-o", "size=24M", "none", str(small))
+    undo.append(["umount", str(small)])
+    with open(small / "stick.img", "wb") as f:
+        f.truncate(120 << 20)
+    made("mkfs.ext4", "-q", "-O", "^has_journal", str(small / "stick.img"))
+    mount(undo, attach(undo, small / "stick.img"), at)
+    src.write_bytes(os.urandom(48 << 20))
+    cid = c.post("/api/cases", json={"name": "stick"}).json()["id"]
+    r = c.post(f"/api/cases/{cid}/evidence", json={"path": str(src)}).json()
+    jobs.wait(r["hash_job"])
+    j = jobs.wait(c.post("/api/jobs", json={"kind": "image", "case_id": cid, "params": {
+        "evidence_id": r["id"], "engine": engine or None, "dest": str(at / "copy.dd")}}).json()["id"])
+    assert j["status"] == "failed", j
