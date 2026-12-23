@@ -34,7 +34,8 @@ def landlock():
 # ---------------- which physical disk is under a path ----------------
 @pytest.fixture
 def sysfs(tmp_path, monkeypatch):
-    """A PC with two disks. sda: sda1 is btrfs together with sdb1, sda2 holds LVM (dm-0). loop0 is an image file on sda1."""
+    """A PC with three disks. sda: sda1 is btrfs together with sdb1, sda2 holds LVM (dm-0). loop0 and loop1 are one image file on
+    that btrfs, with a btrfs of its own; loop2 was made on the disk sdc, loop3 on a file that has been deleted since."""
     root = tmp_path / "sys"
     dev = root / "devices"
 
@@ -47,26 +48,31 @@ def sysfs(tmp_path, monkeypatch):
     disk_dir("sdb", "sdb1")
     disk_dir("sdc")
     disk_dir("dm-0")
-    disk_dir("loop0")
+    for name, behind in (("loop0", "/mnt/btrfs/disk.img"), ("loop1", "/mnt/btrfs/disk.img"), ("loop2", "/dev/sdc"), ("loop3", "/gone (deleted)")):
+        disk_dir(name)
+        (dev / name / "loop").mkdir()
+        (dev / name / "loop" / "backing_file").write_text(behind + "\n")
     (dev / "dm-0" / "slaves").mkdir()
     (dev / "dm-0" / "slaves" / "sda2").symlink_to(dev / "sda" / "sda2")
-    (dev / "loop0" / "loop").mkdir()
-    (dev / "loop0" / "loop" / "backing_file").write_text("/mnt/btrfs/disk.img\n")
     by_number = root / "dev" / "block"
     by_number.mkdir(parents=True)
     numbers = {"sda": (8, 0), "sda/sda1": (8, 1), "sda/sda2": (8, 2), "sdb": (8, 16), "sdb/sdb1": (8, 17), "sdc": (8, 32),
-               "dm-0": (252, 0), "loop0": (7, 0)}
+               "dm-0": (252, 0), "loop0": (7, 0), "loop1": (7, 1), "loop2": (7, 2), "loop3": (7, 3)}
     for name, (a, b) in numbers.items():
         (by_number / f"{a}:{b}").symlink_to(dev / name)
-    pool = root / "fs" / "btrfs" / "uuid" / "devices"
-    pool.mkdir(parents=True)
-    (pool / "sda1").symlink_to(dev / "sda" / "sda1")
-    (pool / "sdb1").symlink_to(dev / "sdb" / "sdb1")
+    for uuid, members in (("one", ("sda/sda1", "sdb/sdb1")), ("inner", ("loop0",))):
+        pool = root / "fs" / "btrfs" / uuid / "devices"
+        pool.mkdir(parents=True)
+        for m in members:
+            (pool / m.rsplit("/", 1)[-1]).symlink_to(dev / m)
+    (root / "fs" / "btrfs" / "features").mkdir()
     monkeypatch.setattr(safety, "SYSFS", root)
     files = {"/lvm": (252, 0), "/mnt/btrfs": (0, 51), "/mnt/btrfs/disk.img": (0, 51), "/loop": (7, 0), "/usb": (8, 32), "/odd": (0, 77),
-             "/shm": (0, 24)}
+             "/shm": (0, 24), "/inner": (0, 60), "/loop1": (7, 1), "/loop3": (7, 3), "/fuse": (0, 78), "/nopool": (0, 61),
+             "/mnt/btrfs/other.img": (0, 51)}
     nodes = {f"/dev/{n.rsplit('/', 1)[-1]}": v for n, v in numbers.items()}
-    mounts = {"/mnt/btrfs": ("btrfs", "/dev/sda1", "rw"), "/odd": ("zfs", "rpool/data", "rw"), "/shm": ("tmpfs", "tmpfs", "rw")}
+    mounts = {"/mnt/btrfs": ("btrfs", "/dev/sda1", "rw"), "/inner": ("btrfs", "/dev/loop0", "rw"), "/nopool": ("btrfs", "/dev/sdc", "rw"),
+              "/fuse": ("fuse.ntfs", "/mnt/btrfs/disk.img", "rw"), "/odd": ("zfs", "rpool/data", "rw"), "/shm": ("tmpfs", "tmpfs", "rw")}
     real = os.stat
 
     def fake_stat(p, *a, **k):
@@ -74,7 +80,8 @@ def sysfs(tmp_path, monkeypatch):
         if p in files or p in nodes:
             node = p in nodes
             num = os.makedev(*(nodes[p] if node else files[p]))
-            return type("S", (), {"st_mode": stat.S_IFBLK if node else stat.S_IFDIR, "st_rdev": num if node else 0, "st_dev": 6 if node else num})()
+            kind = stat.S_IFBLK if node else stat.S_IFREG if p.endswith(".img") else stat.S_IFDIR
+            return type("S", (), {"st_mode": kind, "st_rdev": num if node else 0, "st_dev": 6 if node else num, "st_ino": hash(p)})()
         return real(p, *a, **k)
     monkeypatch.setattr(safety.os, "stat", fake_stat)
     monkeypatch.setattr(safety, "_mount_of", lambda p: mounts[next(m for m in mounts if str(p).startswith(m))])
@@ -87,22 +94,66 @@ def test_disks_below_lvm_btrfs_and_loop_are_found(sysfs):
     assert on("/mnt/btrfs") == {"sda", "sdb"}  # used to answer None, which counted as "somewhere else"
     assert on("/loop") == {"loop0", "sda", "sdb"}
     assert on("/usb") == {"sdc"} and on("/shm") == set() and on("/odd") is None
+    assert on("/nopool") is None  # btrfs whose other disks the kernel does not name
     assert safety.disk_of_source("/dev/sda2") == safety.disk_of_source("/dev/dm-0") == "sda"
     assert safety.disk_of_source("/dev/loop0") == "loop0"  # the image behind it is a file like any other
+
+
+def test_a_btrfs_image_that_lies_on_btrfs(sysfs):
+    """LXD, virtual machines: every copy of a disk to the outer btrfs ended with RecursionError."""
+    assert safety._disks_of_file("/mnt/btrfs") == {"sda", "sdb"}
+    assert safety._disks_of_file("/inner") == {"loop0", "sda", "sdb"}
 
 
 @pytest.mark.parametrize("source, out, allowed", [
     ("/dev/sda", "/lvm", False), ("/dev/sda", "/mnt/btrfs", False), ("/dev/sdb", "/mnt/btrfs", False), ("/dev/sda", "/loop", False),
     ("/dev/dm-0", "/mnt/btrfs", False), ("/dev/sda", "/odd", False), ("/dev/sda", "/usb", True), ("/dev/sda", "/shm", True),
-    ("/dev/sdc", "/lvm", True), ("/dev/loop0", "/mnt/btrfs", True)])
+    ("/dev/sdc", "/lvm", True), ("/dev/loop0", "/mnt/btrfs", True), ("/dev/sdc", "/inner", True), ("/dev/sda", "/inner", False),
+    # evidence that is an image file, and results inside that image while it is mounted
+    ("/mnt/btrfs/disk.img", "/loop", False), ("/mnt/btrfs/disk.img", "/loop1", False), ("/mnt/btrfs/disk.img", "/inner", False),
+    ("/mnt/btrfs/disk.img", "/fuse", False), ("/mnt/btrfs/disk.img", "/mnt/btrfs", True), ("/mnt/btrfs/disk.img", "/usb", True),
+    ("/mnt/btrfs/disk.img", "/odd", True), ("/mnt/btrfs/other.img", "/loop", True),
+    # evidence that is a loop device: the same image through another one, or the disk it was made on
+    ("/dev/loop0", "/loop1", False), ("/dev/loop1", "/inner", False), ("/dev/loop2", "/usb", False), ("/dev/sdc", "/usb", False),
+    ("/dev/loop2", "/mnt/btrfs", True), ("/dev/loop3", "/usb", True), ("/dev/loop3", "/loop3", False), ("/dev/sda", "/loop3", False)])
 def test_results_never_go_to_the_disk_they_come_from(sysfs, monkeypatch, source, out, allowed):
-    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: self if str(self).startswith("/dev/") else Path(os.path.realpath(self)))
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: self if str(self).startswith(("/dev/", "/mnt/")) else Path(os.path.realpath(self)))
     monkeypatch.setattr(Path, "exists", lambda self, _real=Path.exists: str(self) == out or _real(self))
     if allowed:
         assert str(safety.check_output_dir(out, source)) == out
     else:
         with pytest.raises(safety.SafetyError):
             safety.check_output_dir(out, source)
+
+
+def test_results_never_go_into_another_mounted_evidence_image(sysfs, monkeypatch):
+    monkeypatch.setattr(Path, "exists", lambda self, _real=Path.exists: str(self) == "/loop" or _real(self))
+    assert safety.check_output_dir("/loop", "/mnt/btrfs/other.img")
+    monkeypatch.setattr(safety, "protected_files", lambda: ["/unplugged.img", "/mnt/btrfs/disk.img"])
+    with pytest.raises(safety.SafetyError):
+        safety.check_output_dir("/loop", "/mnt/btrfs/other.img")
+
+
+MOUNTINFO = """\
+22 60 0:20 / /proc rw - proc proc rw
+25 60 0:24 / /run rw shared:5 - tmpfs tmpfs rw
+60 1 8:2 / / rw shared:1 - ext4 /dev/sda2 rw
+70 60 0:47 / /mnt/out rw - tmpfs none rw
+71 60 0:48 /@home /mnt rw - btrfs /dev/sdb1 rw,subvol=/@home
+72 71 8:33 / /mnt/usb\\040stick rw - ext4 /dev/sdc1 rw
+73 72 8:34 / /mnt/usb\\040stick rw - ext4 /dev/sdc2 rw
+"""
+
+
+@pytest.mark.parametrize("path, source", [
+    ("/home/x", "/dev/sda2"), ("/run/user", "tmpfs"),  # mounted before the root folder was switched
+    ("/mnt/out/x", "/dev/sdb1"),  # an older mount that a later one on its parent folder has covered
+    ("/mnt/usb stick/x", "/dev/sdc2"), ("/mnt/usb stick2", "/dev/sdb1"), ("/mntx", "/dev/sda2")])
+def test_the_mount_that_holds_a_path(tmp_path, monkeypatch, path, source):
+    (tmp_path / "mountinfo").write_text(MOUNTINFO)
+    monkeypatch.setattr(safety, "MOUNTINFO", tmp_path / "mountinfo")
+    monkeypatch.setattr(safety.os.path, "realpath", str)
+    assert safety._mount_of(path)[1] == source
 
 
 def test_the_mount_table_names_this_folder(tmp_path):
@@ -301,3 +352,72 @@ def test_nothing_is_written_to_a_mounted_file_system_of_the_source(tmp_path, fs)
             subprocess.run(["umount", str(at)], check=True)
     finally:
         subprocess.run(["losetup", "-d", dev], check=True)
+
+
+def made(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def undo():
+    """Root, and a place to note what has to be undone. Everything here is an image file or a loop device over one."""
+    if os.geteuid() != 0 or not all(shutil.which(x) for x in ("losetup", "mount", "mkfs.ext4")):
+        pytest.skip("needs root")
+    todo = []
+    yield todo
+    for cmd in reversed(todo):
+        subprocess.run(cmd, check=True)
+
+
+def attach(undo, *args):
+    r = subprocess.run(["losetup", "-f", "--show", *map(str, args)], capture_output=True, text=True)
+    if r.returncode:
+        pytest.skip(f"no loop device here: {r.stderr.strip()}")
+    undo.append(["losetup", "-d", r.stdout.strip()])
+    return r.stdout.strip()
+
+
+def mount(undo, dev, at):
+    at.mkdir()
+    if subprocess.run(["mount", dev, str(at)], capture_output=True).returncode:
+        pytest.skip("this kernel cannot mount it")
+    undo.append(["umount", str(at)])
+
+
+@pytest.mark.parametrize("evidence", ["the image file", "a second loop device over it", "a loop device made on the disk"])
+def test_a_mounted_evidence_image_is_not_written_to(tmp_path, undo, evidence):
+    """Evidence is an image file, and it is mounted writable. The registered hash used to change."""
+    img, at = tmp_path / "evidence.img", tmp_path / "mnt"
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    made("mkfs.ext4", "-q", str(img))
+    dev = attach(undo, img)
+    source = str(img) if evidence == "the image file" else attach(undo, "-r", img if evidence.startswith("a second") else dev)
+    mount(undo, dev, at)
+    cid = c.post("/api/cases", json={"name": "mounted"}).json()["id"]
+    r = c.post(f"/api/cases/{cid}/evidence", json={"path": source}).json()
+    jobs.wait(r["hash_job"])
+    for kind, p in (("carve", {"out_dir": str(at / "out")}), ("image", {"dest": str(at / "copy.dd")})):
+        j = jobs.wait(c.post("/api/jobs", json={"kind": kind, "case_id": cid, "params": {"evidence_id": r["id"], **p}}).json()["id"])
+        assert j["status"] == "failed", j
+    assert [p.name for p in at.iterdir()] == ["lost+found"]
+
+
+def test_a_copy_onto_btrfs_that_holds_a_mounted_btrfs_image(tmp_path, undo):
+    if not shutil.which("mkfs.btrfs"):
+        pytest.skip("needs mkfs.btrfs")
+    source = tmp_path / "source.img"
+    source.write_bytes(os.urandom(1 << 20))
+    where = tmp_path
+    for name, size in (("outer", 400), ("inner", 200)):
+        img = where / f"{name}.img"
+        with open(img, "wb") as f:
+            f.truncate(size << 20)
+        made("mkfs.btrfs", "-q", str(img))
+        where = tmp_path / name
+        mount(undo, attach(undo, img), where)
+    dev = attach(undo, "-r", source)
+    for name in ("outer", "inner"):
+        assert safety.check_output_dir(tmp_path / name, dev) == tmp_path / name
+        with pytest.raises(safety.SafetyError):
+            safety.check_output_dir(tmp_path / name, undo[0][-1])  # the disk below both

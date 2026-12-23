@@ -99,72 +99,114 @@ def source_path(path) -> Path:
 
 
 SYSFS = Path("/sys")
+MOUNTINFO = Path("/proc/self/mountinfo")
 # File systems that live in memory or on another machine: writing there cannot touch a local disk.
 _NOT_LOCAL = {"tmpfs", "ramfs", "nfs", "nfs4", "cifs", "smb3", "9p", "virtiofs", "ceph", "vboxsf", "fuse.sshfs",
               "fuse.vmhgfs-fuse"}
 
 
-def _physical(real: Path, loops: bool) -> set:
-    """Whole disks under one /sys/devices/.../block/... folder: a partition's disk, and the disks below LVM, LUKS and RAID.
-    `loops`: also the disk that holds the file behind a loop device (what is written to the loop device ends up there)."""
-    if (real / "partition").exists():
-        real = real.parent
-    below = [p.resolve() for p in (real / "slaves").glob("*")]
-    if below:
-        return set().union(*(_physical(p, loops) for p in below))
-    disks = {real.name}
-    backing = real / "loop" / "backing_file"
-    if loops and backing.exists():
-        holds = _disks_of_file(backing.read_text().rstrip("\n"))
-        if holds is None:
-            raise OSError(f"cannot tell where the file behind {real.name} is")
-        disks |= holds
-    return disks
+class _Below:
+    """What lies below a device or a path: names of whole disks, and (device, inode) of each image file behind a loop device.
+    `sure` turns False when a part cannot be told. `holders`: go on to the disk that holds an image file, because what is written
+    to a loop device ends up there; for a source only the image itself counts, not everything else on the disk that holds it."""
 
+    def __init__(self, holders):
+        self.disks, self.images, self.sure, self.holders, self._seen = set(), set(), True, holders, set()
 
-def _disks_of_devnum(dev: int, loops=False) -> set | None:
-    """Physical disks behind a major:minor, None when the kernel lists no such block device."""
-    p = SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}"
-    return _physical(p.resolve(), loops) if p.exists() else None
+    def device(self, dev):
+        p = SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}"
+        if p.exists():
+            self._folder(p.resolve())
+        else:
+            self.sure = False
+        return self
+
+    def _folder(self, real):
+        """One /sys/devices/.../block/... folder: a partition's disk, the disks below LVM, LUKS and RAID, a loop device's image."""
+        if (real / "partition").exists():
+            real = real.parent
+        if real in self._seen:
+            return
+        self._seen.add(real)
+        below = list((real / "slaves").glob("*"))
+        for p in below:
+            self._folder(p.resolve())
+        if not below:
+            self.disks.add(real.name)
+            backing = real / "loop" / "backing_file"
+            if backing.exists():
+                self._image(backing.read_text(errors="surrogateescape").rstrip("\n"))
+
+    def _image(self, path):
+        try:
+            st = os.stat(path)
+        except OSError:  # deleted, or not visible from here: two loop devices over it still name it alike
+            self.images.add(path)
+            self.sure = False
+            return
+        if stat.S_ISBLK(st.st_mode):
+            self.device(st.st_rdev)
+        else:
+            self.images.add((st.st_dev, st.st_ino))
+            if self.holders:
+                self.path(path)
+
+    def path(self, path):
+        try:
+            dev = os.stat(path).st_dev
+            if (SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}").exists():
+                return self.device(dev)
+            # btrfs, overlay, network ... use device numbers of their own: ask the mount table instead
+            kind, source, options = _mount_of(path)
+            if kind in _NOT_LOCAL:
+                return self
+            if kind == "overlay" and (upper := re.search(r"(?:^|,)upperdir=([^,]+)", options)) and os.path.exists(upper[1]):
+                return self.path(upper[1])
+            if source and is_block_device(source):
+                return self._btrfs(source) if kind == "btrfs" else self.device(os.stat(source).st_rdev)
+            if source and os.path.isfile(source):  # a FUSE file system over an image file
+                self._image(source)
+        except OSError:
+            pass
+        self.sure = False
+        return self
+
+    def _btrfs(self, source):
+        """btrfs may spread over several disks and the mount table names only one of them."""
+        dev = os.stat(source).st_rdev
+        own = (SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}").resolve()
+        pools = [[p.resolve() for p in pool.iterdir()] for pool in (SYSFS / "fs" / "btrfs").glob("*/devices")]
+        members = next((pool for pool in pools if own in pool), None)
+        if members is None:
+            self.sure = False
+        for real in members or [own]:
+            self._folder(real)
+        return self
 
 
 def _mount_of(path):
     """(file system type, source, options) of the mount that holds `path`."""
-    path, best = os.path.realpath(path), None
-    for line in Path("/proc/self/mountinfo").read_text(errors="surrogateescape").splitlines():
+    path, inside = os.path.realpath(path), {}
+    for line in MOUNTINFO.read_text(errors="surrogateescape").splitlines():
         left, _, right = line.partition(" - ")
-        at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split()[4])
-        if (path == at or path.startswith(at.rstrip("/") + "/")) and (not best or len(at) >= len(best[0])):
-            best = (at, *right.split(" ", 2))  # a later mount on the same folder covers the earlier one
-    return best[1:] if best else (None, None, "")
+        number, parent, _, _, at = left.split()[:5]
+        at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), at)
+        if path == at or path.startswith(at.rstrip("/") + "/"):
+            inside[number] = (parent, at, right.split(" ", 2))
+    # Walk down from the top as the kernel does. The longest matching path would be wrong: a mount can be covered by a later one
+    # on a folder above it.
+    found, below = None, [n for n, (parent, _, _) in inside.items() if parent not in inside]
+    while below:
+        here = min(below, key=lambda n: len(inside[n][1]))
+        found = inside.pop(here)[2]
+        below = [n for n, (parent, _, _) in inside.items() if parent == here]
+    return tuple(found) if found else (None, None, "")
 
 
 def _disks_of_file(path) -> set | None:
     """Physical disks that writing to `path` can reach. Empty: none of this computer's. None: cannot be told."""
-    try:
-        return _local_disks(path)
-    except OSError:
-        return None
-
-
-def _local_disks(path):
-    disks = _disks_of_devnum(os.stat(path).st_dev, loops=True)
-    if disks is not None:
-        return disks
-    # btrfs, overlay, network ... use device numbers of their own: ask the mount table instead
-    kind, source, options = _mount_of(path)
-    if kind in _NOT_LOCAL:
-        return set()
-    if kind == "overlay" and (upper := re.search(r"(?:^|,)upperdir=([^,]+)", options)) and os.path.exists(upper[1]):
-        return _disks_of_file(upper[1])
-    if source and is_block_device(source):
-        disks = _disks_of_devnum(os.stat(source).st_rdev, loops=True)
-        for pool in (SYSFS / "fs" / "btrfs").glob("*/devices"):  # btrfs may spread over several disks and mounts name only one
-            members = [_physical(p.resolve(), True) for p in pool.iterdir()]
-            if disks and any(disks & m for m in members):
-                disks = disks.union(*members)
-        return disks
-    return None
+    below = _Below(holders=True).path(path)
+    return below.disks if below.sure else None
 
 
 def disk_of_source(path) -> str | None:
@@ -172,8 +214,16 @@ def disk_of_source(path) -> str | None:
     if IS_WINDOWS:
         disks = winplat.disks_of_device(path) if is_block_device(path) else winplat.disks_of_path(path)
         return "+".join(f"PhysicalDrive{n}" for n in sorted(disks)) if disks else None
-    disks = _disks_of_devnum(os.stat(path).st_rdev) if is_block_device(path) else _disks_of_file(path)
+    disks = _Below(holders=False).device(os.stat(path).st_rdev).disks if is_block_device(path) else _disks_of_file(path)
     return "+".join(sorted(disks)) if disks else None
+
+
+def _file_id(path):
+    try:
+        st = os.stat(path)
+        return st.st_dev, st.st_ino
+    except OSError:  # on an unplugged drive: cannot be what is mounted here
+        return None
 
 
 def _refuse_same_windows_disk(src, probe):
@@ -197,7 +247,8 @@ def _check_windows_output_name(path):
 
 
 def check_output_dir(out_dir, source_path):
-    """Refuse recovery output on the same physical disk as a block-device source, or inside the evidence itself."""
+    """Refuse recovery output on the same physical disk as a block-device source, or inside evidence: the source itself, or a
+    registered image file that is mounted (what is written there changes that file)."""
     if IS_WINDOWS:
         _check_windows_output_name(out_dir)
         out_dir = winplat.extended(os.path.abspath(out_dir))
@@ -214,17 +265,23 @@ def check_output_dir(out_dir, source_path):
     probe = out if out.exists() else next((p for p in out.parents if p.exists()), None)
     if probe is None:  # unplugged drive, unreachable share
         raise SafetyError("저장 위치를 확인할 수 없습니다 / the output location is not available")
-    if device:
-        if IS_WINDOWS:
+    if IS_WINDOWS:
+        if device:
             _refuse_same_windows_disk(source_path, probe)
-            return out
-        src_disks, out_disks = _disks_of_devnum(os.stat(src).st_rdev), _disks_of_file(probe)
-        if not src_disks or out_disks is None:
+        return out
+    to, images = _Below(holders=True).path(probe), set()
+    if device:
+        origin = _Below(holders=False).device(os.stat(src).st_rdev)
+        if not origin.disks or not to.sure and not origin.images & to.images:
             raise SafetyError("원본 또는 저장 위치가 어느 물리 디스크인지 확인할 수 없어 저장을 막았습니다 / "
                               "cannot tell which physical disk the source or the output is on: refusing to write")
-        if src_disks & out_disks:
-            raise SafetyError(f"원본 디바이스({'+'.join(sorted(src_disks & out_disks))})에 복구 결과를 저장할 수 없습니다 / "
+        if origin.disks & to.disks:
+            raise SafetyError(f"원본 디바이스({'+'.join(sorted(origin.disks & to.disks))})에 복구 결과를 저장할 수 없습니다 / "
                               "refusing to write results onto the source device")
+        images = origin.images
+    if to.images and to.images & (images | {_file_id(p) for p in (src, *protected_files())}):
+        raise SafetyError("저장 위치가 마운트한 증거 이미지 안에 있습니다. 저장하면 증거가 바뀌므로 다른 폴더를 고르세요 / "
+                          "the output folder is inside a mounted evidence image, writing there would change the evidence")
     return out
 
 

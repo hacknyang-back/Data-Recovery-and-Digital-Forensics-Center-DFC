@@ -407,6 +407,15 @@ export function MediaPage() {
 }
 
 /* ============================================================== Imaging */
+/** What the finished copy does not cover, and older copies that were left as they are. */
+function CopyNotes({ r }: { r: any }) {
+  const { t } = useT();
+  return <>
+    {(r.limits ?? []).map((x: string) => <p key={x} className="small"><span className="chip bad"><Icon name="alert" />{t("확인 필요", "Check this")}</span> {x}</p>)}
+    {(r.kept ?? []).map((x: string) => <p key={x} className="small"><span className="chip warn"><Icon name="info" />{t("이전 복제본은 그대로 두고 새로 복제함", "older copy kept, copied anew")}</span> {x}</p>)}
+  </>;
+}
+
 export function ImagingPage() {
   const { t } = useT();
   const { ev, c } = useCase();
@@ -450,8 +459,11 @@ export function ImagingPage() {
             <KV rows={[[t("파일", "File"), <span className="mono">{r.e01}</span>], [t("크기(압축)", "Size (compressed)"), fmtBytes(r.size)],
               [t("E01에 저장된 MD5", "MD5 stored in E01"), <span className="mono">{r.verify?.md5_stored}</span>], [t("ewfverify 재계산 MD5", "MD5 recomputed by ewfverify"), <span className="mono">{r.verify?.md5_calculated}</span>],
               [t("원본 MD5", "Source MD5"), <span className="mono">{r.source_md5}</span>], [t("원본과 일치", "Matches source"), r.md5_match ? t("예", "yes") : t("아니오", "no")]]} /></div>
+          <CopyNotes r={r} />
         </Panel>}
-        {r && !r.e01 && <Panel title={t("이미징 결과", "Imaging result")} icon="imaging">
+        {r && !r.e01 && <Panel title={t("이미징 결과", "Imaging result")} icon="imaging" right={r.source_match === true ? <span className="chip ok"><Icon name="check" />{t("원본과 해시 일치", "hash matches source")}</span>
+          : r.source_match === false ? <span className="chip bad">{t("원본과 해시 다름", "hash differs from source")}</span> : null}>
+          <CopyNotes r={r} />
           <div className="grid4" style={{ marginBottom: 14 }}>
             <Stat label={t("확보", "Rescued")} value={fmtBytes(r.rescued)} sub={`/ ${fmtBytes(r.size)}`} tone="var(--ok)" />
             <Stat label={t("불량", "Bad")} value={fmtBytes(r.bad_bytes)} tone="var(--danger)" sub={t(`${(r.bad_sectors ?? []).length}개 구역`, `${(r.bad_sectors ?? []).length} ranges`)} />

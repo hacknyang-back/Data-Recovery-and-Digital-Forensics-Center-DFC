@@ -139,24 +139,35 @@ def _image(params, ctx):
     engine = params.get("engine") if not params.get("simulate_lab") else None
     if params.get("dest"):
         return _copy_to(Path(params["dest"]), engine, e, params, ctx)
-    dest = _copy_name(e, engine)
-    try:
-        return _copy_to(dest, engine, e, params, ctx)
-    except imaging.OldCopyDiffers:  # only copies of v0.3.1: that file stays as it is, a new one is read from the source
-        return _copy_to(dest.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}.dd"), engine, e, params, ctx)
+    kept = []
+    for dest in _copy_names(e, engine):
+        try:
+            res, prov = _copy_to(dest, engine, e, params, ctx)
+            return {**res, "kept": kept}, prov
+        except imaging.NotContinued as x:  # that file stays as it is; a new copy is read from the source
+            kept.append(f"{dest.name}: {x.why}")
 
 
-def _copy_name(e, engine):
-    """File of a copy when the caller names none. One per engine: each keeps its own progress map, and neither may continue
-    the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it."""
+def _copy_names(e, engine):
+    """Where a copy goes when the caller names no file, best first. One file per engine: each keeps its own progress map, and
+    neither may continue the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it.
+    After a copy that cannot be continued the next number is taken, and that one is the copy from then on."""
     shared = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
     if engine == "e01":
-        return shared  # only the stem counts
+        yield shared  # only the stem counts
+        return
+    own = lambda n: shared.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}{n if n > 1 else ''}.dd")  # noqa: E731
+    n = 0
+    while own(n + 1).exists():
+        n += 1
     dfc, dd = (Path(f"{shared}{x}").exists() for x in (".map.json", ".ddrescue.map"))
-    own = shared.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}.dd")
-    if own.exists() or (dfc or not dd if engine == "ddrescue" else dd):
-        return own
-    return shared
+    if n:
+        yield own(n)
+    elif dd and not dfc if engine == "ddrescue" else not dd:
+        yield shared
+    while True:
+        n += 1
+        yield own(n)
 
 
 def _copy_to(dest, engine, e, params, ctx):
@@ -169,7 +180,10 @@ def _copy_to(dest, engine, e, params, ctx):
         ctx.progress(0.7, "ewfverify")
         v, vcmd = adapters.ewf_verify(e01)
         md5_src = disk.hash_file(e["path"])["md5"] if not e["is_device"] else e.get("md5")
-        return {"status": "done", "e01": e01, "verify": v, "source_md5": md5_src,
+        lost = adapters.ewf_unread(out)
+        limits = [f"읽지 못해 비워 둔 섹터 {sum(n for _, n in lost):,}개 (LBA × 개수: {', '.join(f'{a}×{n}' for a, n in lost[:20])}"
+                  f"{' …' if len(lost) > 20 else ''}) / {sum(n for _, n in lost):,} sectors could not be read and are empty in the image"] * bool(lost)
+        return {"status": "done", "e01": e01, "verify": v, "source_md5": md5_src, "limits": limits,
                 "md5_match": bool(v["md5_stored"] and v["md5_stored"] == md5_src),
                 "size": os.path.getsize(e01)}, \
             engines.provenance("ewf_tools", " ".join(cmd) + " && " + " ".join(vcmd), e["sha256"])
@@ -178,7 +192,8 @@ def _copy_to(dest, engine, e, params, ctx):
         rmap, cmds, mapf = adapters.ddrescue_image(e["path"], dest)
         h = disk.hash_file(dest)
         st = {"size": os.path.getsize(dest), "map": rmap}
-        return {"status": "done", "dest": winplat.strip_extended(str(dest)), "sha256": h["sha256"], "map_file": mapf, **imaging.summary(st)}, \
+        res = {"status": "done", "sha256": h["sha256"], "map_file": mapf, **imaging.summary(st)}
+        return {**res, "dest": winplat.strip_extended(str(dest)), **_against_registered(res, e)}, \
             engines.provenance("ddrescue", " && ".join(" ".join(c) for c in cmds), e["sha256"])
     if not params.get("simulate_lab"):
         reader = imaging.FileReader(e["path"])
@@ -191,8 +206,19 @@ def _copy_to(dest, engine, e, params, ctx):
                             should_stop=ctx.should_stop)
     finally:
         reader.close()
-    return {**res, "dest": winplat.strip_extended(str(dest))}, {"engine": "DFC imager (ddrescue-style)", "version": config.VERSION,
+    return {**res, "dest": winplat.strip_extended(str(dest)), **_against_registered(res, e)}, {"engine": "DFC imager (ddrescue-style)", "version": config.VERSION,
                  "command": f"image {e['path']} -> {dest} (map {dest}.map.json)", "input_sha256": e["sha256"]}
+
+
+def _against_registered(res, e):
+    """A complete copy must have the hash that the evidence was registered with. The last net under everything before it:
+    another disk under the same name, a changed source. None: not comparable (unfinished, bad sectors, never hashed)."""
+    if res["status"] != "done" or res["bad_bytes"] or res["rescued"] != res["size"] or not e["sha256"]:
+        return {"source_match": None}
+    ok = res["sha256"] == e["sha256"]
+    return {"source_match": ok, "limits": [] if ok else [
+        "복제본의 SHA-256이 증거를 등록할 때의 값과 다릅니다. 그 뒤에 원본이 바뀌었거나 다른 디스크가 연결됐을 수 있습니다. 원본의 해시를 다시 확인하세요 / "
+        "the copy does not have the SHA-256 that the evidence was registered with: the source changed since, or another disk is connected"]}
 
 
 @jobs.kind("partition_scan")
@@ -297,6 +323,7 @@ def replace_events(case_id, evidence_id, sources, rows):
 
 def derive_evidence(parent, img, offset, inode, path, out_dir):
     """Extract a file from evidence as new (derived) evidence, linked in chain of custody."""
+    safety.check_output_dir(out_dir, parent["path"])
     data = disk.read_file(img, offset, inode)
     out_dir.mkdir(parents=True, exist_ok=True)
     dst = safety.safe_join(out_dir, f"ev{parent['id']}_{inode}_{path.rsplit('/', 1)[-1]}")
@@ -482,7 +509,7 @@ def _artifacts(params, ctx):
                         elif low.endswith(".pf") and m.size < (4 << 20):
                             p = derive_evidence(e, img, off, m.addr, path, derived_dir)
                             found["prefetch"].append({"path": path, **windows.prefetch(evidence(p)["path"])})
-                    except (jobs.Cancelled, StorageError, sqlite3.Error):  # not about this file
+                    except (jobs.Cancelled, StorageError, safety.SafetyError, sqlite3.Error):  # not about this file
                         raise
                     except Exception as x:  # one damaged artifact file: reported, the others still count
                         errors.append(f"{path}: {str(x) or type(x).__name__}")
