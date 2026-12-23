@@ -15,6 +15,15 @@ Windows 10/11 x64와 인터넷 연결이 필요하다. 관리자 권한은 필�
 
 `-ExecutionPolicy Bypass`는 그 명령 한 번에만 적용되고 PC 설정을 바꾸지 않는다.
 
+전체 시험에는 브라우저로 모든 화면을 도는 시험이 들어 있다. Playwright가 `tools\dev\playwright`에 있을 때만 돌고, 없으면 건너뛴다(약 1.1 GB, 제품에는 쓰지 않음).
+저장소 폴더의 PowerShell에서 한 번만 실행한다.
+
+```powershell
+$dev = "$PWD\tools\dev"; $env:PATH = "$dev\node-v26.14.0-win-x64;$env:PATH"; $env:PLAYWRIGHT_BROWSERS_PATH = "$dev\playwright\browsers"
+npm.cmd install --prefix "$dev\playwright" playwright
+node "$dev\playwright\node_modules\playwright\cli.js" install chromium
+```
+
 ## 결과물
 
 `dist-windows\` (git에는 올라가지 않음)에 폴더, ZIP, `SHA256SUMS.txt`가 생긴다. 포장 과정에서 확인하는 것:

@@ -68,12 +68,12 @@ Still open (recorded, not changed in v0.3.1):
 Not verified: physical devices (never touched), images ≥ 10 GB of real data, Safari and screen readers. Ubuntu 24.04 was checked on
 2026-12-23 (install, tests; see TEST_REPORT).
 
-## Windows edition (0.3.1-windows-dev1, 2026-12-23): development build, not a release
+## Windows edition (0.3.1-windows-dev2, 2026-12-23): development build, not a release
 Same repository, same screens and content; only OS-specific parts are separate (`docs/windows/`). Checked on one Windows 11
 PC only; results and what was not tested are in `docs/windows/VERIFICATION.md`.
 - **Real disks are switched off** on Windows (source protection not verified on real devices); image files only.
 - Shared code changed for both systems. It **was run on Linux (Ubuntu 24.04) on 2026-12-23**, reviewed again and corrected, see
-  the first section of TEST_REPORT. Those corrections have **not been run on Windows yet**. What changed: outputs can no longer
+  the first section of TEST_REPORT. Those corrections **passed on Windows** the same day (327 passed, 7 skipped, 0 failed). What changed: outputs can no longer
   replace other evidence or files DFC did not write; a resumed copy checks its source; damaged files, caps and time-zone
   assumptions are shown; Easy partition path and Visual Lab TRIM rewind fixed; long tables are drawn as they are scrolled;
   the partition scan no longer fails on chance ext magic bytes; exported Visual Lab images grade as the simulation shows;
@@ -82,7 +82,7 @@ PC only; results and what was not tested are in `docs/windows/VERIFICATION.md`.
 
 ## Next (priority order)
 This list is DFC's NEXT (there is no separate NEXT.md).
-0. Run the Windows tests again: the Linux review corrected shared code (`docs/windows/NEXT.md` lists what only the home PC can do).
+0. Run `scripts/test.sh` on Linux once more: the Windows rerun changed `imaging.py` (source check) and tests (`docs/windows/NEXT.md`).
    Then the owner decides about merging `feature/windows-edition` into `main`.
 1. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,

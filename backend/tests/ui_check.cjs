@@ -186,7 +186,9 @@ const FLOWS = {
     for (const name of await p.locator("main input[type=radio]").evaluateAll((l) => [...new Set(l.map((x) => x.name))])) await p.locator(`main input[name="${name}"]`).first().check();
     await p.getByRole("button", { name: "채점" }).click();
     await p.getByText("영역별 역량").waitFor();
-    check(p.at, (await p.getByText("약점 기반 추천").locator("xpath=../../..").locator("a").count()) > 0, "nothing recommended after wrong answers");
+    const links = p.getByText("약점 기반 추천").locator("xpath=../../..").locator("a");
+    await links.first().waitFor().catch(() => {});  // the page asks for them only after the grading
+    check(p.at, (await links.count()) > 0, "nothing recommended after wrong answers");
   },
   async learning(b) {
     const p = await open(b);

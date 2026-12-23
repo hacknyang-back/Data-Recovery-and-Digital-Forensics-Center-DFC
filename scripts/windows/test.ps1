@@ -6,8 +6,18 @@ if (-not (Test-Path -LiteralPath $VenvPython) -or -not (Test-Path -LiteralPath (
 $ErrorActionPreference = 'Continue'
 $env:PATH = "$(Join-Path $Dev 'node-v26.14.0-win-x64');$env:PATH"
 $failed = @()
+# The browser test of every screen runs when Playwright is there (docs/windows/BUILD.md); otherwise pytest skips it.
+$browser = Join-Path $Dev 'playwright'
+if (Test-Path -LiteralPath $browser) {
+    $env:NODE_PATH = Join-Path $browser 'node_modules'
+    $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $browser 'browsers'
+}
 $data = Join-Path ([IO.Path]::GetTempPath()) "dfc-check-$PID"
 Set-DfcEnvironment $data
+Push-Location (Join-Path $Root 'frontend')  # the screens that are tested are the ones in the source, not an older build
+$LASTEXITCODE = 1
+& npm.cmd run build; if ($LASTEXITCODE -ne 0) { $failed += 'build' }
+Pop-Location
 Push-Location (Join-Path $Root 'backend')
 $LASTEXITCODE = 1  # a program that cannot even be started must count as failed
 & $VenvPython -m pytest -q tests; if ($LASTEXITCODE -ne 0) { $failed += 'pytest' }

@@ -159,7 +159,8 @@ def source_id(path, size):
     if safety.is_block_device(path):
         return {"path": name, "size": size, "serial": _serial(path)}
     st = os.stat(path)  # the second time cannot be set, so an exchanged file does not pass for the old one
-    return {"path": name, "size": size, "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns}
+    changed = winplat.change_time(path) if winplat.IS_WINDOWS else st.st_ctime_ns
+    return {"path": name, "size": size, "mtime_ns": st.st_mtime_ns, "ctime_ns": changed}
 
 
 HEAD, PLACES, PIECE, FAILS = 8 << 20, 1024, 4096, 16
@@ -256,7 +257,7 @@ def check_same_source(saved, source_path, reader, dest, rows, tick=lambda part: 
     if max((b for _, b, s in rows if s == "+"), default=0) > os.path.getsize(dest):
         raise NotContinued(name, "복제본이 진행 기록보다 짧습니다", "the copy is shorter than its progress map says")
     now, device, partly = source_id(source_path, reader.size), safety.is_block_device(source_path), False
-    if saved and not device and all(saved.get(k) == v for k, v in now.items()):
+    if saved and not device and now["ctime_ns"] and all(saved.get(k) == v for k, v in now.items()):
         return False
     other = not os.path.getsize(dest) <= reader.size == max((b for _, b, _ in rows), default=0)
     copied = [(a, b) for a, b, s in rows if s == "+" and a < b]

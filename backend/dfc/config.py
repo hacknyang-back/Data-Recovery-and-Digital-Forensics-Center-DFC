@@ -26,7 +26,7 @@ CONTENT_DIR = Path(os.environ.get("DFC_CONTENT_DIR", ROOT / "content")).resolve(
 DB_PATH = DATA_DIR / "dfc.sqlite3"
 VERSION = "0.3.1"
 # Shown next to the version so a development build can never pass for the released Linux product.
-EDITION = "Windows dev build 1" if WINDOWS else None
+EDITION = "Windows dev build 2" if WINDOWS else None
 
 
 def ensure_dirs():

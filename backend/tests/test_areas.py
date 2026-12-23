@@ -62,7 +62,7 @@ def test_timeline_has_every_time_that_fls_finds(name):
     for e in c.get(f"/api/cases/{cid}/timeline?limit=1000000").json():
         assert e["evidence_id"] == eid and e["source"] == "fs"
         ours[(e["description"].removeprefix("[삭제] "), e["type"][-1], int(e["ts"]))] += 1
-    r = engines.run(["fls", "-r", "-p", "-m", "/", "-o", str(off // 512), str(img)])
+    r = engines.run_on(img, [engines.which("fls"), "-r", "-p", "-m", "/", "-o", str(off // 512), str(img)])
     assert r.returncode == 0, r.stderr
     theirs = set()
     for ln in r.stdout.splitlines():
@@ -71,7 +71,7 @@ def test_timeline_has_every_time_that_fls_finds(name):
         if "(deleted" in path or "($FILE_NAME)" in path or "$OrphanFiles" in path or path.endswith(("/.", "/..")):
             continue
         path = re.sub(r" -> .*$", "", path)
-        if f[3].endswith("r/rrwxrwxrwx") and re.search(r":[^/]+$", path):  # NTFS alternate streams share the file's times
+        if re.fullmatch(r"\d+-\d+-\d+", f[2]) and re.search(r":[^/]+$", path):  # NTFS alternate streams share the file's times
             path = path.rsplit(":", 1)[0]
         theirs |= {(path, k, t) for k, t in times.items() if t and t != 3373865674}  # fls 4.12 prints this for "no time" (0)
     missing = theirs - set(ours)
@@ -106,7 +106,7 @@ def test_timeline_puts_all_sources_on_one_axis_and_filters_them():
     assert {e["source"] for e in note} == {"fs", "network"} and {e["evidence_id"] for e in note} == {usb, pcap}
     assert len({(e["ts"], e["type"], e["description"]) for e in note}) >= len(note) - sum(e["source"] == "network" for e in note)
     path = services.evidence(pcap)["path"]
-    r = engines.run(["tshark", "-r", path, "-Y", "http.request or (dns and dns.flags.response == 0)", "-T", "fields", "-e", "frame.time_epoch"])
+    r = engines.run([engines.which("tshark"), "-r", path, "-Y", "http.request or (dns and dns.flags.response == 0)", "-T", "fields", "-e", "frame.time_epoch"])
     frames = {round(float(x), 3) for x in r.stdout.split()}
     assert frames and frames <= {round(e["ts"], 3) for e in note if e["source"] == "network"}
     hit = c.get(f"/api/cases/{cid}/timeline?q=exfil").json()

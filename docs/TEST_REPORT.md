@@ -1,6 +1,6 @@
 # Test report — 2026-12-22 (v0.3.1)
 
-> Windows development build (0.3.1-windows-dev1, not released): results are in [windows/VERIFICATION.md](windows/VERIFICATION.md).
+> Windows development build (0.3.1-windows-dev2, not released): results are in [windows/VERIFICATION.md](windows/VERIFICATION.md).
 > The shared code of that branch on Linux: next section. Everything after that section describes v0.3.1.
 
 ## Linux에서 공통 코드 시험 — 2026-12-23 (`feature/windows-edition`, 배포 아님)
@@ -40,7 +40,7 @@ Python 3.12.3, 설치 가이드의 시스템 엔진(TSK 4.12, TestDisk·PhotoRec
 - 이어 하기를 거부하거나, 복제본의 해시가 다르거나, E01이 이미 있으면 화면(이미징, Easy Center)에서 새 파일로 처음부터 복제할 수 있습니다.
 
 전체 시험을 다시 돌렸습니다: pytest **334 통과, 실패 0**, 73 건너뜀(대부분 Win32 전용), 타입 검사와 정확도 통과. `test_linux.py`는 root로 74개 통과.
-**Windows에서는 돌리지 않았습니다.** 네 번째 재검토(Linux)에서는 릴리스를 막는 문제가 나오지 않았습니다.
+같은 날 Windows 11에서도 전체 시험을 돌려 327 통과, 7 건너뜀, 실패 0이었습니다([결과](windows/VERIFICATION.md)). 이때 고친 부분은 Linux에서 다시 돌리지 않았습니다. 네 번째 재검토(Linux)에서는 릴리스를 막는 문제가 나오지 않았습니다.
 
 ### 처음 시험 때 (`e4af328`)
 | 검사 | 결과 |

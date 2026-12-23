@@ -82,6 +82,7 @@ if IS_WINDOWS:
     k32.CloseHandle.argtypes = [w.HANDLE]
     k32.GetVolumePathNameW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
     k32.GetVolumeNameForVolumeMountPointW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
+    k32.GetFileInformationByHandleEx.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
     k32.GetCurrentProcess.restype = w.HANDLE
     k32.CreateJobObjectW.restype = w.HANDLE
     k32.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
@@ -150,6 +151,21 @@ def deny_writes(path):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         yield
+    finally:
+        k32.CloseHandle(h)
+
+
+def change_time(path):
+    """When the file last changed in any way, in 100 ns units: what st_ctime_ns is on Linux. On Windows Python gives the creation
+    time there, and a new file under the name of one deleted moments ago even inherits that. None when the file system keeps no
+    such time (FAT, some network shares)."""
+    h = k32.CreateFileW(extended(os.path.abspath(path)), 0x80, 7, None, 3, 0x02000000, None)  # FILE_READ_ATTRIBUTES, share all
+    if h == _INVALID:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        info = (ctypes.c_longlong * 5)()  # FILE_BASIC_INFO: creation, access, write, change, attributes
+        ok = k32.GetFileInformationByHandleEx(h, 0, info, ctypes.sizeof(info))
+        return info[3] or None if ok else None
     finally:
         k32.CloseHandle(h)
 
