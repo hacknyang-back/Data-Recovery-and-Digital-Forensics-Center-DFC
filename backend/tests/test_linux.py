@@ -369,6 +369,22 @@ def test_an_output_disk_that_loses_data_later(tmp_path, undo, engine):
     assert j["status"] == "failed", j
 
 
+def test_what_linux_has_in_memory(tmp_path):
+    """The Python that the install guide has for Ubuntu 22.04 knows no RWF_NOWAIT."""
+    src = tmp_path / "src.img"
+    src.write_bytes(os.urandom(1 << 20))
+    if subprocess.run(["stat", "-f", "-c", "%T", str(src)], capture_output=True, text=True).stdout.strip() in ("tmpfs", "fuseblk", "9p"):
+        pytest.skip("this file system does not say")
+    reader = imaging.FileReader(src)
+    try:
+        assert imaging._in_memory(reader, 512 << 10)
+        os.fsync(reader.fd)
+        imaging.forget(reader)
+        assert not imaging._in_memory(reader, 512 << 10)
+    finally:
+        reader.close()
+
+
 @pytest.mark.parametrize("ends", ["disappears", "hangs", "hangs in the second pass"])
 @pytest.mark.parametrize("source", ["an image file on it", "the disk", "the disk, mounted"])
 def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, source, ends):

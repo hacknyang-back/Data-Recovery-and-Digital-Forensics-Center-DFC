@@ -1,5 +1,6 @@
 """Damaged-disk imaging in the GNU ddrescue style: fast pass skipping errors, then sector retries, with a
 resumable JSON map. Uses ddrescue itself when installed (adapter), else this built-in imager."""
+import ctypes
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 from . import safety
 
 SECTOR = 512
+RWF_NOWAIT = 8  # Linux, include/uapi/linux/fs.h
 SAVE_EVERY = 5  # seconds between writes of the progress map
 
 
@@ -370,11 +372,19 @@ def unread_end(state):
     return state["size"] - read if state["size"] - read >= 1 << 20 else 0
 
 
+class _Part(ctypes.Structure):
+    _fields_ = [("start", ctypes.c_void_p), ("size", ctypes.c_size_t)]
+
+
 def _in_memory(reader, at):
-    """Whether Linux can give this place without asking the disk. False too where nobody can tell."""
+    """Whether Linux can give this place without asking the disk. False too where nobody can tell. Asked of the C library: the
+    Python that the install guide has for Ubuntu 22.04 was built without os.RWF_NOWAIT."""
     try:
-        return bool(os.preadv(reader.fileno(), [bytearray(SECTOR)], at, os.RWF_NOWAIT))
-    except (AttributeError, OSError):
+        ask = ctypes.CDLL(None).preadv2
+        ask.argtypes, ask.restype = (ctypes.c_int, ctypes.POINTER(_Part), ctypes.c_int, ctypes.c_long, ctypes.c_int), ctypes.c_ssize_t
+        into = ctypes.create_string_buffer(SECTOR)
+        return ask(reader.fileno(), _Part(ctypes.addressof(into), SECTOR), 1, at, RWF_NOWAIT) > 0
+    except (AttributeError, OSError, TypeError):  # no such C library
         return False
 
 
