@@ -302,8 +302,9 @@ def test_memory_hidden_check_is_skipped_when_a_list_was_not_run(monkeypatch):
 
 
 def test_testdisk_reads_an_e01_through_the_short_link(tmp_path):
+    from dfc import datasets
     from dfc.engines import adapters
-    src = config.ROOT / "data" / "datasets" / "plaso-image.E01"
+    src = datasets.path("plaso-image.E01")
     if not src.exists() or not adapters.detect("testdisk")["available"]:
         pytest.skip("needs TestDisk and the Plaso E01 sample")
     d = tmp_path / ("case-folder-" * (5 if os.name == "nt" else 12))  # Windows: past 260 characters is in test_windows.py

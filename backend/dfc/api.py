@@ -6,6 +6,7 @@ import html
 import io
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -193,8 +194,10 @@ def blockmap(eid: int, offset: int = 0, cells: int = 1024, start: int = 0, end: 
     cells = max(16, min(cells, 8192))
     key = f"{e.get('sha256') or e['id']}-{offset}-{cells}-{start}-{end}-v2"
     cache = config.DATA_DIR / "cache" / f"blockmap-{key}.json"
-    if cache.exists():
+    try:
         return json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # not there yet, or cut off by a full disk: compute it
+        pass
     try:
         m = disk.block_map(_img(e), offset, cells, image_path=e["path"] if e["kind"] == "raw" else None,
                            start=start, end=end or None)
@@ -316,7 +319,7 @@ def artifacts(eid: int):
     for r in db.q("SELECT id, params FROM jobs WHERE kind='artifacts' AND status='done' ORDER BY id DESC"):
         if json.loads(r["params"] or "{}").get("evidence_id") == eid:
             j = jobs.get(r["id"])
-            return JSONResponse({"job": j["id"], "finished": j.get("finished"), "provenance": j.get("provenance"), **j["result"]})
+            return JSONResponse({"job": j["id"], "finished": j["updated"], "provenance": j.get("provenance"), **j["result"]})
     return None
 
 
@@ -417,7 +420,7 @@ def serve_output(path: str):
 @jobs.kind("timeline")
 def _timeline(params, ctx):
     e = services.evidence(params["evidence_id"])
-    rows, assumed, limits = [], [], []
+    rows, assumed, limits, unread = [], [], [], []
     if e["kind"] == "pcap":
         r = network.analyze(e["path"])
         for d in r["dns"]:
@@ -432,12 +435,19 @@ def _timeline(params, ctx):
                 continue
             if "FAT" in f["fs"]:
                 assumed.append(services.fat_time_note(f"{e['label']} · {f['fs']}"))
-            for x in disk.list_files(img, f["offset"], limits=limits):
+            try:
+                found = disk.list_files(img, f["offset"], limits=limits)
+            except OSError as x:  # this file system cannot be listed; the others can
+                unread.append(f"{f['fs']} @ {f['offset']}: {x}"[:300])
+                continue
+            for x in found:
                 for k, label in (("mtime", "M"), ("atime", "A"), ("ctime", "C"), ("crtime", "B")):
                     if x.get(k):
                         rows.append((x[k], "fs", f"file.{label}", f"{'[삭제] ' if x['deleted'] else ''}{x['path']}"))
+    if unread and not rows:
+        raise OSError(unread[0])
     services.replace_events(e["case_id"], e["id"], ("fs", "network"), [(*r, None) for r in rows])
-    return {"events": len(rows), "assumptions": assumed, "limits": limits}, {"engine": "DFC timeline (TSK/TShark)", "version": config.VERSION,
+    return {"events": len(rows), "assumptions": assumed, "limits": limits + unread}, {"engine": "DFC timeline (TSK/TShark)", "version": config.VERSION,
                            "command": "fs MACB + network metadata", "input_sha256": e["sha256"]}
 
 
@@ -446,10 +456,15 @@ def timeline(cid: int, q: str = "", start: float = -62135596800, end: float = 1e
     return JSONResponse(events(cid, q, start, end, limit))
 
 
+def like(q):
+    """LIKE pattern for text that contains `q`; % and _ in it are ordinary characters."""
+    return "%" + re.sub(r"([\\%_])", r"\\\1", q) + "%"
+
+
 def events(cid, q="", start=-62135596800, end=1e11, limit=5000):
     return db.q("SELECT ev.*, e.label evidence_label FROM events ev LEFT JOIN evidence e ON e.id=ev.evidence_id "
-                "WHERE ev.case_id=? AND ev.ts BETWEEN ? AND ? AND ev.description LIKE ? ORDER BY ev.ts LIMIT ?",
-                (cid, start, end, f"%{q}%", limit))
+                "WHERE ev.case_id=? AND ev.ts BETWEEN ? AND ? AND ev.description LIKE ? ESCAPE '\\' ORDER BY ev.ts LIMIT ?",
+                (cid, start, end, like(q), limit))
 
 
 @app.get("/api/cases/{cid}/search")
@@ -474,10 +489,13 @@ def search(cid: int, q: str):
                              "text": f"{e['label']}: 증거를 끝까지 읽지 못해 결과가 빠졌을 수 있습니다 / could not be read to "
                                      f"the end, matches may be missing ({str(x)[:200]})"})
             hits += [{"kind": "error", "evidence_id": e["id"], "text": f"{e['label']}: {x}"} for x in limits]
-    hits += [{"kind": "event", "text": r["description"], "ts": r["ts"]}
-             for r in db.q("SELECT * FROM events WHERE case_id=? AND description LIKE ? LIMIT 200", (cid, f"%{q}%"))]
+    found = db.q("SELECT * FROM events WHERE case_id=? AND description LIKE ? ESCAPE '\\' LIMIT 201", (cid, like(q)))
+    hits += [{"kind": "event", "text": r["description"], "ts": r["ts"]} for r in found[:200]]
+    if len(found) > 200:
+        hits.append({"kind": "error", "text": "타임라인에는 일치하는 항목이 더 있습니다. 여기에는 200개까지만 보입니다 / the timeline has more "
+                                              "matches; only 200 are listed here"})
     hits += [{"kind": "note", "text": r["body"]}
-             for r in db.q("SELECT * FROM notes WHERE case_id=? AND body LIKE ?", (cid, f"%{q}%"))]
+             for r in db.q("SELECT * FROM notes WHERE case_id=? AND body LIKE ? ESCAPE '\\'", (cid, like(q)))]
     return hits
 
 
@@ -530,10 +548,10 @@ def export_json(cid: int):
 
 def utc_text(ts):
     """Like gmtime, but also for times before 1970 (a forged file date), which Windows' gmtime refuses."""
-    return (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=int(ts))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=int(ts))).isoformat() + "Z"
 
 
-@app.get("/api/cases/{cid}/timeline.csv", response_class=PlainTextResponse)
+@app.get("/api/cases/{cid}/timeline.csv")
 def export_csv(cid: int):
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -541,7 +559,9 @@ def export_csv(cid: int):
     for r in events(cid, limit=-1):
         w.writerow([utc_text(r["ts"]), r["source"], r["type"],
                     r["description"], r["evidence_label"]])
-    return buf.getvalue()
+    # an attachment: shown in place, the text would replace the whole screen of DFC
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename=dfc-case-{cid}-timeline.csv"})
 
 
 # ---------------- education ----------------

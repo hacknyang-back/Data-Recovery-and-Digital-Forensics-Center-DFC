@@ -1,5 +1,6 @@
 """Original-data protection (master prompt §2.1). Pure read-only by default; outputs never land on the source disk."""
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -37,7 +38,8 @@ def refuse_protected(target):
             continue
 
 
-def _in_cases(path):
+def in_cases(path):
+    """Inside DFC's own case folders, where DFC writes and nobody else does."""
     root = Path(winplat.strip_extended(str((config.DATA_DIR / "cases").resolve())))
     return root in Path(winplat.strip_extended(str(Path(path).resolve()))).parents
 
@@ -49,7 +51,7 @@ def write_result(path, data, source_path):
         if target.stat().st_size == len(data) and target.read_bytes() == data:
             return target  # a resumed job: already there
         refuse_protected(target)
-        if not _in_cases(target):
+        if not in_cases(target):
             raise SafetyError(f"이미 있는 파일은 덮어쓰지 않습니다. 빈 폴더를 고르세요 / will not replace an existing file, choose an empty folder: {target.name}")
     target.write_bytes(data)
     return target
@@ -57,7 +59,7 @@ def write_result(path, data, source_path):
 
 def unchanged_link(path):
     """Evidence is registered by its resolved path. If a link stands there now, the file was swapped: do not follow it."""
-    if IS_WINDOWS and not is_block_device(path) and os.path.islink(path):
+    if not (IS_WINDOWS and is_block_device(path)) and os.path.islink(path):
         raise SafetyError("등록한 증거 자리에 링크가 있습니다. 파일이 바뀌었습니다 / the registered evidence file was replaced by a link")
 
 
@@ -96,13 +98,73 @@ def source_path(path) -> Path:
     return Path(winplat.extended(winplat.strip_extended(str(p))))
 
 
-def _disk_of_devnum(dev: int) -> str | None:
-    """Map a major:minor to its whole-disk name via sysfs (partition -> parent disk)."""
-    p = Path(f"/sys/dev/block/{os.major(dev)}:{os.minor(dev)}")
-    if not p.exists():
+SYSFS = Path("/sys")
+# File systems that live in memory or on another machine: writing there cannot touch a local disk.
+_NOT_LOCAL = {"tmpfs", "ramfs", "nfs", "nfs4", "cifs", "smb3", "9p", "virtiofs", "ceph", "vboxsf", "fuse.sshfs",
+              "fuse.vmhgfs-fuse"}
+
+
+def _physical(real: Path, loops: bool) -> set:
+    """Whole disks under one /sys/devices/.../block/... folder: a partition's disk, and the disks below LVM, LUKS and RAID.
+    `loops`: also the disk that holds the file behind a loop device (what is written to the loop device ends up there)."""
+    if (real / "partition").exists():
+        real = real.parent
+    below = [p.resolve() for p in (real / "slaves").glob("*")]
+    if below:
+        return set().union(*(_physical(p, loops) for p in below))
+    disks = {real.name}
+    backing = real / "loop" / "backing_file"
+    if loops and backing.exists():
+        holds = _disks_of_file(backing.read_text().rstrip("\n"))
+        if holds is None:
+            raise OSError(f"cannot tell where the file behind {real.name} is")
+        disks |= holds
+    return disks
+
+
+def _disks_of_devnum(dev: int, loops=False) -> set | None:
+    """Physical disks behind a major:minor, None when the kernel lists no such block device."""
+    p = SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}"
+    return _physical(p.resolve(), loops) if p.exists() else None
+
+
+def _mount_of(path):
+    """(file system type, source, options) of the mount that holds `path`."""
+    path, best = os.path.realpath(path), None
+    for line in Path("/proc/self/mountinfo").read_text(errors="surrogateescape").splitlines():
+        left, _, right = line.partition(" - ")
+        at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split()[4])
+        if (path == at or path.startswith(at.rstrip("/") + "/")) and (not best or len(at) >= len(best[0])):
+            best = (at, *right.split(" ", 2))  # a later mount on the same folder covers the earlier one
+    return best[1:] if best else (None, None, "")
+
+
+def _disks_of_file(path) -> set | None:
+    """Physical disks that writing to `path` can reach. Empty: none of this computer's. None: cannot be told."""
+    try:
+        return _local_disks(path)
+    except OSError:
         return None
-    real = p.resolve()
-    return real.parent.name if (real / "partition").exists() else real.name
+
+
+def _local_disks(path):
+    disks = _disks_of_devnum(os.stat(path).st_dev, loops=True)
+    if disks is not None:
+        return disks
+    # btrfs, overlay, network ... use device numbers of their own: ask the mount table instead
+    kind, source, options = _mount_of(path)
+    if kind in _NOT_LOCAL:
+        return set()
+    if kind == "overlay" and (upper := re.search(r"(?:^|,)upperdir=([^,]+)", options)) and os.path.exists(upper[1]):
+        return _disks_of_file(upper[1])
+    if source and is_block_device(source):
+        disks = _disks_of_devnum(os.stat(source).st_rdev, loops=True)
+        for pool in (SYSFS / "fs" / "btrfs").glob("*/devices"):  # btrfs may spread over several disks and mounts name only one
+            members = [_physical(p.resolve(), True) for p in pool.iterdir()]
+            if disks and any(disks & m for m in members):
+                disks = disks.union(*members)
+        return disks
+    return None
 
 
 def disk_of_source(path) -> str | None:
@@ -110,8 +172,8 @@ def disk_of_source(path) -> str | None:
     if IS_WINDOWS:
         disks = winplat.disks_of_device(path) if is_block_device(path) else winplat.disks_of_path(path)
         return "+".join(f"PhysicalDrive{n}" for n in sorted(disks)) if disks else None
-    st = os.stat(path)
-    return _disk_of_devnum(st.st_rdev if stat.S_ISBLK(st.st_mode) else st.st_dev)
+    disks = _disks_of_devnum(os.stat(path).st_rdev) if is_block_device(path) else _disks_of_file(path)
+    return "+".join(sorted(disks)) if disks else None
 
 
 def _refuse_same_windows_disk(src, probe):
@@ -156,10 +218,12 @@ def check_output_dir(out_dir, source_path):
         if IS_WINDOWS:
             _refuse_same_windows_disk(source_path, probe)
             return out
-        src_disk = disk_of_source(src)
-        out_disk = _disk_of_devnum(os.stat(probe).st_dev)
-        if src_disk and out_disk and src_disk == out_disk:
-            raise SafetyError(f"원본 디바이스({src_disk})에 복구 결과를 저장할 수 없습니다 / "
+        src_disks, out_disks = _disks_of_devnum(os.stat(src).st_rdev), _disks_of_file(probe)
+        if not src_disks or out_disks is None:
+            raise SafetyError("원본 또는 저장 위치가 어느 물리 디스크인지 확인할 수 없어 저장을 막았습니다 / "
+                              "cannot tell which physical disk the source or the output is on: refusing to write")
+        if src_disks & out_disks:
+            raise SafetyError(f"원본 디바이스({'+'.join(sorted(src_disks & out_disks))})에 복구 결과를 저장할 수 없습니다 / "
                               "refusing to write results onto the source device")
     return out
 
@@ -195,6 +259,18 @@ def _windows_name(clean, base):
     return clean
 
 
+def _fit(clean, chars=200, size=240):
+    """Linux limits a name to 255 bytes and a Hangul syllable takes three: shorten the stem, keep the extension."""
+    def fits(name):
+        return len(name) <= chars and len(name.encode("utf-8", "replace")) <= size
+    stem, dot, ext = clean.rpartition(".")
+    if not stem or len(ext) > 10:
+        stem, dot, ext = clean, "", ""
+    while not fits(stem + dot + ext):
+        stem = stem[:-1]
+    return stem.rstrip(". ") + dot + ext if len(stem + dot + ext) < len(clean) else clean
+
+
 def safe_join(base, name: str) -> Path:
     """Join an untrusted (evidence-derived) filename under base, defeating ../ and absolute paths."""
     clean = "".join(c if c.isprintable() and c not in "/\\\0" else "_" for c in name).strip(". ") or "_unnamed"
@@ -202,7 +278,7 @@ def safe_join(base, name: str) -> Path:
         base = Path(base).resolve()
         clean = _windows_name(clean, base)
         base = Path(winplat.extended(base / clean)).parent
-    p = Path(base) / clean[:200]
+    p = Path(base) / (clean[:200] if IS_WINDOWS else _fit(clean))
     resolved = p.resolve()
     if p.is_symlink() or Path(base).resolve() not in resolved.parents:
         raise SafetyError("path traversal blocked")

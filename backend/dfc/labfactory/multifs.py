@@ -24,10 +24,12 @@ from .ntfsdel import Ntfs
 
 SECTOR = 512
 PART_LBA = 2048
-FT = engines.TOOLS / "usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1"
+# scripts/fetch-tools.sh, or the libfaketime package of the system (docs/ADMIN_INSTALL.md)
+FT = next((p for p in (engines.TOOLS / "usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1",
+                       *sorted(Path("/usr/lib").glob("*/faketime/libfaketime.so.1"))) if p.exists()), None)
 MBR_TYPE = {"fat32": 0x0C, "ntfs": 0x07, "ext4": 0x83}
-GPT_TYPE = {"fat32": "0700", "ntfs": "0700", "ext4": "8300"}
-GPT_GUID = {"0700": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "8300": "0FC63DAF-8483-4772-8E79-3D69D8477DE4"}
+_BASIC_DATA = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+GPT_GUID = {"fat32": _BASIC_DATA, "ntfs": _BASIC_DATA, "ext4": "0FC63DAF-8483-4772-8E79-3D69D8477DE4"}
 
 
 class ToolError(RuntimeError):
@@ -61,9 +63,11 @@ def _run(args, ts):
         if r.returncode != 0 or (args[0] == "debugfs" and noise):
             raise ToolError(f"{' '.join(map(str, args))}: {r.stderr.strip()[:300]}")
         return r.stdout
+    if not engines.which(args[0]):
+        raise ToolError(f"엔진 없음: {args[0]} — 설치: docs/ADMIN_INSTALL.md / {args[0]} is missing, see docs/ADMIN_INSTALL.md")
     env = engines.tool_env()
     env.update(MTOOLS_SKIP_CHECK="1", TZ="UTC", E2FSPROGS_FAKE_TIME=str(int(ts)))
-    if FT.exists():
+    if FT:
         env.update(LD_PRELOAD=str(FT), FAKETIME=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(ts)))
     import subprocess
     r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=120, stdin=subprocess.DEVNULL)
@@ -196,11 +200,8 @@ def build_disk(part_path, disk_path, fs, table, rng):
             d.write(mbr)
     else:
         g = lambda: "%08X-%04X-%04X-%04X-%012X" % tuple(rng.getrandbits(b) for b in (32, 16, 16, 16, 48))
-        if engines.IS_WINDOWS:  # no official sgdisk build; same table, same GUID order as the call below
-            write_gpt(disk_path, g(), GPT_GUID[GPT_TYPE[fs]], g(), PART_LBA, psize // SECTOR, "DFC-LAB")
-            return
-        _run(["sgdisk", "-U", g(), "-n", f"1:{PART_LBA}:{PART_LBA + psize // SECTOR - 1}", "-t", f"1:{GPT_TYPE[fs]}",
-              "-u", f"1:{g()}", "-c", "1:DFC-LAB", disk_path], 0)
+        # byte for byte what sgdisk writes (tested), so labs need neither gdisk on Linux nor an unofficial build on Windows
+        write_gpt(disk_path, g(), GPT_GUID[fs], g(), PART_LBA, psize // SECTOR, "DFC-LAB")
 
 
 def build(recipe, gens, out_dir):

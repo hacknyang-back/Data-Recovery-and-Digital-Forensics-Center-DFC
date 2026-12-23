@@ -1,5 +1,6 @@
 """Artifact parsers checked against real public samples (skipped if not fetched) and generated labs with known truth."""
 import json
+import shutil
 import time
 import subprocess
 from pathlib import Path
@@ -80,6 +81,15 @@ def test_linux_desktop_firefox(labs):
     assert h["browser"] == "Firefox" and h["visits"][1]["url"].startswith("https://paste.example.net")
 
 
+def matches_journalctl(data, path):
+    mine = linux.journal_entries(data)
+    out = subprocess.run(["journalctl", "--file", str(path), "-o", "json", "--no-pager"],
+                         capture_output=True, text=True).stdout.splitlines()
+    ref = sorted(int(json.loads(l)["__REALTIME_TIMESTAMP"]) for l in out)
+    assert sorted(m["ts_us"] for m in mine) == ref  # every entry, exact µs timestamps
+    return mine
+
+
 def test_journal_matches_journalctl():
     # archived system@ files are immutable; the live system.journal changes mid-test
     jd = Path("/var/log/journal")
@@ -90,19 +100,44 @@ def test_journal_matches_journalctl():
         data = None
     if not data:
         pytest.skip("no readable system journal")
-    mine = linux.journal_entries(data)
-    out = subprocess.run(["journalctl", "--file", str(js[0]), "-o", "json", "--no-pager"],
-                         capture_output=True, text=True).stdout.splitlines()
-    ref = sorted(int(json.loads(l)["__REALTIME_TIMESTAMP"]) for l in out)
-    assert sorted(m["ts_us"] for m in mine) == ref  # every entry, exact µs timestamps
+    matches_journalctl(data, js[0])
+
+
+def test_journal_made_by_this_systemd_matches_journalctl(tmp_path):
+    """Needs no log of this computer: systemd writes a file with known messages (compact and compressed since 252)."""
+    remote = "/usr/lib/systemd/systemd-journal-remote"
+    if not Path(remote).exists() or not shutil.which("journalctl"):
+        pytest.skip("systemd-journal-remote not installed")
+    p, start = tmp_path / "a.journal", 1_735_700_000_000_000
+    text = [f"line {i} " + "가나다 long message " * (i % 60) for i in range(700)]
+    feed = "".join(f"__REALTIME_TIMESTAMP={start + i * 1_000_003}\n__MONOTONIC_TIMESTAMP={i + 1}\n_BOOT_ID={'ab' * 16}\nPRIORITY=6\n"
+                   f"SYSLOG_IDENTIFIER=sshd\nMESSAGE={t}\n\n" for i, t in enumerate(text))
+    subprocess.run([remote, "-o", str(p), "-"], input=feed.encode(), check=True, capture_output=True)
+    mine = matches_journalctl(p.read_bytes(), p)
+    assert len(mine) == 700
+    said = {m["ts_us"]: m["fields"]["MESSAGE"] for m in mine}
+    assert [said[start + i * 1_000_003].strip() for i in range(700)] == [t.strip() for t in text]
 
 
 def test_memory_volatility_real_sample():
     d = need("m57-pat-2009-12-05.mem")
     r = memory.analyze(d, plugins=["windows.pslist", "windows.psscan"])
+    if "symbol server" in str(r["errors"]) and not reachable("msdl.microsoft.com"):
+        pytest.skip("Volatility needs Microsoft's symbol server the first time, and this network does not reach it")
     names = {p["ImageFileName"] for p in r["results"]["windows.pslist"]}
     assert {"explorer.exe", "lsass.exe", "win32dd2.exe"} <= names
     assert len(r["results"]["windows.pslist"]) == 33
+
+
+def reachable(host):
+    from urllib import error, request
+    try:
+        request.urlopen(f"https://{host}/download/symbols/", timeout=10)
+    except error.HTTPError:
+        return True  # it answered
+    except OSError:
+        return False
+    return True
 
 
 def test_ioc_scan_window_boundary(tmp_path):

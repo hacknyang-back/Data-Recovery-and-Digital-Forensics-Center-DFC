@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .. import imaging, safety, winplat
-from . import IS_WINDOWS, detect, require, run, run_on, short_path
+from . import IS_WINDOWS, detect, require, run, run_on, short_path, writes_only_in
 
 _PHOTOREC_TYPES = {"jpg": "jpg", "png": "png", "gif": "gif", "pdf": "pdf", "zip": "zip", "doc": "doc", "mp4": "mov",
                    "mov": "mov", "txt": "txt", "exe": "exe", "sqlite": "sqlite"}
@@ -86,10 +86,10 @@ def testdisk_analyze(src, timeout=1800):
                     raise
                 short = reachable
             try:
-                # TestDisk asks for write access even to analyse. On Windows the system refuses it for as long as this lasts,
-                # and TestDisk goes on read-only ("(RO)" in its log).
+                # TestDisk asks for write access even to analyse. The system refuses it (Windows: for as long as this lasts,
+                # Linux: for this process), and TestDisk goes on read-only ("(RO)" in its log).
                 with winplat.deny_writes(reachable):
-                    run([exe, "/log", "/cmd", short, "analyze"], timeout=timeout, cwd=td)
+                    run(writes_only_in(td, [exe, "/log", "/cmd", short, "analyze"]), timeout=timeout, cwd=td)
             finally:
                 unlink_folder(Path(td) / "d")  # before the temp folder goes: never walk into the evidence folder
         log_file = Path(td) / "testdisk.log"
@@ -121,12 +121,13 @@ def ddrescue_image(src, dest, timeout=86400):
     mapf = safety.check_output_file(str(dest) + ".ddrescue.map", src)
     note = safety.check_output_file(str(dest) + ".source.json", src)
     imaging.refuse_foreign_output(dest, mapf)
-    safety.refuse_protected(dest)
+    for p in (dest, mapf, note):
+        safety.refuse_protected(p)
     reader = imaging.FileReader(src)
     try:
-        if mapf.exists() and dest.exists():
-            saved = json.loads(note.read_text(encoding="utf-8")) if note.exists() else None
-            imaging.check_same_source(saved, src, reader, dest, parse_ddrescue_map(mapf.read_text(encoding="utf-8")))
+        rows = _read_ddrescue_map(mapf) if mapf.exists() and dest.exists() else None
+        if rows is not None:
+            imaging.check_same_source(_read_note(note), src, reader, dest, rows)
         else:
             mapf.unlink(missing_ok=True)  # a map without its image would skip everything it calls finished
         note.write_text(json.dumps(imaging.source_id(src, reader.size)), encoding="utf-8")
@@ -185,6 +186,23 @@ def ewf_verify(e01):
     calc = re.search(r"MD5 hash calculated over data:\s+([0-9a-f]{32})", out)
     return {"ok": r.returncode == 0 and "SUCCESS" in out, "md5_stored": md5 and md5.group(1),
             "md5_calculated": calc and calc.group(1), "output": out[-1500:]}, cmd
+
+
+def _read_note(note):
+    try:
+        return json.loads(note.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # not there (v0.3.1) or cut off: the copy is compared by content instead
+        return None
+
+
+def _read_ddrescue_map(mapf):
+    try:
+        rows = parse_ddrescue_map(mapf.read_text(encoding="utf-8"))
+        if rows:
+            return rows
+    except ValueError:
+        pass
+    return imaging.damaged_map(mapf)
 
 
 def parse_ddrescue_map(text):

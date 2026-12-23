@@ -99,11 +99,15 @@ def _recover(params, ctx):
                                       if d["inode"] and d["grade"] in params.get("grades", ["A", "B"])]
     ctx.progress(0.1, f"{len(inodes)} files")
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "recovered" / f"job{ctx.id}")
-    res = disk.recover(img, off, inodes, out, e["path"])
+    errors = Notes()
+    res = disk.recover(img, off, inodes, out, e["path"], errors)
+    if errors and not res:
+        raise OSError(errors[0])
+    errors.close()
     for r in res:
         db.ex("INSERT INTO events(case_id, ts, source, type, description, evidence_id, ref) VALUES(?,?,?,?,?,?,?)",
               (e["case_id"], time.time(), "recovery", "file.recovered", f"recovered {r['path']}", e["id"], r["out"]))
-    return {"files": res, "out_dir": str(out)}, engines.provenance(
+    return {"files": res, "out_dir": str(out), "limits": errors}, engines.provenance(
         "sleuthkit", f"pytsk3 FS_Info(offset={off}).open_meta(inode).read_random for inodes {inodes}", e["sha256"])
 
 
@@ -135,6 +139,8 @@ def _image(params, ctx):
     engine = "ddrescue" if params.get("engine") == "ddrescue" and not params.get("simulate_lab") else ""
     # one file per engine: each keeps its own progress map, and neither may continue the other's copy
     dest = Path(params.get("dest") or case_dir(e["case_id"]) / "images" / f"ev{e['id']}{engine and '.' + engine}.dd")
+    if not engine and not params.get("dest") and Path(f"{dest}.ddrescue.map").exists():
+        dest = dest.with_name(f"ev{e['id']}.dfc.dd")  # v0.3.1 gave the copies of both engines this name: keep that one
     dest = safety.check_output_file(dest, e["path"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     if params.get("engine") == "e01" and not params.get("simulate_lab"):
@@ -327,6 +333,14 @@ def attempt(errors, what, fn):
         return None
 
 
+def walk_noted(fs, errors, limits):
+    """disk.walk() for an analysis with other parts: a folder tree that cannot be opened at all is an entry in `errors`."""
+    try:
+        yield from disk.walk(fs, limits=limits)
+    except OSError as x:
+        errors.append(f"폴더 목록 / folder tree: {x}")
+
+
 def pc_zone():
     """This PC's time zone as an offset (Windows' own zone names are localized)."""
     z = time.strftime("%z")
@@ -352,7 +366,9 @@ def _artifacts(params, ctx):
         res["evtx"] = r
         res["limits"] = [f"처음 {r['count'] + r['parse_errors']:,}개 레코드까지만 읽었습니다 / only the first {r['count'] + r['parse_errors']:,} "
                          "records were read"] * r["cut"] + \
-            [f"읽지 못한 레코드 {r['parse_errors']:,}개 / {r['parse_errors']:,} unreadable records"] * bool(r["parse_errors"])
+            [f"읽지 못한 레코드 {r['parse_errors']:,}개 / {r['parse_errors']:,} unreadable records"] * bool(r["parse_errors"]) + \
+            [f"로그 파일이 잘렸거나 손상되어 64 KB 묶음 {r['lost_chunks']:,}개를 읽지 못했습니다 / the log file is cut off or damaged: "
+             f"{r['lost_chunks']:,} blocks of 64 KB could not be read"] * bool(r["lost_chunks"])
         ev += [(x["ts"], "windows", f"evtx.{x['event_id']}", f"{x['event_id']} {both(x['meaning'])} "
                 f"{x['user'] or ''} {x['ip'] or ''} {x['process'] or ''}".strip(), src) for x in r["records"]]
         prov = engines.provenance("evtx", f"python-evtx parse {e['path']}", e["sha256"])
@@ -423,7 +439,7 @@ def _artifacts(params, ctx):
                 found = {"hives": [], "evtx": [], "lnk": [], "prefetch": [], "recycle": []}
                 import pytsk3
                 fs = pytsk3.FS_Info(img, offset=off)
-                for path, fo in disk.walk(fs, limits=limits):
+                for path, fo in walk_noted(fs, errors, limits):
                     m = fo.info.meta
                     if not m or m.type != pytsk3.TSK_FS_META_TYPE_REG or not m.size:
                         continue

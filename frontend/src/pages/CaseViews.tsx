@@ -100,7 +100,7 @@ export function CasePage() {
             <span className="muted small">#{e.id} · {e.kind} · {fmtBytes(e.size)}{e.is_device ? ` · ${t("실제 장치(읽기 전용)", "device (read-only)")}` : ""}</span>
             <span className="mono small muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>SHA-256 {e.sha256 ?? "…"}</span>
             <div className="row" style={{ gap: 6 }}>{(OPEN_IN[e.kind] ?? []).map((a, i) => <a key={a} className={`btn small ${i ? "ghost" : ""}`} href={`#/pro/${a}`} onClick={() => st.setEvId(e.id)}>{t(...AREA_NAME[a])}</a>)}
-              <a className="btn small ghost" href="#/pro/evidence" onClick={() => st.setEvId(e.id)}><Icon name="evidence" /></a></div>
+              <a className="btn small ghost" href="#/pro/evidence" title={t("증거 센터에서 보기", "Show in Evidence Center")} aria-label={t("증거 센터에서 보기", "Show in Evidence Center")} onClick={() => st.setEvId(e.id)}><Icon name="evidence" /></a></div>
           </div>)}
         </div>
         <Panel title={t("증거 등록", "Add evidence")} icon="plus">

@@ -23,7 +23,7 @@ Linux v0.3.1과 비교한 변경 이유는 이 문서에, 시험 결과는 [VERI
 |---|---|
 | 공통 | `backend/dfc/`의 분석·교육·채점·보고서, `content/`, `frontend/` |
 | Windows 호출을 모아 둔 곳 | `backend/dfc/winplat.py` (다른 운영체제에서도 import되고, 문자열 판정 함수는 어디서나 시험된다) |
-| 실행 호스트 | `backend/dfc/appserver.py` (Linux에서도 동작하도록 작성했으나 Linux 실행은 확인하지 못함) |
+| 실행 호스트 | `backend/dfc/appserver.py` (Linux에서도 시작, 준비 신호, 파이프로 끝내기를 시험으로 확인했다) |
 | Windows 전용 | `packaging/windows/`(전용 창, 포장, 엔진 빌드), `scripts/windows/` |
 
 ## 결정과 이유
@@ -38,7 +38,8 @@ Linux v0.3.1과 비교한 변경 이유는 이 문서에, 시험 결과는 [VERI
    밖에서는 이미 있는 파일을 바꾸지 않는다. 디스크 복제는 진행 기록에 원본의 경로, 크기, 수정 시각을 적어 두고, 다른 원본이면
    이어 쓰지 않는다.
 6. **증거를 쓰기로 열려는 엔진은 운영체제가 막는다.** TestDisk 7.2는 분석만 할 때도 쓰기 권한을 요구한다. 실행하는 동안 DFC가
-   쓰기 공유를 거부한 채 증거를 열어 두면 Windows가 쓰기 열기를 거절하고, TestDisk는 읽기 전용(`RO`)으로 진행한다.
+   쓰기 공유를 거부한 채 증거를 열어 두면 Windows가 쓰기 열기를 거절하고, TestDisk는 읽기 전용(`RO`)으로 진행한다. Linux에서는
+   같은 일을 커널의 Landlock으로 한다(`engines/readonly.py`).
 7. **엔진은 콘솔 창 없이, 표준 입력을 닫고, 셸을 거치지 않고 실행한다.** 질문을 하는 엔진은 기다리지 않고 실패한다.
 8. **프로세스 수명.** 백엔드와 엔진을 작업 개체(Job Object)에 넣어 창이 강제로 끝나도 함께 끝난다.
 9. **전용 창.** Windows에 들어 있는 .NET Framework 4.8과 WebView2 런타임을 쓴다. Electron보다 배포본이 작고 별도 설치가

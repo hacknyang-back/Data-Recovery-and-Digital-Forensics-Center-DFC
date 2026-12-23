@@ -3,6 +3,7 @@ import importlib
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from contextlib import contextmanager
 from functools import lru_cache
@@ -96,6 +97,11 @@ def run_on(src, args, **kw):
     """run() for an argument list that names the evidence `src`; the caller keeps the real path for provenance."""
     with short_path(src) as p:
         return run([p if a == str(src) else a for a in args], **kw)
+
+
+def writes_only_in(folder, args):
+    """Command line that runs `args` without write access to anything outside `folder` (Linux; see readonly.py)."""
+    return args if IS_WINDOWS else [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), str(folder), *args]
 
 
 def run(args, timeout=600, env=None, **kw):

@@ -83,9 +83,27 @@ def evtx(path, limit=50_000):
 
     import Evtx.Evtx as E
     ns = "{http://schemas.microsoft.com/win/2004/08/events/event}"
-    out, ids, errors, cut = [], Counter(), 0, False
+    out, ids, errors, cut, lost = [], Counter(), 0, False, 0
+
+    def records(log):
+        """Chunk by chunk, because a damaged one just ends early: its header says how many records it should hold."""
+        nonlocal errors, lost
+        head, seen = log.get_file_header(), 0
+        for ch in head.chunks():
+            seen, n = seen + 1, 0
+            expected = ch.file_last_record_number() - ch.file_first_record_number() + 1
+            if ch.calculate_header_checksum() != ch.header_checksum() or expected > 0x10000 // 24:  # smallest record: 24 bytes
+                expected = 0
+            try:
+                for n, rec in enumerate(ch.records(), 1):
+                    yield rec
+            except Exception:  # damaged structure: what is left of this chunk is counted, the next one is read
+                expected = max(expected, n + 1)
+            errors += max(0, expected - n)
+            lost += not n and not ch.check_magic()
+        lost += max(0, head.chunk_count() - seen)  # the file is shorter than its header says
     with E.Evtx(str(path)) as log:
-        for i, rec in enumerate(log.records()):
+        for i, rec in enumerate(records(log)):
             if i >= limit:
                 cut = True
                 break
@@ -108,7 +126,8 @@ def evtx(path, limit=50_000):
                         "logon_type": data.get("LogonType"), "ip": data.get("IpAddress"),
                         "process": data.get("NewProcessName") or data.get("ImagePath") or data.get("ServiceName"),
                         "data": data})
-    return {"records": out, "count": len(out), "by_event_id": ids.most_common(), "parse_errors": errors, "cut": cut}
+    return {"records": out, "count": len(out), "by_event_id": ids.most_common(), "parse_errors": errors, "cut": cut,
+            "lost_chunks": lost}
 
 
 def _iso(s):

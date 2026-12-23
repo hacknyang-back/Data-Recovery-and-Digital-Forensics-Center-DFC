@@ -214,7 +214,7 @@ def walk(fs, limit=WALK_LIMIT, limits=None):
     noted in `limits` when the caller passes a list."""
     seen = set()
     stack = [("", fs.open_dir(inode=fs.info.root_inum))]
-    n = 0
+    n, unread = 0, []
     while stack:
         base, d = stack.pop()
         for f in d:
@@ -239,7 +239,11 @@ def walk(fs, limit=WALK_LIMIT, limits=None):
                 try:
                     stack.append((path, f.as_directory()))
                 except OSError:
-                    pass
+                    if f.info.meta.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:  # what is left of a deleted folder often cannot be read
+                        unread.append(path)
+    if unread and limits is not None:
+        limits.append(f"읽지 못한 폴더 {len(unread):,}개, 그 안의 파일은 빠졌습니다 / {len(unread):,} unreadable folders, their "
+                      f"files are missing: {', '.join(unread[:5])}"[:300])
 
 
 def _entry(path, f):
@@ -267,7 +271,15 @@ MAGIC = {".jpg": [b"\xff\xd8\xff"], ".jpeg": [b"\xff\xd8\xff"], ".png": [b"\x89P
 def deleted_with_recoverability(img, offset):
     """Deleted files with a recoverability grade and the evidence behind it (master prompt area 02)."""
     fs = pytsk3.FS_Info(img, offset=offset)
-    bs = fs.info.block_size
+    bs, last = fs.info.block_size, int(fs.info.last_block_act)  # the last block that is really in this image
+
+    def content(e):
+        """What would be recovered, None when it cannot be read to the end."""
+        try:
+            return read_file(img, offset, e["inode"])
+        except OSError:
+            return None
+    unread = "내용을 끝까지 읽지 못함(이미지가 잘렸거나 손상됨) / content could not be read to the end (image cut off or damaged)"
     owner = {}  # block -> allocated path; shortcut: whole-FS walk is O(files), switch to TSK block bitmap for >1M files
     items = []
     for path, f in walk(fs):
@@ -300,12 +312,15 @@ def deleted_with_recoverability(img, offset):
         if not blocks and e["size"] and f.info.meta and _resident(f):
             grade = "A"
             reasons.append("데이터가 MFT 레코드 안(resident)에 있음 — 레코드가 재사용되기 전까지 복구 가능 / resident data")
-            v = validate_bytes(e["name"], read_file(img, offset, e["inode"]))
+            data = content(e)
+            v = validate_bytes(e["name"], data or b"")
             if v["ok"] is False:
                 grade = "B"
-                reasons.append(f"구조 검증 실패({v['why']})")
+                reasons.append(unread if data is None else f"구조 검증 실패({v['why']})")
         elif not blocks:
             grade, reasons = "D", ["메타데이터에 데이터 위치 정보가 없음(블록 포인터 소거) → 카빙 필요 / no data runs left"]
+        elif min(blocks) > last:
+            grade, reasons = "D", ["내용이 있던 위치가 이 이미지에 없음(이미지가 중간에 잘림) / the content lies beyond the end of this image (cut off)"]
         else:
             ratio = len(taken) / len(blocks)
             if ratio == 0:
@@ -326,10 +341,16 @@ def deleted_with_recoverability(img, offset):
                 reasons.append("파일 헤더 시그니처 일치" if ok else "파일 헤더 시그니처 불일치(내용 손상/덮어쓰기)")
                 if not ok and grade == "A":
                     grade = "B"
+            if grade == "A" and max(blocks) > last:
+                grade = "B"
+                reasons.append(unread)
             if grade == "A" and e["inode"] and e["size"] <= 32 << 20:  # shortcut: skip >32MiB, stream-validate later
-                data = read_file(img, offset, e["inode"])
-                v = validate_bytes(e["name"], data)
-                if data and not data.strip(b"\0"):
+                data = content(e)
+                v = validate_bytes(e["name"], data or b"")
+                if data is None:
+                    grade = "B"
+                    reasons.append(unread)
+                elif data and not data.strip(b"\0"):
                     grade = "B"
                     reasons.append("읽은 내용이 모두 0 → TRIM이나 초기화로 지워졌을 수 있음 / content is all zeros, possibly trimmed or wiped")
                 elif v["ok"] is False:
@@ -345,7 +366,10 @@ def deleted_with_recoverability(img, offset):
 def _read_blocks(img, fs_offset, bs, blocks, size):
     data = b""
     for b in blocks:
-        data += img.read(fs_offset + b * bs, bs)
+        try:
+            data += img.read(fs_offset + b * bs, bs)
+        except OSError:  # beyond the end of a cut-off image, or a bad sector
+            break
         if len(data) >= size:
             break
     return data[:size]
@@ -366,15 +390,25 @@ def read_file(img, offset, inode, path=None, max_bytes=None):
     return bytes(out)
 
 
-def recover(img, offset, inodes, out_dir, source_path):
-    """Recover files by inode into out_dir with path-safety and hash for each output."""
+def recover(img, offset, inodes, out_dir, source_path, errors=None):
+    """Recover files by inode into out_dir with path-safety and hash for each output. A file that cannot be read goes into
+    `errors` when the caller passes a list; the others are still recovered."""
     out_dir = safety.check_output_dir(out_dir, source_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     fs = pytsk3.FS_Info(img, offset=offset)
     results = []
-    names = {f.info.meta.addr: p for p, f in walk(fs) if f.info.meta}
+    try:
+        names = {f.info.meta.addr: p for p, f in walk(fs) if f.info.meta}
+    except OSError:  # no folder tree left: the inodes can still be read, only their names are unknown
+        names = {}
     for ino in inodes:
-        data = read_file(img, offset, ino)
+        try:
+            data = read_file(img, offset, ino)
+        except (OSError, OverflowError) as x:
+            if errors is None:
+                raise
+            errors.append(f"{names.get(ino) or f'inode {ino}'}: {x}"[:300])
+            continue
         rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
         dst = safety.safe_join(out_dir, f"{ino}_{rel}")
         safety.write_result(dst, data, source_path)
@@ -456,8 +490,9 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
     `start`/`end` (block indexes within the file system) zoom the drawn window; `used_end` is where allocation ends."""
     from . import engines
     fs = pytsk3.FS_Info(img, offset=offset)
-    bc, bs = int(fs.info.block_count), int(fs.info.block_size)
-    first = int(fs.info.first_block)
+    bs, first = int(fs.info.block_size), int(fs.info.first_block)
+    # a damaged superblock can claim any size and an image can be cut off: draw the blocks that are really there
+    bc = max(1, min(int(fs.info.block_count), int(fs.info.last_block_act) - first + 1))
     lo, hi = max(0, int(start)), min(bc, int(end) if end else bc)
     if hi <= lo:
         lo, hi = 0, bc
@@ -469,7 +504,8 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
     fls = engines.which("blkls")
     if fls and image_path:
         sector_off = offset // 512
-        r = engines.run_on(image_path, [str(fls), "-l", "-e", "-o", str(sector_off), str(image_path)], timeout=3600)
+        there = [f"{first}-{first + bc - 1}"] if bc < fs.info.block_count else []
+        r = engines.run_on(image_path, [str(fls), "-l", "-e", "-o", str(sector_off), str(image_path), *there], timeout=3600)
         if r.returncode == 0:
             for line in r.stdout.splitlines():
                 a, _, st = line.partition("|")

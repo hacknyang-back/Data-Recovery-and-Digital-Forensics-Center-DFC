@@ -127,6 +127,8 @@ def _say(event, **kw):
 
 def main(port=None, parent_pipe=False):
     lock = None
+    if not winplat.IS_WINDOWS:
+        os.umask(0o077)  # case data, and the key in runtime.json, are for this account only (as in scripts/run.sh)
     try:
         config.ensure_dirs()
         for _ in range(20):  # the owner may still be starting (publishing its address) or just ending: give it a moment

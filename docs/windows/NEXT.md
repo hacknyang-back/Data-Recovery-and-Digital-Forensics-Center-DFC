@@ -31,10 +31,34 @@ main 병합, 태그와 릴리스, 기존 Ubuntu 배포본 교체. 저장소를 �
 
 ## 다음 순서
 
-1. Linux(Ubuntu 22.04)에서 이 브랜치로 `scripts/test.sh`를 돌린다. 특히 `safety.py`, `imaging.py`, `adapters.py`, `services.py`의
-   바뀐 동작을 본다. v0.3.1에서 중단된 ddrescue 작업은 새 파일 이름(`ev<번호>.ddrescue.dd`)으로 처음부터 다시 시작한다.
+1. 아래 "집 PC에서만 할 수 있는 일"의 1번을 한다. Linux 시험(2026-12-23)에서 공통 코드를 다시 고쳤고, 고친 코드는 Windows에서 아직
+   실행하지 않았다.
 2. 결과가 같으면 승인을 받아 `main`에 합치고, 하나의 버전에서 Ubuntu판과 Windows판을 함께 낸다.
 3. 그 뒤는 [ROADMAP](ROADMAP.md) 순서를 따른다.
+
+## 집 PC에서만 할 수 있는 일
+
+**합치기 전에 필요하다**
+
+1. `git pull` 뒤 `scripts\windows\test.ps1`을 다시 돌린다. 특히 `test_interrupted.py`(복제 중단, 손상 파일)와 `test_areas.py`(타임라인, 보고서,
+   교육 센터)는 Windows에서 처음 실행된다.
+2. `scripts\windows\build.ps1`로 포터블 ZIP을 다시 만들고, 한글과 공백이 있는 폴더에서 연다. 지금 있는 ZIP에는 이번 수정이 없다.
+3. 타임라인의 **CSV** 단추를 전용 창에서 눌러 파일로 저장되는지 본다. 전에는 화면이 글자로 바뀌었다.
+4. 메모리 시험을 인터넷이 되는 PC에서 한 번 돌린다. Volatility가 Microsoft 심볼 서버에 접속해야 해서 Linux 시험 환경에서는 건너뛰었다.
+
+**정식 배포 전에 필요하다**
+
+5. Windows 10, 다른 PC, WebView2나 C++ 런타임이 없는 PC에서 실행
+6. 인터넷에서 내려받은 뒤의 경고 화면, 코드 서명
+7. 파일 찾기 창 클릭, 화면 낭독기, 125%·150% 배율의 실제 모니터
+
+**장비가 있어야 한다**
+
+8. 실제 USB와 디스크 읽기, SMART 조회, 분석 중에 장치를 뽑는 경우. **쓰기 방지 장치와 지워도 되는 시험용 디스크로만** 한다.
+9. LVM, LUKS, RAID를 쓰는 실제 Linux PC에서 원본과 같은 디스크로 저장을 거부하는지 확인. 이번에는 btrfs와 ext4만 실제로 마운트해 보았고
+   나머지는 만든 장치 정보로 시험했다.
+10. 실제 자료가 든 10 GB 이상 이미지, 하루 이상 연속 실행
+11. Ubuntu 22.04 VM에서 `fetch-tools.sh`로 받은 엔진으로 `scripts/test.sh`. 이번 Linux 시험은 Ubuntu 24.04의 시스템 엔진으로 했다.
 
 ## 알아 두면 좋은 것
 

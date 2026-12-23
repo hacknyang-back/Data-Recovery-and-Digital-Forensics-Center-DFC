@@ -31,6 +31,9 @@ def vol(dump, plugin, timeout=1800):
     if r.returncode != 0 or not r.stdout.strip():
         last = [l for l in r.stderr.strip().splitlines() if l.strip()]
         err = last[-1][:300] if last else f"exit {r.returncode}"
+        if "symbol_table_name" in err:
+            err += (" — 이 메모리에 맞는 심볼을 찾지 못했습니다. 처음 분석할 때는 Microsoft 심볼 서버에 접속해야 합니다 / no symbols for this "
+                    "memory image; the first analysis needs access to Microsoft's symbol server")
     return _flatten(rows), cmd, err
 
 
