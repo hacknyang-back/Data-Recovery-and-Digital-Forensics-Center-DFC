@@ -1,4 +1,4 @@
-# Project status — 2026-12-23 (v0.3.1 released, v0.3.2 candidate)
+# Project status — 2026-12-23 (v0.3.2)
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -58,12 +58,14 @@ Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT)
   SQLite no longer stops the browser screen; empty timeline search keeps the search box; failed loads show an error.
 - Engines page fits 1280 px; one shared job poller, paused in hidden tabs; HSF 1.0.0 tokens and four modes.
 
-## v0.3.2 candidate (2026-12-23, branch `hotfix/0.3.2`, not merged, tagged or released)
-Linux only. 31 defects that v0.3.1 already had, in three groups: original protection, disk imaging, damaged files. Each one with its
-situation, severity and how it was checked: `docs/DEFECTS_v0.3.2.md`. Update test from a real v0.3.1 install: TEST_REPORT.
-**Not released, waits for the user:** three independent reviews found problems (R1-R6, S1-S8 and T1-T5 in that file), all fixed. A fourth one found nothing that blocks a release.
+## v0.3.2 (2026-12-23): Linux fixes
+31 defects that v0.3.1 already had, in three groups: original protection, disk imaging, damaged files. Each one with its situation,
+severity and how it was checked: `docs/DEFECTS_v0.3.2.md`; explained for students: `docs/LESSONS_v0.3.2.md`. Update test from a real
+v0.3.1 install: TEST_REPORT. Three independent reviews found problems (R1-R6, S1-S8, T1-T5 in that file), all fixed; a fourth one
+found nothing that blocks a release. History: `docs/DEVLOG.md`. Plan: `docs/ROADMAP.md`.
 Real devices (`/dev/...`) are copied from the Easy Center only; the expert screens refuse them (same in v0.3.1).
-Not verified: physical disks, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the memory sample.
+**Not verified: physical disks (never tested)**, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the
+memory sample.
 
 Still open (recorded, not changed in v0.3.1 or v0.3.2):
 - Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
@@ -82,12 +84,13 @@ Still open (recorded, not changed in v0.3.1 or v0.3.2):
 Not verified: physical devices (never touched), install on a clean Ubuntu 24.04 machine (tests ran on 24.04 in a cloud container), images ≥ 10 GB of real data, Safari and screen readers.
 
 ## Next (priority order)
-This list is DFC's NEXT (there is no separate NEXT.md).
-0. Visible caps in artifact jobs; time-zone assumption chips (Linux, dpkg, FAT); Easy wizard and Visual Lab export states
+This list is DFC's NEXT (there is no separate NEXT.md); `docs/ROADMAP.md` is the same plan for readers.
+0. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
+1. Visible caps in artifact jobs; time-zone assumption chips (Linux, dpkg, FAT); Easy wizard and Visual Lab export states
    (fixed on `feature/windows-edition`). Then an install check on a clean Ubuntu 24.04 machine.
-1. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
+2. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
    ext4 inode/extent, GPT, carving).
-2. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
-3. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
-4. Playwright E2E in CI; large-image performance test (≥10 GB sparse image) incl. block map.
+3. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
+4. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
+5. Playwright E2E in CI; large-image performance test (≥10 GB sparse image) incl. block map.

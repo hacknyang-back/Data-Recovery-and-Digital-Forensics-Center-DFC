@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기 렌즈를 든 회색 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
-    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.3.1"><img src="https://img.shields.io/badge/release-v0.3.1-F2B233" alt="릴리스 v0.3.1"></a>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.3.2"><img src="https://img.shields.io/badge/release-v0.3.2-F2B233" alt="릴리스 v0.3.2"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
     <img src="https://img.shields.io/badge/FastAPI-React_%2B_Vite-009688?logo=fastapi&logoColor=white" alt="FastAPI와 React + Vite">
@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
-  <p><a href="#무엇을-하나요">소개</a> · <a href="#v031에서-바뀐-것">v0.3.1</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
+  <p><a href="#무엇을-하나요">소개</a> · <a href="#v032에서-바뀐-것">v0.3.2</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
 
 ## 무엇을 하나요
@@ -39,7 +39,23 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
   </tr>
 </table>
 
-## v0.3.1에서 바뀐 것
+## v0.3.2에서 바뀐 것
+
+> [!WARNING]
+> **v0.3.1을 쓰고 있다면 업데이트하세요.** 원본 디스크에 결과를 쓰거나, 덜 읽힌 디스크 복제본을 정상으로 보고할 수 있던 결함을 고쳤습니다. v0.3.1의 ‘DFC 이미저’로 고장 나는 디스크를 복제한 적이 있으면 [복제본을 다시 확인하세요](docs/DEFECTS_v0.3.2.md#v031을-쓰던-사람이-확인할-것).
+
+> [!IMPORTANT]
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로 시험했습니다. USB 장치와 실제 LVM·LUKS·RAID에서도 확인하지 못했습니다.
+
+v0.3.2는 v0.3.1에 있던 원본 보호, 디스크 복제, 손상 파일 처리의 결함 31건을 고친 Linux용 릴리스입니다. 새 기능은 없습니다.
+
+- **원본과 같은 디스크에 저장하지 않습니다.** btrfs, LVM, 암호화 볼륨, RAID, 루프 장치 아래의 실제 디스크까지 확인하고, 알 수 없으면 거부합니다. 등록한 다른 증거와 내 파일도 덮어쓰지 않습니다.
+- **복제본을 정직하게 보고합니다.** 덜 읽힌 곳, 바뀐 디스크, 저장 디스크가 잃은 데이터, 도중에 뽑힌 원본을 알아채고 알립니다. 끝난 복제본은 등록할 때의 해시와 비교합니다. 남은 한계는 [여기](docs/DEFECTS_v0.3.2.md#알고-있는-한계)에 있습니다.
+- **손상된 자료도 끝까지 읽습니다.** 잘린 이미지, 깨진 폴더나 파일이 있어도 나머지를 처리하고, 못 읽은 것은 ‘완료 · 빠진 항목 N’으로 보여 줍니다.
+
+**배우고 싶다면** [결함 31건으로 배우는 디스크 포렌식](docs/LESSONS_v0.3.2.md)을 읽어 보세요. 결함마다 어떻게 찾았고, 무엇이 문제였고, 어떻게 고쳤는지와 따라 해 볼 실습이 있습니다. 목록과 심각도는 [DEFECTS_v0.3.2](docs/DEFECTS_v0.3.2.md)에 있습니다.
+
+### v0.3.1에서 바뀐 것
 
 v0.3.1은 결함 수정과 안정화 릴리스입니다. 새 기능은 없고, 교육 채점 방식·루페 마스코트·앰버 브랜드는 그대로입니다. 자세한 목록은 [CHANGELOG](CHANGELOG.md)에 있습니다.
 
@@ -106,10 +122,10 @@ v0.3.0에서 촬영한 한국어 라이트 / 영어 다크 화면:
 
 ## 원본 보호와 사용 범위
 
-- 증거는 읽기 전용으로 열고, 복구 데이터와 이미징 결과는 별도 경로에 기록합니다. 출력 경로가 원본 장치 위에 있으면 거부합니다.
+- 증거는 읽기 전용으로 열고, 복구 데이터와 이미징 결과는 별도 경로에 기록합니다. 출력 경로가 원본 장치 위에 있거나 어느 디스크인지 알 수 없으면 거부합니다. DFC의 데이터 폴더(`data/`)도 원본과 다른 디스크에 두세요.
 - 실제 매체를 다룰 때에는 하드웨어 쓰기 방지 장치를 사용하고, 검증한 작업 복제본에서 분석하세요. 결과는 전용 대상 디스크나 별도 디렉터리에 저장하세요.
 - DFC는 인증이 없는 단일 사용자 로컬 도구입니다. 루프백 주소에서 일반 사용자 권한으로 실행하고, 포트 포워딩과 공용 네트워크 노출을 피하세요.
-- 선택 엔진이 설치되어 있어야 관련 기능을 사용할 수 있습니다. 10 GB 이상 이미지, 실제 장치, Linux 메모리 분석은 이번 공개 검수 범위 밖입니다.
+- 선택 엔진이 설치되어 있어야 관련 기능을 사용할 수 있습니다. 실제 물리 장치, 10 GB 이상 이미지, Linux 메모리 분석은 아직 확인하지 못했습니다.
 
 ## 빠른 시작
 
@@ -119,7 +135,7 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone --branch v0.3.1 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+git clone --branch v0.3.2 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
 cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
@@ -162,17 +178,17 @@ git checkout <새 버전 태그>
 
 ## 검증 결과와 한계
 
-v0.3.1 검증(2026-12-22, Ubuntu 22.04 VM, sudo 없음). 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)에 있습니다.
+v0.3.2 검증(2026-12-23, 클라우드 컨테이너). 자세한 내용과 v0.3.1의 결과는 [테스트 보고서](docs/TEST_REPORT.md)에 있습니다.
 
 | 검사 | 결과 |
 | --- | --- |
-| 회귀 시험 `scripts/test.sh` | pytest **77 통과**, 1 건너뜀(선택 표본 미수신), 타입 검사 통과, 실습 12개 복구 정확도 측정 통과(등급 17/17 일치) |
-| 새 회귀 시험 | 처음 17개 중 16개가 v0.3.0 코드에서 실패하고 v0.3.1에서 통과 |
-| 공통 디자인 점검(HSF `audit_page`) | 네 모드 × 4가지 너비 × 6화면, 실패 **0** (v0.3.0: 8) |
-| 실습 이미지 보존 | 복구·카빙·파티션 스캔·이미징·재검증 전후 외부 `sha256sum` 동일 |
-| 격리 환경 새 설치 | 빈 홈 폴더의 샌드박스에서 설치 가이드 절차 → `install.sh` → `fetch-tools.sh`(TShark 포함) → 실행 → 네트워크 분석 통과. 호스트 OS를 같이 쓰므로 깨끗한 VM 검증은 아닙니다 |
+| 전체 시험, Ubuntu 24.04 | pytest **244 통과, 실패 0**, 21 건너뜀(19개는 root로 따로 돌려 통과, 2개는 표본 없음), 타입 검사와 복구 정확도 통과 |
+| 전체 시험, Ubuntu 22.04 컨테이너 | `fetch-tools.sh` 엔진: **244 통과, 실패 0**. 시스템 엔진: 243 통과, **실패 1**(실습 이미지가 만들 때마다 조금 달라지는 문제, v0.3.1도 같음) |
+| 새 회귀 시험 | 187개. 이 가운데 161개는 v0.3.1에서 통과하지 못함 |
+| 업데이트 | v0.3.1에서 올리기와 v0.3.1로 되돌리기에서 사건, 메모, 타임라인, 증거 해시가 그대로 |
+| 독립 재검토 | 네 번. 앞의 세 번에서 나온 문제를 고쳤고, 네 번째에서 릴리스를 막는 문제 없음 |
 
-**확인하지 않은 것.** 실제 물리 디스크·USB 장치(검증에서 접근하지 않았습니다), Ubuntu 24.04, 실제 데이터 10 GB 이상 이미지, Safari와 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
+**확인하지 않은 것.** 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(컨테이너의 커널은 6.18), 메모리 표본, 실제 데이터 10 GB 이상 이미지, Safari와 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
 
 ## 개발 진행도와 로드맵
 
@@ -183,15 +199,15 @@ v0.3.1 검증(2026-12-22, Ubuntu 22.04 VM, sudo 없음). 자세한 내용은 [�
 | 전문 기능 16개 | 12 | 4 (미디어 복구, 타임라인, 보고서, 사건 작업공간) | — |
 | 교육 센터 6개 | 1 (Practice) | 4 (Learning, Easy, Investigation, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
 
-다음 순서(확정된 일정은 아닙니다):
-1. 손상 파일 하나가 아티팩트 분석 전체를 멈추지 않게 하고, 기록된 오류와 상한을 화면에 표시
-2. Linux·dpkg·FAT 시각의 시간대 가정 표시, Easy 마법사와 Visual Lab 내보내기 상태 바로잡기
+다음 순서(확정된 일정은 아닙니다). 전체 계획은 [로드맵](docs/ROADMAP.md)에, 지금까지 한 일은 [개발 기록](docs/DEVLOG.md)에 있습니다.
+1. 실제 물리 디스크와 USB, 실제 LVM·LUKS·RAID에서 복제와 원본 보호 확인
+2. 알고 있는 결함: NTFS 파티션이 두 개인 이미지의 같은 이름 파일, 잘린 PCAP, 긴 한글 파일 이름, 분석 상한과 시간대 가정 표시
 3. 깨끗한 Ubuntu 24.04 설치 확인, 10 GB 이상 이미지 성능 시험
 4. 새 영역의 학습 콘텐츠(NTFS·ext4·EVTX·메모리), 해시 세트·YARA, Hex 책갈피
 
 <div align="center">
   <br>
-  <a href="docs/TEST_REPORT.md">테스트 보고서</a> · <a href="docs/ENGINES.md">엔진 및 라이선스</a> · <a href="docs/ARCHITECTURE.md">아키텍처</a> · <a href="docs/DESIGN.md">디자인 시스템</a> · <a href="CHANGELOG.md">변경 이력</a>
+  <a href="docs/LESSONS_v0.3.2.md">결함으로 배우기</a> · <a href="docs/ROADMAP.md">로드맵</a> · <a href="docs/DEVLOG.md">개발 기록</a> · <a href="docs/TEST_REPORT.md">테스트 보고서</a> · <a href="docs/ENGINES.md">엔진 및 라이선스</a> · <a href="docs/ARCHITECTURE.md">아키텍처</a> · <a href="docs/DESIGN.md">디자인 시스템</a> · <a href="CHANGELOG.md">변경 이력</a>
   <br><br>
   <sub>by HackNyang</sub>
 </div>
