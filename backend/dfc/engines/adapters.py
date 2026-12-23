@@ -1,6 +1,7 @@
 """Adapters for external engines (separate processes only). Each returns structured data plus the exact command."""
 import hashlib
 import json
+import os
 import re
 import tempfile
 import xml.etree.ElementTree as ET
@@ -106,9 +107,11 @@ def ddrescue_image(src, dest, timeout=86400):
     cmds = [[exe, *direct, "-n", "-b", "512", str(src), str(dest), str(mapf)],
             [exe, *direct, "-r1", "-b", "512", str(src), str(dest), str(mapf)]]
     for c in cmds:
-        r = run(c, timeout=timeout)
+        r = run(c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
         if r.returncode not in (0,):
             raise RuntimeError(r.stderr[-400:])
+    if dest.stat().st_size < reader.size:  # it ends the file before unreadable sectors at the end of the disk
+        os.truncate(dest, reader.size)
     return parse_ddrescue_map(mapf.read_text()), cmds, str(mapf)
 
 
@@ -131,6 +134,11 @@ def ewf_acquire(src, dest_base, case_number="", examiner="DFC", description="", 
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout)[-400:])
     return str(dest_base) + ".E01", r.stdout, cmd
+
+
+def ewf_unread(out):
+    """Sectors that ewfacquire could not read and left empty in the E01, as (first sector, number)."""
+    return [(int(a), int(n)) for a, n in re.findall(r"at sector\(s\):\s*(\d+) - \d+ number: (\d+)", out)]
 
 
 def ewf_verify(e01):

@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -70,6 +71,7 @@ def test_the_last_partial_sector_is_copied_or_marked(src, tmp_path):
     src.write_bytes(src.read_bytes()[:70_000])  # 136 sectors and 368 bytes
     r = imaging.image(imaging.SimulatedBadReader(src, [{"lba": 136, "count": 1}]), tmp_path / "o.dd", src)
     assert (r["rescued"], r["bad_bytes"], (tmp_path / "o.dd").stat().st_size) == (136 * 512, 368, 70_000)
+    assert r["bad_sectors"] == [[136, 1]]
 
 
 KILLED = """
@@ -105,13 +107,13 @@ def test_a_copy_goes_on_after_dfc_was_killed(src, in_case, tmp_path, place):
     assert r["status"] == "done" and r["sha256"] == sha(src) == sha(out)
 
 
-def test_what_older_versions_left_is_only_replaced_in_the_case_folder(src, in_case, tmp_path):
+def test_what_older_versions_left_is_not_replaced(src, in_case, tmp_path):
+    """v0.3.1 died before its first map. After a head crash that half may be all there is of the disk."""
     for place in (in_case, tmp_path):
-        (place / "copy.dd").write_bytes(b"\0" * 1000)  # v0.3.1 died before its first map
-    assert imaging.image(imaging.FileReader(src), in_case / "copy.dd", src)["sha256"] == sha(src)
-    with pytest.raises(safety.SafetyError):
-        imaging.image(imaging.FileReader(src), tmp_path / "copy.dd", src)
-    assert (tmp_path / "copy.dd").read_bytes() == b"\0" * 1000
+        (place / "copy.dd").write_bytes(b"\1" * 1000)
+        with pytest.raises(imaging.NotContinued):
+            imaging.image(imaging.FileReader(src), place / "copy.dd", src)
+        assert (place / "copy.dd").read_bytes() == b"\1" * 1000
 
 
 def test_one_engine_does_not_replace_the_copy_of_the_other(src, in_case):
@@ -141,20 +143,112 @@ def engine(name):
     return lambda src, out: imaging.image(imaging.FileReader(src), out, src)["sha256"], ".map.json"
 
 
-@pytest.mark.parametrize("name", ["dfc", pytest.param("ddrescue", marks=ddrescue)])
-@pytest.mark.parametrize("damage", [lambda b: b[:len(b) // 2 - 7], lambda b: b"", lambda b: b"\0" * len(b)])
-def test_a_damaged_progress_map(src, in_case, tmp_path, name, damage):
+DAMAGE = [lambda b: b[:len(b) // 2 - 7], lambda b: b"", lambda b: b"\0" * len(b)]
+both_engines = pytest.mark.parametrize("name", ["dfc", pytest.param("ddrescue", marks=ddrescue)])
+
+
+@both_engines
+@pytest.mark.parametrize("damage", DAMAGE)
+def test_a_copy_with_a_damaged_progress_map_is_kept(src, tmp_path, name, damage):
     copy, suffix = engine(name)
-    for place in (in_case, tmp_path):
-        out = place / "copy.dd"
-        assert copy(src, out) == sha(src)
-        m = place / f"copy.dd{suffix}"
-        m.write_bytes(damage(m.read_bytes()))
-        if place == in_case:
-            assert copy(src, out) == sha(src)  # nobody knows what was copied: copied again
-        else:
-            with pytest.raises(safety.SafetyError, match="damaged"):
-                copy(src, out)
+    out = tmp_path / "copy.dd"
+    assert copy(src, out) == sha(src)
+    m = tmp_path / f"copy.dd{suffix}"
+    m.write_bytes(damage(m.read_bytes()))
+    with pytest.raises(imaging.NotContinued, match="damaged"):
+        copy(src, out)
+    assert sha(out) == sha(src)
+
+
+@both_engines
+@pytest.mark.parametrize("what", ["damaged map", "no map"])
+def test_a_copy_that_cannot_be_continued_is_kept_and_a_new_one_made(src, name, what):
+    """Whatever is at the evidence path now was written over a good copy of the disk that was there before."""
+    cid, eid = add(src)
+    first = src.read_bytes()
+    old = run("image", cid, eid, engine=name)["result"]
+    old_file, old_map = Path(old["dest"]), Path(old["map_file"])
+    if what == "no map":
+        old_map.unlink()
+    else:
+        old_map.write_text(old_map.read_text()[:9])
+    src.write_bytes(os.urandom(len(first)))
+    j = run("image", cid, eid, engine=name)
+    assert j["status"] == "done", j
+    new = Path(j["result"]["dest"])
+    assert new != old_file and new.read_bytes() == src.read_bytes() and old_file.read_bytes() == first
+    assert old_file.name in j["result"]["kept"][0]
+    again = run("image", cid, eid, engine=name)["result"]
+    assert again["dest"] == str(new)  # the new one is the copy from now on
+
+
+def test_a_map_that_says_more_than_the_image_holds_is_not_believed(src, tmp_path):
+    out = tmp_path / "o.dd"
+    imaging.image(imaging.FileReader(src), out, src)
+    os.truncate(out, 100_000)
+    with pytest.raises(imaging.NotContinued):
+        imaging.image(imaging.FileReader(src), out, src)
+
+
+def test_a_file_that_was_exchanged_is_noticed_even_with_the_same_time(src, tmp_path):
+    out, n, when = tmp_path / "o.dd", iter(range(3)), src.stat().st_mtime_ns
+    assert imaging.image(imaging.FileReader(src), out, src, should_stop=lambda: next(n, None) is None)["status"] == "paused"
+    src.unlink()
+    src.write_bytes(os.urandom(400_000))
+    os.utime(src, ns=(when, when))
+    with pytest.raises(safety.SafetyError):
+        imaging.image(imaging.FileReader(src), out, src)
+
+
+class PowerCut(BaseException):
+    pass
+
+
+@pytest.mark.parametrize("cut", [1, 3, 5])
+def test_after_a_power_cut_nothing_is_missing(src, tmp_path, monkeypatch, cut):
+    """The map reached the disk before the image did: the missing part stayed zero in a copy reported as complete.
+    What survives here: of a file its size, of its content only what was synced, and the newest map."""
+    out, on_disk = tmp_path / "o.dd", {}
+    fsync = os.fsync
+
+    def synced(fd):
+        fsync(fd)
+        p = os.readlink(f"/proc/self/fd/{fd}")
+        if os.path.isfile(p):
+            on_disk[p] = open(p, "rb").read()
+
+    class Pulled(imaging.FileReader):
+        n = 0
+
+        def pread(self, off, k):
+            self.n += 1
+            if self.n > cut:
+                raise PowerCut
+            return super().pread(off, k)
+    monkeypatch.setattr(os, "fsync", synced)
+    monkeypatch.setattr(imaging, "SAVE_EVERY", -1)  # after every block
+    with pytest.raises(PowerCut):
+        imaging.image(Pulled(src), out, src)
+    monkeypatch.undo()
+    out.write_bytes(on_disk.get(str(out), b"").ljust(out.stat().st_size, b"\0"))
+    assert sum(b - a for a, b, t in json.loads((tmp_path / "o.dd.map.json").read_text())["map"] if t == "+") == cut * 65536
+    r = imaging.image(imaging.FileReader(src), out, src)
+    assert r["status"] == "done" and r["sha256"] == sha(src) == sha(out)
+
+
+def test_output_that_is_lost_later_ends_the_job(src, tmp_path, monkeypatch):
+    """A stick that takes the data and fails when it is really written: only a sync tells."""
+    def lost(fd):
+        raise OSError(5, "I/O error")
+    monkeypatch.setattr(os, "fsync", lost)
+    with pytest.raises(OSError):
+        imaging.image(imaging.FileReader(src), tmp_path / "o.dd", src)
+
+
+def test_a_disk_that_was_full_from_the_start(src, tmp_path, monkeypatch):
+    """An empty .part file stayed behind, and every later run failed with FileNotFoundError because of it."""
+    (tmp_path / "o.dd.map.json.part").write_bytes(b"")
+    assert imaging.image(imaging.FileReader(src), tmp_path / "o.dd", src)["sha256"] == sha(src)
 
 
 def test_a_full_disk_is_not_recorded_as_bad_sectors(src, tmp_path, monkeypatch):
@@ -187,40 +281,167 @@ def test_a_full_disk_is_not_recorded_as_bad_sectors(src, tmp_path, monkeypatch):
     assert r["bad_bytes"] == 0 and r["sha256"] == sha(src)
 
 
-def test_a_device_is_recognised_by_its_serial_number_or_its_content(src, tmp_path, monkeypatch):
-    """/dev/sdb is whatever was plugged in last. The path and the size alone used to be enough to continue a copy."""
+@pytest.fixture
+def device(src, tmp_path, monkeypatch):
+    """/dev/sdb is whatever was plugged in last. `copy(content, serial, stop)` plugs a disk in and presses 'start'."""
     monkeypatch.setattr(safety, "is_block_device", lambda p: str(p) == str(src))
-    monkeypatch.setattr(safety, "disk_of_source", lambda p: "x")
     monkeypatch.setattr(safety, "check_output_dir", lambda d, s: d)
-    first, other, out = src.read_bytes(), os.urandom(400_000), tmp_path / "o.dd"
+    out = tmp_path / "o.dd"
 
-    def attempt(content, serial, stop=99):
+    def copy(content, serial, stop=99, reader=imaging.FileReader):
         src.write_bytes(content)
         monkeypatch.setattr(imaging, "_serial", lambda p: serial)
         n = iter(range(stop))
-        return imaging.image(imaging.FileReader(src), out, src, should_stop=lambda: next(n, None) is None)["status"]
-    assert attempt(first, None, stop=3) == "paused"
-    with pytest.raises(safety.SafetyError):  # another stick of the same size: compared by samples
-        attempt(other, None)
-    assert attempt(first, "A1", stop=1) == "paused"
+        return imaging.image(reader(src), out, src, should_stop=lambda: next(n, None) is None)["status"]
+    copy.out = out
+    return copy
+
+
+def test_a_device_with_another_serial_number_is_another_disk(src, device):
+    """The path and the size alone used to be enough to continue a copy."""
+    first = src.read_bytes()
+    assert device(first, "A1", stop=3) == "paused"
     with pytest.raises(safety.SafetyError):
-        attempt(first, "B2")
-    assert attempt(first, "A1") == "done" and out.read_bytes() == first
+        device(first, "B2")
+    assert device(first, "A1") == "done" and device.out.read_bytes() == first
+
+
+@pytest.mark.parametrize("serial", [None, "DOCK"])
+@pytest.mark.parametrize("start", ["different", "blank", "same first sector, different files", "erased flash"])
+def test_another_disk_is_noticed_whatever_the_dock_says(src, device, serial, start):
+    """A USB dock can report its own serial number for every disk in it, and the start of a disk is often empty."""
+    first, other = bytearray(os.urandom(400_000)), bytearray(os.urandom(400_000))
+    if start == "blank":
+        first[:300_000] = bytes(300_000)
+    if start == "erased flash":
+        first[:300_000] = b"\xff" * 300_000
+        other[:100_000] = b"\xff" * 100_000
+    if start.startswith("same"):
+        for d, name in ((first, b"A"), (other, b"B")):
+            d[512:300_000] = bytes(299_488)
+            d[70_000:70_010] = name * 10
+        other[:512] = first[:512]
+    assert device(bytes(first), serial, stop=4) == "paused"
+    with pytest.raises(safety.SafetyError):
+        device(bytes(other), serial)
+    assert device(bytes(first), serial) == "done" and device.out.read_bytes() == first
+    with pytest.raises(safety.SafetyError):  # a finished copy is not the copy of the other disk either
+        device(bytes(other), serial)
+
+
+def test_the_same_data_so_far_is_the_same_copy(src, device):
+    """Two disks that are alike in everything that was copied: whichever is there now, the result is its copy."""
+    first, other = bytes(300_000) + os.urandom(100_000), bytes(300_000) + os.urandom(100_000)
+    assert device(first, None, stop=3) == "paused"
+    assert device(other, None) == "done" and device.out.read_bytes() == other
+
+
+@pytest.mark.parametrize("start", [os.urandom(200_000), bytes(200_000)])
+def test_a_place_that_failed_since_does_not_end_the_copy(src, device, start):
+    """It was copied while it could be read. The message used to say that this is another disk, for ever."""
+    first = start + os.urandom(200_000)
+
+    class Weaker(imaging.FileReader):
+        def pread(self, off, n):
+            if off < 4096:
+                raise OSError(5, "I/O error")
+            return super().pread(off, n)
+
+    class Dead(imaging.FileReader):
+        def pread(self, off, n):
+            raise OSError(5, "I/O error")
+    assert device(first, "A1", stop=3) == "paused"
+    with pytest.raises(safety.SafetyError, match="cannot be read"):
+        device(first, "A1", reader=Dead)
+    assert device(first, "A1", reader=Weaker) == "done" and device.out.read_bytes() == first
+
+
+def test_comparing_a_long_blank_copy_can_be_stopped(src, device):
+    first = bytes(400_000)
+    assert device(first, None, stop=5) == "paused"
+    before = device.out.with_name("o.dd.map.json").read_bytes()
+    assert device(first, None, stop=0) == "paused" and device.out.with_name("o.dd.map.json").read_bytes() == before
+
+
+def test_comparing_a_copy_of_v031_shows_progress(tmp_path):
+    """The release notes ask for exactly this: hours with a large disk, at 0 % and without a way to stop it."""
+    src, out, seen = tmp_path / "src.img", tmp_path / "o.dd", []
+    src.write_bytes(os.urandom(4 << 20))
+    imaging.image(imaging.FileReader(src), out, src)
+    m = tmp_path / "o.dd.map.json"
+    m.write_text(json.dumps({k: v for k, v in json.loads(m.read_text()).items() if k != "source"}))
+    imaging.image(imaging.FileReader(src), out, src, progress=seen.append)
+    assert len(seen) == 5 and seen == sorted(seen) and 0 < seen[1] < 1 == seen[-1]
 
 
 @ddrescue
 def test_an_interrupted_ddrescue_copy_of_a_device_is_continued(src, tmp_path, monkeypatch):
     """ddrescue lets the copy grow as it writes: a file shorter than the disk is not a copy of another disk."""
     monkeypatch.setattr(safety, "is_block_device", lambda p: str(p) == str(src))
-    monkeypatch.setattr(safety, "disk_of_source", lambda p: "x")
     monkeypatch.setattr(safety, "check_output_dir", lambda d, s: d)
     monkeypatch.setattr(imaging, "_serial", lambda p: "A1")
     out, m = tmp_path / "o.dd", tmp_path / "o.dd.ddrescue.map"
     adapters.ddrescue_image(src, out)
     os.truncate(out, 102_400)
     m.write_text("0x19000 ?\n0x0 0x19000 +\n0x19000 0x48A80 ?\n")  # 102,400 of 400,000 bytes
+    first = src.read_bytes()
+    src.write_bytes(os.urandom(400_000))  # another disk in the same dock
+    with pytest.raises(safety.SafetyError):
+        adapters.ddrescue_image(src, out)
+    src.write_bytes(first)
     adapters.ddrescue_image(src, out)
     assert sha(out) == sha(src)
+
+
+@ddrescue
+def test_ddrescue_is_not_left_waiting_for_an_answer(src, tmp_path, monkeypatch):
+    """When the map cannot be written (full disk) ddrescue asks what to do and reads the answer from standard input. Without one
+    it asked again and again, for up to a day."""
+    asks = tmp_path / "ddrescue"
+    asks.write_text('#!/bin/sh\nread a; [ "$a" = q ] && { echo "Error writing mapfile" >&2; exit 1; }; sleep 60\n')
+    asks.chmod(0o755)
+    monkeypatch.setattr(adapters, "require", lambda name: {"path": str(asks)})
+    with pytest.raises(RuntimeError, match="Error writing mapfile"):
+        adapters.ddrescue_image(src, tmp_path / "o.dd", timeout=5)
+
+
+@ddrescue
+def test_a_ddrescue_copy_is_as_long_as_the_disk(src, tmp_path, monkeypatch):
+    """Unreadable sectors at the very end: ddrescue ends the file before them, and the image was smaller than the disk."""
+    out = tmp_path / "o.dd"
+
+    def run(cmd, **kw):
+        out.write_bytes(src.read_bytes()[:399_360])
+        (tmp_path / "o.dd.ddrescue.map").write_text("0x61800 +\n0x0 0x61800 +\n0x61800 0x280 -\n")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(adapters, "run", run)
+    rows, _, _ = adapters.ddrescue_image(src, out)
+    assert rows[-1] == [399_360, 400_000, "B"] and out.read_bytes() == src.read_bytes()[:399_360] + bytes(640)
+
+
+@both_engines
+def test_a_finished_copy_is_compared_with_the_registered_hash(src, name):
+    """The last net: whatever went wrong on the way, a complete copy has the hash the evidence was registered with."""
+    cid, eid = add(src)
+    r = run("image", cid, eid, engine=name)["result"]
+    assert r["source_match"] is True and not r.get("limits")
+    out = Path(r["dest"])
+    data = bytearray(out.read_bytes())
+    data[300_000] ^= 1
+    out.write_bytes(data)
+    j = run("image", cid, eid, engine=name)
+    assert j["result"]["source_match"] is False and j["gaps"] == 1
+
+
+def test_a_copy_with_gaps_has_no_hash_to_compare(src):
+    cid, eid = add(src)
+    real = imaging.FileReader.pread
+    try:
+        imaging.FileReader.pread = lambda self, off, n: real(self, off, n) if off // 512 != 100 and not off <= 51_200 < off + n else b""
+        r = run("image", cid, eid)["result"]
+    finally:
+        imaging.FileReader.pread = real
+    assert r["bad_bytes"] == 512 and r["source_match"] is None
 
 
 # ---------------- damaged evidence ----------------

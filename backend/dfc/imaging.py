@@ -31,9 +31,18 @@ class SimulatedBadReader:
         self.f.close()
 
 
-class OldCopyDiffers(safety.SafetyError):
-    """A copy that v0.3.1 started does not match the source. That version noted neither which source a copy belongs to nor
-    reads that came back incomplete, so this can be another disk or a gap it reported as read."""
+class NotContinued(safety.SafetyError):
+    """The file at the destination is a copy that nobody can vouch for: its progress map is damaged or gone, or v0.3.1 started
+    it and it does not match the source. That version noted neither which source a copy belongs to nor reads that came back
+    incomplete, so it can be another disk or a gap reported as read. The file stays as it is, a new copy needs a new name."""
+
+    def __init__(self, name, ko, en):
+        super().__init__(f"{ko}. 다른 이름으로 새로 저장하세요 / {en}, choose another name: {name}")
+        self.why = f"{ko} / {en}"
+
+
+class _Stopped(Exception):
+    pass
 
 
 class FileReader:
@@ -83,71 +92,123 @@ def _serial(path):
 
 def source_id(path, size):
     """What a progress map belongs to. Cheap on purpose: a failing disk must not be read again just to be recognised."""
-    who = {"path": str(path), "size": size, "mtime_ns": None}
     if safety.is_block_device(path):
-        return {**who, "serial": _serial(path)}
+        return {"path": str(path), "size": size, "serial": _serial(path)}
+    st = os.stat(path)  # the second time cannot be set, so an exchanged file does not pass for the old one
+    return {"path": str(path), "size": size, "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns}
+
+
+HEAD, PLACES, PIECE = 8 << 20, 16, 4096
+
+
+def _same(reader, at, ours):
+    """Whether the source holds these bytes at `at`; None when it cannot be read there now, which tells nothing."""
     try:
-        who["mtime_ns"] = os.stat(path).st_mtime_ns
+        return ours == _read(reader, at, len(ours))
     except OSError:
-        pass
-    return who
+        if len(ours) <= PIECE:
+            return None
+    step = max(PIECE, len(ours) // PLACES)  # a few places instead of all: every failed read can take seconds
+    parts = {_same(reader, at + x, ours[x:x + PIECE]) for x in range(0, len(ours), step)}
+    return False if False in parts else True if True in parts else None
 
 
-def _same_samples(reader, dest, rows, most=16, n=4096):
-    """Compare a few already copied places that hold data. /dev/sdb is whatever disk was plugged in last, and two sticks of
-    one model have the same size: the name does not say that it is still the same disk."""
-    good = [r for r in rows if r[2] == "+" and r[1] - r[0] >= n]
-    total, left = sum(b - a for a, b, _ in good), most
+def _blank(b):
+    return b.count(b[:1]) == len(b)  # empty, erased or formatted: alike on every disk
+
+
+def _is_other_disk(reader, dest, rows, tick):
+    """Compare what was copied with the disk that is there now. /dev/sdb is whatever was plugged in last, two sticks of one model
+    have the same size, and a USB dock may report its own serial number for every disk. A failing disk should not be read all
+    over again, so this takes the start (partition table, volume ids) and places spread over the rest, blank ones too. When
+    nothing but blank areas could be compared, everything that was copied is."""
+    good = [(a, b) for a, b, s in rows if s == "+" and a < b]
+    answers, told = set(), False
     with open(dest, "rb") as f:
-        for a, b, _ in good:
-            for at in range(a, b - n + 1, max(n, total // 256 // 512 * 512)):
-                f.seek(at)
-                ours = f.read(n)
-                if ours.strip(b"\0"):  # empty areas are alike on every disk
-                    if ours != _read(reader, at, n):
-                        return False
-                    left -= 1
-                    if not left:
+        def ours(a, b):
+            f.seek(a)
+            return f.read(b - a)
+
+        def differs(ranges):
+            nonlocal told
+            done, total = 0, sum(b - a for a, b in ranges)
+            for a, b in ranges:
+                for at in range(a, b, 1 << 20):
+                    tick(done / total)
+                    done += 1 << 20
+                    data = ours(at, min(b, at + (1 << 20)))
+                    same = _same(reader, at, data)
+                    if same is False:
                         return True
-    return True
+                    answers.add(same)
+                    told = told or same and not _blank(data)
+            return False
+
+        head, left = [], HEAD
+        for a, b in good:
+            if left > 0:
+                head.append((a, min(b, a + left)))
+                left -= b - a
+        step = max(PIECE, sum(b - a for a, b in good) // 256 // SECTOR * SECTOR)
+        places = [(at, min(b, at + PIECE)) for a, b in good for at in range(a, b, step)]
+        kinds = {True: [], False: []}
+        for p in places[::max(1, len(places) // 256)]:
+            kinds[_blank(ours(*p))].append(p)
+        if differs(head) or any(differs(k[::max(1, len(k) // PLACES)]) for k in kinds.values()):
+            return True
+        if answers == {None}:
+            raise safety.SafetyError("원본을 읽을 수 없어 복제하던 그 디스크인지 확인할 수 없습니다. 연결을 확인하세요 / "
+                                     "the source cannot be read: nobody can tell whether it is the disk this copy belongs to")
+        return bool(good) and not told and differs(good)
 
 
-def check_same_source(saved, source_path, reader, dest, rows):
+def _differs_anywhere(reader, dest, rows, tick):
+    """All of it. What cannot be read now counts as different: v0.3.1 reported such gaps as read."""
+    with open(dest, "rb") as f:
+        for a, b, s in rows:
+            for at in range(a, b if s == "+" else a, 1 << 20):
+                tick(at / reader.size)
+                f.seek(at)
+                ours = f.read(min(1 << 20, b - at))
+                try:
+                    if ours != _read(reader, at, len(ours)):
+                        return True
+                except OSError:
+                    return True
+    return False
+
+
+def check_same_source(saved, source_path, reader, dest, rows, tick=lambda part: None):
     """A copy in progress may only be continued from the source it was started with; otherwise the result would be a mix
     of two disks that is reported as a good image. Maps without that note (v0.3.1) are compared by content."""
+    name = Path(dest).name
+    # the map always covers the whole source; the copy itself grows while ddrescue writes it
+    if max((b for _, b, s in rows if s == "+"), default=0) > os.path.getsize(dest):
+        raise NotContinued(name, "복제본이 진행 기록보다 짧습니다", "the copy is shorter than its progress map says")
     now, device = source_id(source_path, reader.size), safety.is_block_device(source_path)
     if saved and not device and saved == now:
         return
-    # the map always covers the whole source; the copy itself grows while ddrescue writes it
-    same = os.path.getsize(dest) <= reader.size == max((b for _, b, _ in rows), default=0)
-    try:
-        if saved and device and saved.get("serial") and now["serial"]:
-            same = same and saved["serial"] == now["serial"]
-        elif saved and device:
-            same = same and _same_samples(reader, dest, rows)
-        else:
-            with open(dest, "rb") as f:
-                for a, b, s in rows:
-                    while same and s == "+" and a < b:
-                        n = min(1 << 20, b - a)
-                        f.seek(a)
-                        same = f.read(n) == _read(reader, a, n)
-                        a += n
-    except OSError:
-        same = False
-    if not same:
-        raise (safety.SafetyError if saved else OldCopyDiffers)(
-            "이 파일에는 다른 원본의 복제본이 들어 있어 이어서 쓰지 않습니다. 다른 이름으로 저장하세요 / "
-            f"holds a copy of a different source, choose another name: {Path(dest).name}")
+    other = not os.path.getsize(dest) <= reader.size == max((b for _, b, _ in rows), default=0)
+    if saved and device:
+        serials = {saved.get("serial"), now["serial"]} - {None}
+        other = other or len(serials) > 1 or _is_other_disk(reader, dest, rows, tick)
+    else:  # started by v0.3.1, or a file that was moved or touched since
+        other = other or _differs_anywhere(reader, dest, rows, tick)
+    if other and not saved:
+        raise NotContinued(name, "v0.3.1에서 만든 복제본이 지금 연결된 원본과 다릅니다. 빠진 곳이 있거나 다른 디스크의 복제본입니다",
+                           "this copy made by v0.3.1 does not match the connected source, it has gaps or is a copy of another disk")
+    if other:
+        raise safety.SafetyError(
+            "이 파일에는 다른 원본의 복제본이 들어 있어 이어서 쓰지 않습니다. 등록한 원본을 연결하거나, 이 파일을 다른 곳으로 옮기고 다시 하세요 / "
+            f"holds a copy of a different source, connect the registered one or move this file away: {name}")
 
 
 def refuse_foreign_output(dest, mpath):
-    """A file without a progress map was not written by the imager: never replace it. In DFC's own case folder it is what
-    an interrupted copy left before the first map (v0.3.1), unless the other imaging engine keeps a map for it."""
-    if dest.exists() and dest.stat().st_size and not mpath.exists() and not (
-            safety.in_cases(dest) and not any(Path(f"{dest}{x}").exists() for x in (".map.json", ".ddrescue.map"))):
-        raise safety.SafetyError("이미 있는 파일은 덮어쓰지 않습니다. 다른 이름으로 저장하세요 / "
-                                 f"will not replace an existing file, choose another name: {dest.name}")
+    """A file without a progress map is not ours to continue, and never replaced: somebody else's, or what v0.3.1 left when it
+    was interrupted before its first map."""
+    if dest.exists() and dest.stat().st_size and not mpath.exists():
+        raise NotContinued(dest.name, "이미 있는 파일은 덮어쓰지 않습니다. 진행 기록이 없어 이어서 쓸 수도 없습니다",
+                           "will not replace an existing file, and without a progress map it cannot be continued")
 
 
 def _load_map(mpath):
@@ -158,18 +219,34 @@ def _load_map(mpath):
         return damaged_map(mpath)
 
 
-def _save_map(mpath, state):
-    part = safety.check_output_file(str(mpath) + ".part", mpath.with_name(mpath.name.removesuffix(".map.json")))
-    part.write_text(json.dumps(state))
-    os.replace(part, mpath)  # complete or as before: a crash right here must not cost the progress of hours
+def _save_map(mpath, state, source_path):
+    """Complete or as before: a crash right here must not cost the progress of hours. On the disk, not only in memory."""
+    part = safety.check_output_file(str(mpath) + ".part", source_path)
+    try:
+        with open(part, "w") as f:
+            json.dump(state, f)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        part.unlink(missing_ok=True)
+        raise
+    os.replace(part, mpath)
+    try:  # the new name too, where a folder can be synced
+        folder = os.open(mpath.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(folder)
+    except OSError:
+        pass
+    finally:
+        os.close(folder)
 
 
 def damaged_map(mpath):
-    """Cut off by a crash or a full disk. Nobody knows what was copied: in DFC's own case folder copy everything again (None)."""
-    if safety.in_cases(mpath):
-        return None
-    raise safety.SafetyError("진행 기록이 손상되어 어디까지 읽었는지 알 수 없습니다. 다른 이름으로 새로 저장하세요 / "
-                             f"the progress map is damaged, start again under another name: {mpath.name}")
+    """Cut off by a crash or a full disk. Nobody knows what was copied, or from which disk: the copy is neither continued nor
+    replaced."""
+    raise NotContinued(mpath.name, "진행 기록이 손상되어 어디까지 읽었는지 알 수 없습니다", "the progress map is damaged")
 
 
 def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop=None):
@@ -178,15 +255,26 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
     mpath = safety.check_output_file(dest.with_suffix(dest.suffix + ".map.json"), source_path)
     size = reader.size
     refuse_foreign_output(dest, mpath)
+
+    def tick(part):  # comparing can mean reading the whole disk
+        if should_stop and should_stop():
+            raise _Stopped
+        if progress:
+            progress(0.9 * min(1, part))
     state = _load_map(mpath) if mpath.exists() and dest.exists() else None
     if state:
-        check_same_source(state.get("source"), source_path, reader, dest, state["map"])
-    else:  # no usable map, or the image itself was deleted: start over
+        try:
+            check_same_source(state.get("source"), source_path, reader, dest, state["map"], tick)
+        except _Stopped:
+            return {"status": "paused", **summary(state)}
+    else:  # no map yet, or the image itself was deleted: start over
         state = {"size": size, "phase": 1, "map": [[0, size, "?"]]}
-    state["source"] = source_id(source_path, size)
+    known, state["source"] = state.get("source"), source_id(source_path, size)
+    if state["phase"] == 3 and not known:  # v0.3.1 finished it, and all of it was just compared: once is enough
+        _save_map(mpath, state, source_path)
     if state["phase"] < 3:  # a finished copy is only read again: it may be registered as evidence by now
         safety.refuse_protected(dest)
-        done = _copy(reader, dest, mpath, state, block, progress, should_stop)
+        done = _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
         if not done:
             return {"status": "paused", **summary(state)}
     h = hashlib.sha256()
@@ -198,19 +286,23 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
     return {"status": "done", "sha256": h.hexdigest(), "map_file": str(mpath), **summary(state)}
 
 
-def _copy(reader, dest, mpath, state, block, progress, should_stop):
+def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop):
     """Both passes. False when it was asked to stop; the map then holds what is left."""
     size, saved_at = reader.size, 0.0
-    _save_map(mpath, state)  # before the image exists: without a map the next run would take it for somebody else's file
+    if dest.exists():  # what an earlier run copied and left in memory
+        with open(dest, "r+b") as out:
+            os.fsync(out.fileno())
+    _save_map(mpath, state, source_path)  # before the image exists: without a map the next run would take it for somebody else's file
     mode = "r+b" if dest.exists() else "wb"
     with open(dest, mode) as out:
         out.truncate(size)
 
         def save():
             nonlocal saved_at
-            out.flush()  # the map must never be ahead of the image
+            out.flush()
+            os.fsync(out.fileno())  # the map must never be ahead of the image, not even after a power cut
             state["map"] = _merge(state["map"])
-            _save_map(mpath, state)
+            _save_map(mpath, state, source_path)
             saved_at = time.monotonic()
 
         def mark(a, b, s):
@@ -255,7 +347,6 @@ def _copy(reader, dest, mpath, state, block, progress, should_stop):
                         progress(0.9 * done_bytes() / size)
                     if time.monotonic() - saved_at > SAVE_EVERY:  # a crash or power cut costs seconds, not the whole copy
                         save()
-                save()
             state["phase"] = 2
             save()
         # Phase 2: retry failed blocks sector by sector to shrink the unreadable area
@@ -265,7 +356,8 @@ def _copy(reader, dest, mpath, state, block, progress, should_stop):
                     save()
                     return False
                 copy(off, min(SECTOR, y - off), "B")  # B: confirmed bad sector, left zero-filled in the image
-            save()
+                if time.monotonic() - saved_at > SAVE_EVERY:
+                    save()
         state["phase"] = 3
         save()
     return True
@@ -274,5 +366,5 @@ def _copy(reader, dest, mpath, state, block, progress, should_stop):
 def summary(state):
     bad = [(x, y) for x, y, t in state["map"] if t in "B-"]
     return {"size": state["size"], "rescued": sum(y - x for x, y, t in state["map"] if t == "+"),
-            "bad_bytes": sum(y - x for x, y in bad), "bad_sectors": [[x // SECTOR, (y - x) // SECTOR] for x, y in bad],
+            "bad_bytes": sum(y - x for x, y in bad), "bad_sectors": [[x // SECTOR, -(-(y - x) // SECTOR)] for x, y in bad],
             "map": state["map"]}

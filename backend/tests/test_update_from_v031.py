@@ -47,6 +47,14 @@ def test_a_stopped_copy_is_continued_in_its_file(case):
     assert r["dest"] == str(old) and r["sha256"] == sha(src) == sha(old)
 
 
+def test_a_finished_copy_is_compared_once_and_then_known(case):
+    cid, eid, src, old = case
+    old_dfc_copy(old, src.read_bytes(), 3, [[0, SIZE, "+"]])
+    before = old.stat().st_mtime_ns
+    assert copy(cid, eid)["dest"] == str(old) and old.stat().st_mtime_ns == before
+    assert json.loads(old.with_name(old.name + ".map.json").read_text())["source"]["path"] == str(src)
+
+
 @pytest.mark.parametrize("phase, rows", [(1, [[0, 131072, "+"], [131072, SIZE, "?"]]), (3, [[0, SIZE, "+"]])], ids=["stopped", "finished"])
 def test_a_copy_with_a_gap_that_was_reported_as_read_is_made_anew(case, phase, rows):
     """v0.3.1 took a short read for a complete one: zeros that its map calls copied. Asking for the copy again must give a right

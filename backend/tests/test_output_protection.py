@@ -131,3 +131,33 @@ def test_ddrescue_only_continues_its_own_copy(tmp_path):
     out.unlink()  # the map alone must not pass for a finished copy
     adapters.ddrescue_image(a, out)
     assert sha(out) == sha(a)
+
+
+def test_files_taken_out_of_an_image_obey_the_same_rule(tmp_path, monkeypatch):
+    """The analysis stores registry hives and logs in the case folder. It never asked which disk that folder is on."""
+    img, _ = labfactory.build({"id": "hive", "seed": 4, "fs": "ntfs", "size_mb": 24, "ops": [
+        {"op": "add", "path": "A.LNK", "gen": "pdf", "size": 4_000}]}, tmp_path)
+    cid = c.post("/api/cases", json={"name": "derived"}).json()["id"]
+    eid = add(cid, img)
+
+    def same_disk(folder, source):
+        raise safety.SafetyError("same disk")
+    monkeypatch.setattr(safety, "check_output_dir", same_disk)
+    j = run("artifacts", cid, evidence_id=eid)
+    assert j["status"] == "failed" and "same disk" in j["message"]
+    assert not list(services.case_dir(cid).rglob("*.LNK"))
+
+
+@pytest.mark.skipif(not engines.detect("ewf_tools")["available"], reason="ewfacquire not installed")
+def test_an_e01_names_what_could_not_be_read(tmp_path, monkeypatch):
+    img = tmp_path / "a.img"
+    img.write_bytes(os.urandom(100_000))
+    cid = c.post("/api/cases", json={"name": "e01"}).json()["id"]
+    eid = add(cid, img)
+    assert run("image", cid, evidence_id=eid, engine="e01", dest=str(tmp_path / "x.dd"))["gaps"] == 0
+    real = adapters.ewf_acquire
+    said = "\nErrors reading device:\n\ttotal number: 2\n\tat sector(s): 2048 - 2176 number: 128 (offset: 0x00100000 of size: 65536)" \
+           "\n\tat sector(s): 4096 - 4224 number: 128 (offset: 0x00200000 of size: 65536)\n"
+    monkeypatch.setattr(adapters, "ewf_acquire", lambda *a, **k: (lambda e01, out, cmd: (e01, out + said, cmd))(*real(*a, **k)))
+    j = run("image", cid, evidence_id=eid, engine="e01", dest=str(tmp_path / "y.dd"))
+    assert j["gaps"] == 1 and "256" in j["result"]["limits"][0]
