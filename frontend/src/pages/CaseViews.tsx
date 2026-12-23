@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtBytes, fmtTs, JOB_NAMES, JobBar, Learn, Prov, STATUS_NAMES, useApi, useCase, useJob, useSt, useT } from "../lib";
+import { api, fmtBytes, fmtTs, JOB_NAMES, JobBar, jobState, Learn, Prov, useApi, useCase, useJob, useSt, useT } from "../lib";
 import { Empty, KV, Lens, Page, Panel, Stat, Tabs } from "../ui";
 
 const KIND_ICON: Record<string, string> = { raw: "disk", e01: "disk", pcap: "network", memory: "memory", evtx: "windows", registry: "windows", lnk: "windows", prefetch: "windows", journal: "linux", sqlite: "browser" };
@@ -86,8 +86,8 @@ export function CasePage() {
         <button className="btn ghost"><Icon name="search" />{t("검색", "Search")}</button>
         {hits && <button type="button" className="btn ghost" onClick={() => setHits(null)}><Icon name="x" /></button>}
       </form>
-      {hits && <Panel title={t(`검색 결과 ${hits.length}개`, `${hits.length} matches`)} icon="search" flush style={{ marginBottom: 14 }}>
-        <div className="scroll" style={{ maxHeight: 260 }}><table className="tbl"><tbody>{hits.map((h, i) => <tr key={i}><td><span className="chip">{h.kind}</span></td><td>{h.text}{h.deleted ? <span className="chip bad" style={{ marginLeft: 6 }}>{t("삭제됨", "deleted")}</span> : null}</td></tr>)}
+      {hits && <Panel title={t(`검색 결과 ${hits.filter((h) => h.kind !== "error").length}개`, `${hits.filter((h) => h.kind !== "error").length} matches`)} icon="search" flush style={{ marginBottom: 14 }}>
+        <div className="scroll" style={{ maxHeight: 260 }}><table className="tbl"><tbody>{hits.map((h, i) => <tr key={i}><td>{h.kind === "error" ? <span className="chip warn">{t("빠졌을 수 있음", "may be incomplete")}</span> : <span className="chip">{h.kind}</span>}</td><td>{h.text}{h.deleted ? <span className="chip bad" style={{ marginLeft: 6 }}>{t("삭제됨", "deleted")}</span> : null}</td></tr>)}
           {!hits.length && <tr><td className="muted">{t("결과 없음", "No matches")}</td></tr>}</tbody></table></div></Panel>}
       <Tabs tabs={[["evidence", t("증거", "Evidence"), c.evidence.length], ["jobs", t("작업", "Jobs"), c.jobs.length], ["notes", t("메모·결론", "Notes"), c.notes.length], ["audit", t("감사 기록", "Audit trail")]]} on={tab} set={setTab} />
       {tab === "evidence" && <div className="stack">
@@ -183,7 +183,7 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
   const H = Math.max(ev.length, jobs.length, 2) * 46 + 20;
   const y = (i: number, n: number) => 20 + (i + 0.5) * ((H - 20) / Math.max(n, 1));
   const ey = useMemo(() => new Map(ev.map((e, i) => [e.id, y(i, ev.length)])), [ev, H]);
-  const resultOf = (j: any) => j.status !== "done" ? t(...(STATUS_NAMES[j.status] ?? [j.status, j.status])) : j.result?.files ? t(`파일 ${j.result.files.length}개`, `${j.result.files.length} files`)
+  const resultOf = (j: any) => j.status !== "done" || j.gaps ? t(...jobState(j).label) : j.result?.files ? t(`파일 ${j.result.files.length}개`, `${j.result.files.length} files`)
     : j.result?.candidates ? t(`후보 ${j.result.candidates.length}`, `${j.result.candidates.length} candidates`) : j.result?.verify !== undefined ? (j.result.verify ? t("해시 일치", "hash OK") : t("불일치", "mismatch")) : t("완료", "done");
   if (!ev.length) return <p className="muted">{t("증거가 없습니다.", "No evidence.")}</p>;
   const parentOf = (e: any) => ev.find((p) => p.id !== e.id && e.label?.startsWith(p.label + ":"));
@@ -194,8 +194,8 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
         <path d={`M640 ${b} L760 ${b}`} stroke="#2A3A4C" strokeWidth="1.6" />
         <rect x="400" y={b - 15} width="240" height="30" rx="7" fill="#141E29" stroke={j.status === "failed" ? "#D64545" : "#2A3A4C"} />
         <text x="412" y={b + 4} fontSize="12.5" fill="#DCE4EC">{t(...(JOB_NAMES[j.kind] ?? [j.kind, j.kind]))} #{j.id}</text>
-        <rect x="760" y={b - 13} width="230" height="26" rx="13" fill={j.status === "done" ? "rgba(53,208,186,.12)" : "#141E29"} stroke={j.status === "done" ? "#35D0BA" : "#2A3A4C"} />
-        <text x="774" y={b + 4} fontSize="12" fill={j.status === "done" ? "#35D0BA" : "#93A1B1"}>{resultOf(j)}</text></g>; })}
+        <rect x="760" y={b - 13} width="230" height="26" rx="13" fill={j.status === "done" && !j.gaps ? "rgba(53,208,186,.12)" : "#141E29"} stroke={j.gaps ? "#F2B233" : j.status === "done" ? "#35D0BA" : "#2A3A4C"} />
+        <text x="774" y={b + 4} fontSize="12" fill={j.gaps ? "#F2B233" : j.status === "done" ? "#35D0BA" : "#93A1B1"}>{resultOf(j)}</text></g>; })}
     {ev.map((e) => { const p = parentOf(e); if (!p) return null; const a = ey.get(p.id)!, b = ey.get(e.id)!;
       return <path key={"d" + e.id} d={`M20 ${a} C-10 ${a} -10 ${b} 20 ${b}`} transform="translate(0,0)" fill="none" stroke="#8B5CF6" strokeDasharray="4 3" strokeWidth="1.6" />; })}
     {ev.map((e) => { const yy = ey.get(e.id)!; const on = e.id === sel;

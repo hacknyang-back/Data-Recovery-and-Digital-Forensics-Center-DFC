@@ -181,6 +181,13 @@ export const STATUS_NAMES: Record<string, [string, string]> = {
   cancelled: ["취소됨", "cancelled"], interrupted: ["중단됨 · 재개 가능", "interrupted · resumable"],
 };
 
+/** Label and chip colour of a job. "Done" is never said without the items that could not be read. */
+export function jobState(job: any): { label: [string, string]; tone: string } {
+  const label = STATUS_NAMES[job.status] ?? [job.status, job.status];
+  if (job.status === "done" && job.gaps) return { label: [`완료 · 빠진 항목 ${job.gaps}`, `done · ${job.gaps} not covered`], tone: "warn" };
+  return { label, tone: job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : "" };
+}
+
 /** Compact inline job status (the dock shows the same job globally). */
 export function JobBar({ job }: { job: any }) {
   const { t } = useT();
@@ -188,12 +195,12 @@ export function JobBar({ job }: { job: any }) {
   useEffect(() => setErr(""), [job?.status]);  // a stop/resume error belongs to the state it was about
   if (!job) return null;
   const n = JOB_NAMES[job.kind] ?? [job.kind, job.kind];
-  const s = STATUS_NAMES[job.status] ?? [job.status, job.status];
+  const s = jobState(job);
   const pct = Math.round((job.progress ?? 0) * 100);
   return (
     <div className="panel pad" style={{ margin: "10px 0" }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <span><b>{t(n[0], n[1])}</b> <span className="muted">#{job.id}</span> · <span className={`chip ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : ""}`}>{t(s[0], s[1])}</span>
+        <span><b>{t(n[0], n[1])}</b> <span className="muted">#{job.id}</span> · <span className={`chip ${s.tone}`}>{t(...s.label)}</span>
           {job.message && <span className="muted small"> {job.message}</span>}</span>
         <span className="row">
           {job.status === "running" && job.cancellable && <button className="btn ghost small" onClick={async () => setErr(await jobAction(job.id, "cancel"))}><Icon name="stop" />{t("중지", "Stop")}</button>}

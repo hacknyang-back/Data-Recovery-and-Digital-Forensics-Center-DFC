@@ -1,6 +1,6 @@
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { fmtBytes, fmtTs, JOB_NAMES, STATUS_NAMES, useApi, useCase, useEngines, useSt, useT } from "../lib";
+import { fmtBytes, fmtTs, JOB_NAMES, jobState, useApi, useCase, useEngines, useSt, useT } from "../lib";
 import { Empty, Lens, Panel } from "../ui";
 import { BlockMap, MapLegend, useBlockMap, ZoomToggle } from "../viz";
 
@@ -51,9 +51,9 @@ export default function Bench() {
 
       <div className="grid3">
         <Panel title={t("작업", "Jobs")} icon="refresh" sub={running.length ? t(`${running.length}개 실행 중`, `${running.length} running`) : undefined}>
-          {(jobs ?? []).map((j) => { const s = STATUS_NAMES[j.status] ?? [j.status, j.status]; return <div key={j.id} style={{ display: "grid", gap: 4, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+          {(jobs ?? []).map((j) => { const s = jobState(j); return <div key={j.id} style={{ display: "grid", gap: 4, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
             <div className="row" style={{ justifyContent: "space-between" }}><span>{t(...(JOB_NAMES[j.kind] ?? [j.kind, j.kind]))} <span className="muted">#{j.id}</span></span>
-              <span className={`chip ${j.status === "done" ? "ok" : j.status === "failed" ? "bad" : j.status === "running" ? "amber" : ""}`}>{t(s[0], s[1])}</span></div>
+              <span className={`chip ${s.tone}`}>{t(...s.label)}</span></div>
             {j.status === "running" && <div className="bar"><i style={{ width: `${(j.progress ?? 0) * 100}%` }} /></div>}</div>; })}
           {!jobs?.length && <p className="muted">{t("아직 작업이 없습니다.", "No jobs yet.")}</p>}
         </Panel>

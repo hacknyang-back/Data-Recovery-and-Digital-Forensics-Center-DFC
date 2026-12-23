@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AREAS, GROUPS, area, areaHref } from "./areas";
 import { Cat } from "./brand/Cat";
 import { Icon } from "./brand/Icons";
-import { fmtBytes, fmtDur, JOB_NAMES, jobAction, STATUS_NAMES, useApi, useCase, useHash, useJob, useSt, useT } from "./lib";
+import { fmtBytes, fmtDur, JOB_NAMES, jobAction, jobState, useApi, useCase, useHash, useJob, useSt, useT } from "./lib";
 import Bench from "./pages/Bench";
 import { CasePage, CasesPage, EvidencePage, ReportsPage } from "./pages/CaseViews";
 import { CarvingPage, DeletedPage, DiskPage, HexPage, ImagingPage, MediaPage, PartitionPage } from "./pages/Recovery";
@@ -193,13 +193,13 @@ function DockCard({ id }: { id: number }) {
   useEffect(() => { if (job?.status === "done") { const x = setTimeout(() => st.untrack(id), 12000); return () => clearTimeout(x); } }, [job?.status]);
   if (!job) return null;
   const n = JOB_NAMES[job.kind] ?? [job.kind, job.kind];
-  const s = STATUS_NAMES[job.status] ?? [job.status, job.status];
+  const s = jobState(job);
   const pct = Math.round((job.status === "done" ? 1 : job.progress ?? 0) * 100);
   return <div className={`card ${job.status}`}>
     <div className="head">
       <Icon name={job.status === "done" ? "check" : job.status === "failed" ? "alert" : "refresh"} size={15} />
       <b>{t(n[0], n[1])} <span className="muted">#{job.id}</span></b>
-      <span className={`chip ${job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : ""}`}>{t(s[0], s[1])}</span>
+      <span className={`chip ${s.tone}`}>{t(...s.label)}</span>
       {job.status === "running" && job.cancellable && <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("중지", "Stop")} aria-label={t("중지", "Stop")} onClick={async () => setErr(await jobAction(id, "cancel"))}><Icon name="stop" size={13} /></button>}
       {["interrupted", "cancelled", "failed"].includes(job.status) && <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("재개", "Resume")} aria-label={t("재개", "Resume")} onClick={async () => setErr(await jobAction(id, "resume"))}><Icon name="play" size={13} /></button>}
       <button className="iconbtn" style={{ width: 26, height: 26 }} title={t("닫기", "Dismiss")} aria-label={t("닫기", "Dismiss")} onClick={() => st.untrack(id)}><Icon name="x" size={13} /></button>
