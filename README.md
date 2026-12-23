@@ -135,6 +135,17 @@ cd Data-Recovery-and-Digital-Forensics-Center-DFC
 | 선택 엔진 (사용자 영역) | `./scripts/fetch-tools.sh` — TestDisk·PhotoRec·ddrescue·TSK·ExifTool·TShark 등을 `./tools/root`에 풉니다(Ubuntu 22.04 패키지). 시스템 설치는 [설치 가이드](docs/ADMIN_INSTALL.md) |
 | 회귀 테스트·복구 정확도 측정 | `./scripts/test.sh` |
 
+### 업데이트
+
+서버를 끄고 `data/`를 백업한 뒤, 설치한 폴더에서 새 버전 태그로 옮기고 설치 스크립트를 다시 실행합니다. 사건과 결과는 `data/`에 그대로 남습니다. 버전마다 확인할 점은 [CHANGELOG](CHANGELOG.md)에 있습니다.
+
+```bash
+git fetch --tags
+git checkout <새 버전 태그>
+./scripts/install.sh
+./scripts/run.sh
+```
+
 기본 데이터 디렉터리 `./data`에는 사건 DB, 증거 경로, 실습 이미지, 결과물이 저장됩니다. 접근 권한을 제한하고 별도로 백업하세요. 보고서와 내보내기에는 사건 정보, 증거 경로, 분석 결과가 들어갈 수 있습니다.
 
 ## 기능 전체 목록

@@ -68,7 +68,7 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.3.1</span>
+        <div className="foot"><span>v0.3.2</span>
           <div className="seg" role="radiogroup" aria-label={t("디자인", "Design")}>{(["classic", "ember"] as const).map((d) =>
             <button key={d} role="radio" aria-checked={st.design === d} className={st.design === d ? "on" : ""} onClick={() => st.setDesign(d)}>{d === "ember" ? "Ember" : "Classic"}</button>)}</div>
           <span>by HackNyang</span></div>

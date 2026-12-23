@@ -1,4 +1,4 @@
-# Project status — 2026-12-22 (v0.3.1)
+# Project status — 2026-12-23 (v0.3.1 released, v0.3.2 candidate)
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -58,23 +58,29 @@ Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT)
   SQLite no longer stops the browser screen; empty timeline search keeps the search box; failed loads show an error.
 - Engines page fits 1280 px; one shared job poller, paused in hidden tabs; HSF 1.0.0 tokens and four modes.
 
-Still open (recorded, not changed in v0.3.1):
+## v0.3.2 candidate (2026-12-23, branch `hotfix/0.3.2`, not merged, tagged or released)
+Linux only. 22 defects that v0.3.1 already had, in three groups: original protection, disk imaging, damaged files. Each one with its
+situation, severity and how it was checked: `docs/DEFECTS_v0.3.2.md`. Update test from a real v0.3.1 install: TEST_REPORT.
+Not verified: physical disks, real LVM/LUKS/RAID (simulated device data only), Ubuntu 22.04, the memory sample.
+
+Still open (recorded, not changed in v0.3.1 or v0.3.2):
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
-- One damaged file can fail a whole artifact job, and recorded errors and caps are not shown (Windows/Linux/browser).
+- Caps of the analyses (metadata, logs, journal, EVTX) are not shown (Windows/Linux/browser).
+- A cut-off PCAP fails the whole network analysis (the reason is shown). One very long Korean file name fails a whole recovery.
 - Memory IOC list is capped at 50 without saying so; Firefox downloads are not parsed.
 - Linux logs without a time zone and dpkg times are not marked as assumed (same family as the FAT local-time item).
 - Easy "USB structure" wizard shows wrong states on the partition path; Visual Lab TRIM rewind exports a different image.
 - Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
-- Large tables are not virtualized; case search fails on one unreadable evidence file.
+- Large tables are not virtualized.
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
-Not verified: physical devices (never touched), Ubuntu 24.04, images ≥ 10 GB of real data, Safari and screen readers.
+Not verified: physical devices (never touched), install on a clean Ubuntu 24.04 machine (tests ran on 24.04 in a cloud container), images ≥ 10 GB of real data, Safari and screen readers.
 
 ## Next (priority order)
 This list is DFC's NEXT (there is no separate NEXT.md).
-0. Damaged-file tolerance in artifact jobs with visible errors and caps; time-zone assumption chips (Linux, dpkg, FAT);
-   Easy wizard and Visual Lab export states. Then a clean Ubuntu 24.04 install check.
+0. Visible caps in artifact jobs; time-zone assumption chips (Linux, dpkg, FAT); Easy wizard and Visual Lab export states
+   (fixed on `feature/windows-edition`). Then an install check on a clean Ubuntu 24.04 machine.
 1. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
    ext4 inode/extent, GPT, carving).
