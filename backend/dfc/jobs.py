@@ -162,6 +162,7 @@ def gaps(result):
     if not isinstance(result, dict):
         return []
     parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
+    parts += [p["windows"] for p in parts if isinstance(p.get("windows"), dict)]  # v0.3.1 kept its errors there
     out = [*(result.get("limits") or []), *(x for p in parts for k in ("errors", "limits") for x in p.get(k) or [])]
     memory = result.get("memory")
     if isinstance(memory, dict):

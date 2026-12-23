@@ -136,14 +136,33 @@ def _carve(params, ctx):
 @jobs.kind("image", cancellable=lambda p: bool(p.get("simulate_lab")) or p.get("engine") not in ("e01", "ddrescue"))
 def _image(params, ctx):
     e = evidence(params["evidence_id"])
-    engine = "ddrescue" if params.get("engine") == "ddrescue" and not params.get("simulate_lab") else ""
-    # one file per engine: each keeps its own progress map, and neither may continue the other's copy
-    dest = Path(params.get("dest") or case_dir(e["case_id"]) / "images" / f"ev{e['id']}{engine and '.' + engine}.dd")
-    if not engine and not params.get("dest") and Path(f"{dest}.ddrescue.map").exists():
-        dest = dest.with_name(f"ev{e['id']}.dfc.dd")  # v0.3.1 gave the copies of both engines this name: keep that one
+    engine = params.get("engine") if not params.get("simulate_lab") else None
+    if params.get("dest"):
+        return _copy_to(Path(params["dest"]), engine, e, params, ctx)
+    dest = _copy_name(e, engine)
+    try:
+        return _copy_to(dest, engine, e, params, ctx)
+    except imaging.OldCopyDiffers:  # only copies of v0.3.1: that file stays as it is, a new one is read from the source
+        return _copy_to(dest.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}.dd"), engine, e, params, ctx)
+
+
+def _copy_name(e, engine):
+    """File of a copy when the caller names none. One per engine: each keeps its own progress map, and neither may continue
+    the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it."""
+    shared = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
+    if engine == "e01":
+        return shared  # only the stem counts
+    dfc, dd = (Path(f"{shared}{x}").exists() for x in (".map.json", ".ddrescue.map"))
+    own = shared.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}.dd")
+    if own.exists() or (dfc or not dd if engine == "ddrescue" else dd):
+        return own
+    return shared
+
+
+def _copy_to(dest, engine, e, params, ctx):
     dest = safety.check_output_file(dest, e["path"])
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if params.get("engine") == "e01" and not params.get("simulate_lab"):
+    if engine == "e01":
         ctx.progress(0.05, "ewfacquire running (E01, deflate, MD5+SHA-1 embedded)")
         e01, out, cmd = adapters.ewf_acquire(e["path"], dest.with_suffix(""), case_number=str(e["case_id"]),
                                              description=e["label"])
@@ -154,7 +173,7 @@ def _image(params, ctx):
                 "md5_match": bool(v["md5_stored"] and v["md5_stored"] == md5_src),
                 "size": os.path.getsize(e01)}, \
             engines.provenance("ewf_tools", " ".join(cmd) + " && " + " ".join(vcmd), e["sha256"])
-    if params.get("engine") == "ddrescue" and not params.get("simulate_lab"):
+    if engine == "ddrescue":
         ctx.progress(0.05, "GNU ddrescue running")
         rmap, cmds, mapf = adapters.ddrescue_image(e["path"], dest)
         h = disk.hash_file(dest)
@@ -470,7 +489,8 @@ def _artifacts(params, ctx):
                 part["windows"] = found
                 ev += [(t["si"]["created"], "windows", "timestomp.suspect", f"{t['path']}: {'; '.join(map(both, t['flags']))}", src)
                        for t in part["timestomp"]]
-            part["browser"] = attempt(errors, "Browser", lambda: browser.find_browser_dbs(img, off, errors)) or []
+            noted = Notes() if "NTFS" in f["fs"] else limits  # every part walks the same folders: name an unreadable one once
+            part["browser"] = attempt(errors, "Browser", lambda: browser.find_browser_dbs(img, off, errors, noted)) or []
             for b in part["browser"]:
                 ev += [(v["ts"], "browser", "visit", f"{v['browser']} {v['url']}", src) for v in b["visits"]]
                 ev += [(d["ts"], "browser", "download", f"{d['url']} → {d['target']}", src) for d in b["downloads"]]

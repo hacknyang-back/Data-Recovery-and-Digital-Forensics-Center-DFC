@@ -57,10 +57,10 @@ def parse_history(data, source):
         os.unlink(p)
 
 
-def find_browser_dbs(img, offset, errors=None):
+def find_browser_dbs(img, offset, errors=None, limits=None):
     fs = pytsk3.FS_Info(img, offset=offset)
     out = []
-    for path, f in disk.walk(fs):
+    for path, f in disk.walk(fs, limits=limits):
         if f.info.meta and f.info.meta.type == pytsk3.TSK_FS_META_TYPE_REG and \
                 f.info.name.name in (b"History", b"places.sqlite") and f.info.meta.size < (512 << 20):
             try:

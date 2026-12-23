@@ -208,6 +208,22 @@ def test_a_device_is_recognised_by_its_serial_number_or_its_content(src, tmp_pat
     assert attempt(first, "A1") == "done" and out.read_bytes() == first
 
 
+@ddrescue
+@pytest.mark.skipif(not safety.REAL_DEVICES, reason="devices are refused here")
+def test_an_interrupted_ddrescue_copy_of_a_device_is_continued(src, tmp_path, monkeypatch):
+    """ddrescue lets the copy grow as it writes: a file shorter than the disk is not a copy of another disk."""
+    monkeypatch.setattr(safety, "is_block_device", lambda p: str(p) == str(src))
+    monkeypatch.setattr(safety, "disk_of_source", lambda p: "x")
+    monkeypatch.setattr(safety, "check_output_dir", lambda d, s: d)
+    monkeypatch.setattr(imaging, "_serial", lambda p: "A1")
+    out, m = tmp_path / "o.dd", tmp_path / "o.dd.ddrescue.map"
+    adapters.ddrescue_image(src, out)
+    os.truncate(out, 102_400)
+    m.write_text("0x19000 ?\n0x0 0x19000 +\n0x19000 0x48A80 ?\n")  # 102,400 of 400,000 bytes
+    adapters.ddrescue_image(src, out)
+    assert sha(out) == sha(src)
+
+
 # ---------------- damaged evidence ----------------
 @pytest.fixture(scope="module")
 def lab(tmp_path_factory):

@@ -31,6 +31,11 @@ class SimulatedBadReader:
         self.f.close()
 
 
+class OldCopyDiffers(safety.SafetyError):
+    """A copy that v0.3.1 started does not match the source. That version noted neither which source a copy belongs to nor
+    reads that came back incomplete, so this can be another disk or a gap it reported as read."""
+
+
 class FileReader:
     def __init__(self, path):
         safety.unchanged_link(path)
@@ -113,11 +118,12 @@ def _same_samples(reader, dest, rows, most=16, n=4096):
 
 def check_same_source(saved, source_path, reader, dest, rows):
     """A copy in progress may only be continued from the source it was started with; otherwise the result would be a mix
-    of two disks that is reported as a good image. Maps without that note (before v0.3.1 for Windows) are compared by content."""
+    of two disks that is reported as a good image. Maps without that note (v0.3.1) are compared by content."""
     now, device = source_id(source_path, reader.size), safety.is_block_device(source_path)
     if saved and not device and saved == now:
         return
-    same = os.path.getsize(dest) in (0, reader.size) and max((b for _, b, _ in rows), default=0) <= reader.size
+    # the map always covers the whole source; the copy itself grows while ddrescue writes it
+    same = os.path.getsize(dest) <= reader.size == max((b for _, b, _ in rows), default=0)
     try:
         if saved and device and saved.get("serial") and now["serial"]:
             same = same and saved["serial"] == now["serial"]
@@ -134,8 +140,9 @@ def check_same_source(saved, source_path, reader, dest, rows):
     except OSError:
         same = False
     if not same:
-        raise safety.SafetyError("이 파일에는 다른 원본의 복제본이 들어 있어 이어서 쓰지 않습니다. 다른 이름으로 저장하세요 / "
-                                 f"holds a copy of a different source, choose another name: {Path(dest).name}")
+        raise (safety.SafetyError if saved else OldCopyDiffers)(
+            "이 파일에는 다른 원본의 복제본이 들어 있어 이어서 쓰지 않습니다. 다른 이름으로 저장하세요 / "
+            f"holds a copy of a different source, choose another name: {Path(dest).name}")
 
 
 def refuse_foreign_output(dest, mpath):

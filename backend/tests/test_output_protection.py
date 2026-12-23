@@ -130,6 +130,9 @@ def test_ddrescue_only_continues_its_own_copy(tmp_path):
     with pytest.raises(safety.SafetyError):
         adapters.ddrescue_image(b, out)
     assert sha(out) == sha(a)
+    out.unlink()  # the map alone must not pass for a finished copy
+    adapters.ddrescue_image(a, out)
+    assert sha(out) == sha(a)
 
 
 @pytest.mark.skipif(not engines.detect("photorec")["available"], reason="PhotoRec not installed")

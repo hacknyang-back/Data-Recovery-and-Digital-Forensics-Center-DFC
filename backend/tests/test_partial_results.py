@@ -3,7 +3,7 @@ import struct
 
 from fastapi.testclient import TestClient
 
-from dfc import api, jobs, labfactory, services
+from dfc import api, disk, jobs, labfactory, services
 from dfc.artifacts import browser, windows
 
 c = TestClient(api.app, base_url="http://127.0.0.1")
@@ -85,6 +85,25 @@ def test_unfinished_parts_are_counted_everywhere(tmp_path, monkeypatch):
     assert n >= 1 and j["kind"] == "artifacts" and j["gaps"] == n
     html = c.get(f"/api/cases/{cid}/report.html").text
     assert f"{n} not covered" in html and "not a &lt;valid&gt; structure" in html and "<valid>" not in html
+
+
+def test_an_unreadable_folder_is_counted_in_every_result(tmp_path):
+    """A real ext4 image whose folder points outside the file system: its files are missing from the timeline and the analysis."""
+    img, _ = labfactory.build({"id": "dirs", "seed": 3, "fs": "ext4", "size_mb": 16, "ops": [
+        {"op": "mkdir", "path": "keep"}, {"op": "mkdir", "path": "lost"},
+        {"op": "add", "path": "keep/a.txt", "gen": "text", "size": 3000}, {"op": "add", "path": "lost/b.txt", "gen": "text", "size": 3000}]}, tmp_path)
+    im = disk.open_image(img)
+    off = next(f["offset"] for f in disk.filesystems(im)["filesystems"] if f["fs"])
+    block = next(run.addr for attr in disk.pytsk3.FS_Info(im, offset=off).open("/lost") for run in attr)
+    raw, extent = img.read_bytes(), struct.pack("<HHI", 1, 0, block)  # one block, at this address
+    assert raw.count(extent) == 1
+    img.write_bytes(raw.replace(extent, struct.pack("<HHI", 1, 0, 0x7FFFFFF0)))
+    cid = c.post("/api/cases", json={"name": "folder"}).json()["id"]
+    r = c.post(f"/api/cases/{cid}/evidence", json={"path": str(img)}).json()
+    jobs.wait(r["hash_job"])
+    for kind in ("timeline", "artifacts"):
+        j = jobs.wait(c.post("/api/jobs", json={"kind": kind, "case_id": cid, "params": {"evidence_id": r["id"]}}).json()["id"])
+        assert j["status"] == "done" and j["gaps"] == 1 and "/lost" in jobs.gaps(j["result"])[0], (kind, j)
 
 
 def test_limits_are_reported_and_an_exact_fit_is_not(tmp_path, monkeypatch):
