@@ -41,8 +41,56 @@ class NotContinued(safety.SafetyError):
         self.why = f"{ko} / {en}"
 
 
+class NameTaken(safety.SafetyError):
+    """The file at the destination belongs to something else, and only the user can tell whether to go on under a new name
+    (the job parameter `fresh`)."""
+
+
 class _Stopped(Exception):
     pass
+
+
+def forget(f):
+    """Let the next reads of an open file come from the disk instead of from memory, where data can look fine that the disk lost."""
+    if hasattr(os, "posix_fadvise"):
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def sync(f):
+    """From memory to the disk. Only this tells when a disk took data that it cannot keep."""
+    try:
+        os.fsync(f.fileno())
+    except OSError as x:
+        raise OSError(x.errno, "저장 디스크가 받은 데이터를 실제로 쓰지 못했습니다. 고장 났거나 실제 용량이 모자랄 수 있으니 다른 디스크에 저장하세요 / "
+                               f"the output disk took the data but could not write it, use another disk ({x.strerror or x})") from x
+
+
+def to_disk(path):
+    """Really write a file that another program made."""
+    with open(path, "r+b") as f:
+        sync(f)
+        forget(f)
+
+
+def discard(path):
+    """Delete after an error. A disk that has just failed may be read-only by now, and the first error is the one to report."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def names_to_disk(folder):
+    try:  # where a folder can be synced
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 class FileReader:
@@ -98,7 +146,7 @@ def source_id(path, size):
     return {"path": str(path), "size": size, "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns}
 
 
-HEAD, PLACES, PIECE = 8 << 20, 16, 4096
+HEAD, PLACES, PIECE, FAILS = 8 << 20, 1024, 4096, 16
 
 
 def _same(reader, at, ours):
@@ -108,7 +156,7 @@ def _same(reader, at, ours):
     except OSError:
         if len(ours) <= PIECE:
             return None
-    step = max(PIECE, len(ours) // PLACES)  # a few places instead of all: every failed read can take seconds
+    step = max(PIECE, len(ours) // FAILS)  # a few places instead of all: every failed read can take seconds
     parts = {_same(reader, at + x, ours[x:x + PIECE]) for x in range(0, len(ours), step)}
     return False if False in parts else True if True in parts else None
 
@@ -123,48 +171,45 @@ def _is_other_disk(reader, dest, rows, tick):
     over again, so this takes the start (partition table, volume ids) and places spread over the rest, blank ones too. When
     nothing but blank areas could be compared, everything that was copied is."""
     good = [(a, b) for a, b, s in rows if s == "+" and a < b]
-    answers, told = set(), False
+    head, left = [], HEAD
+    for a, b in good:
+        if left > 0:
+            head.append((a, min(b, a + left)))
+            left -= b - a
+    step = max(PIECE, sum(b - a for a, b in good) // PLACES // SECTOR * SECTOR)
+    places = [(at, min(b, at + PIECE)) for a, b in good for at in range(a, b, step)]
+    other, told, _ = _compare(reader, dest, head + places, tick)
+    return other or bool(good) and not told and _compare(reader, dest, good, tick)[0]
+
+
+def _compare(reader, dest, ranges, tick):
+    """(a place differs, a place that holds data is the same, every place was asked). One that cannot be read now tells nothing,
+    and after many of those nothing more is asked of the disk."""
+    done, total, answers, told = 0, sum(b - a for a, b in ranges) or 1, [], False
+    pieces = ((at, min(b, at + (1 << 20))) for a, b in ranges for at in range(a, b, 1 << 20))
     with open(dest, "rb") as f:
-        def ours(a, b):
+        forget(f)
+        for a, b in pieces:
+            if answers.count(None) >= FAILS:
+                break
+            tick(done / total)
+            done += b - a
             f.seek(a)
-            return f.read(b - a)
-
-        def differs(ranges):
-            nonlocal told
-            done, total = 0, sum(b - a for a, b in ranges)
-            for a, b in ranges:
-                for at in range(a, b, 1 << 20):
-                    tick(done / total)
-                    done += 1 << 20
-                    data = ours(at, min(b, at + (1 << 20)))
-                    same = _same(reader, at, data)
-                    if same is False:
-                        return True
-                    answers.add(same)
-                    told = told or same and not _blank(data)
-            return False
-
-        head, left = [], HEAD
-        for a, b in good:
-            if left > 0:
-                head.append((a, min(b, a + left)))
-                left -= b - a
-        step = max(PIECE, sum(b - a for a, b in good) // 256 // SECTOR * SECTOR)
-        places = [(at, min(b, at + PIECE)) for a, b in good for at in range(a, b, step)]
-        kinds = {True: [], False: []}
-        for p in places[::max(1, len(places) // 256)]:
-            kinds[_blank(ours(*p))].append(p)
-        if differs(head) or any(differs(k[::max(1, len(k) // PLACES)]) for k in kinds.values()):
-            return True
-        if answers == {None}:
-            raise safety.SafetyError("원본을 읽을 수 없어 복제하던 그 디스크인지 확인할 수 없습니다. 연결을 확인하세요 / "
-                                     "the source cannot be read: nobody can tell whether it is the disk this copy belongs to")
-        return bool(good) and not told and differs(good)
+            ours = f.read(b - a)
+            answers.append(_same(reader, a, ours))
+            if answers[-1] is False:
+                return True, told, False
+            told = told or bool(answers[-1]) and not _blank(ours)
+    if answers and not any(answers):
+        raise safety.SafetyError("원본을 읽을 수 없어 복제하던 그 디스크인지 확인할 수 없습니다. 연결을 확인하세요 / "
+                                 "the source cannot be read: nobody can tell whether it is the disk this copy belongs to")
+    return False, told, answers.count(None) < FAILS
 
 
-def _differs_anywhere(reader, dest, rows, tick):
-    """All of it. What cannot be read now counts as different: v0.3.1 reported such gaps as read."""
+def _has_gaps(reader, dest, rows, tick):
+    """A copy of v0.3.1's own imager, compared as a whole. What cannot be read now counts too: it reported such gaps as read."""
     with open(dest, "rb") as f:
+        forget(f)
         for a, b, s in rows:
             for at in range(a, b if s == "+" else a, 1 << 20):
                 tick(at / reader.size)
@@ -178,29 +223,38 @@ def _differs_anywhere(reader, dest, rows, tick):
     return False
 
 
-def check_same_source(saved, source_path, reader, dest, rows, tick=lambda part: None):
+def check_same_source(saved, source_path, reader, dest, rows, tick=lambda part: None, short_reads=True):
     """A copy in progress may only be continued from the source it was started with; otherwise the result would be a mix
-    of two disks that is reported as a good image. Maps without that note (v0.3.1) are compared by content."""
+    of two disks that is reported as a good image. Maps without that note (v0.3.1) are compared by content; `short_reads`: they
+    can call gaps copied. True when only a part was compared."""
     name = Path(dest).name
     # the map always covers the whole source; the copy itself grows while ddrescue writes it
     if max((b for _, b, s in rows if s == "+"), default=0) > os.path.getsize(dest):
         raise NotContinued(name, "복제본이 진행 기록보다 짧습니다", "the copy is shorter than its progress map says")
-    now, device = source_id(source_path, reader.size), safety.is_block_device(source_path)
-    if saved and not device and saved == now:
-        return
+    now, device, partly = source_id(source_path, reader.size), safety.is_block_device(source_path), False
+    if saved and not device and all(saved.get(k) == v for k, v in now.items()):
+        return False
     other = not os.path.getsize(dest) <= reader.size == max((b for _, b, _ in rows), default=0)
-    if saved and device:
-        serials = {saved.get("serial"), now["serial"]} - {None}
-        other = other or len(serials) > 1 or _is_other_disk(reader, dest, rows, tick)
-    else:  # started by v0.3.1, or a file that was moved or touched since
-        other = other or _differs_anywhere(reader, dest, rows, tick)
+    copied = [(a, b) for a, b, s in rows if s == "+" and a < b]
+    if other:
+        pass
+    elif not saved and short_reads:
+        other = _has_gaps(reader, dest, rows, tick)
+    elif saved and device and len({saved.get("serial"), now["serial"]} - {None}) < 2:
+        other = _is_other_disk(reader, dest, rows, tick)
+        partly = not other
+    else:  # another serial number can be another USB adapter, another time a file that was moved: only all of the content tells
+        other, _, all_asked = _compare(reader, dest, copied, tick)
+        partly = not all_asked
     if other and not saved:
         raise NotContinued(name, "v0.3.1에서 만든 복제본이 지금 연결된 원본과 다릅니다. 빠진 곳이 있거나 다른 디스크의 복제본입니다",
                            "this copy made by v0.3.1 does not match the connected source, it has gaps or is a copy of another disk")
     if other:
-        raise safety.SafetyError(
-            "이 파일에는 다른 원본의 복제본이 들어 있어 이어서 쓰지 않습니다. 등록한 원본을 연결하거나, 이 파일을 다른 곳으로 옮기고 다시 하세요 / "
-            f"holds a copy of a different source, connect the registered one or move this file away: {name}")
+        raise NameTaken(
+            "이 복제본은 지금 연결된 원본과 내용이 달라 이어서 쓰지 않습니다. 다른 디스크가 연결됐거나, 그 사이에 원본이 바뀌었습니다"
+            "(마운트만 해도 바뀝니다). 등록한 원본을 연결하고 다시 하거나, 새 파일로 처음부터 복제하세요 / "
+            f"holds a copy of a different source, or the source changed since: connect the registered one or start a new file: {name}")
+    return partly
 
 
 def refuse_foreign_output(dest, mpath):
@@ -226,21 +280,12 @@ def _save_map(mpath, state, source_path):
         with open(part, "w") as f:
             json.dump(state, f)
             f.flush()
-            os.fsync(f.fileno())
+            sync(f)
     except OSError:
-        part.unlink(missing_ok=True)
+        discard(part)
         raise
     os.replace(part, mpath)
-    try:  # the new name too, where a folder can be synced
-        folder = os.open(mpath.parent, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(folder)
-    except OSError:
-        pass
-    finally:
-        os.close(folder)
+    names_to_disk(mpath.parent)
 
 
 def damaged_map(mpath):
@@ -264,21 +309,26 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
     state = _load_map(mpath) if mpath.exists() and dest.exists() else None
     if state:
         try:
-            check_same_source(state.get("source"), source_path, reader, dest, state["map"], tick)
+            partly = check_same_source(state.get("source"), source_path, reader, dest, state["map"], tick)
         except _Stopped:
             return {"status": "paused", **summary(state)}
+        left = {t for _, _, t in state["map"]}  # the map counts, whatever phase it names
+        state["phase"] = 1 if "?" in left else min(state["phase"], 2) if "-" in left else state["phase"]
+        if partly and state["phase"] < 3:  # noted in the map: it stays true for the finished copy
+            state["partly_compared"] = True
     else:  # no map yet, or the image itself was deleted: start over
         state = {"size": size, "phase": 1, "map": [[0, size, "?"]]}
     known, state["source"] = state.get("source"), source_id(source_path, size)
     if state["phase"] == 3 and not known:  # v0.3.1 finished it, and all of it was just compared: once is enough
         _save_map(mpath, state, source_path)
     if state["phase"] < 3:  # a finished copy is only read again: it may be registered as evidence by now
-        safety.refuse_protected(dest)
+        keep_evidence(dest)
         done = _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
         if not done:
             return {"status": "paused", **summary(state)}
     h = hashlib.sha256()
     with open(dest, "rb") as f:
+        forget(f)
         while b := f.read(4 << 20):
             h.update(b)
     if progress:
@@ -286,12 +336,30 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
     return {"status": "done", "sha256": h.hexdigest(), "map_file": str(mpath), **summary(state)}
 
 
+def keep_evidence(dest):
+    """An unfinished copy that was registered as evidence must not change any more."""
+    try:
+        safety.refuse_protected(dest)
+    except safety.SafetyError:
+        raise NotContinued(Path(dest).name, "증거로 등록한 파일이라 더 쓰지 않습니다", "it is registered as evidence and stays as it is") from None
+
+
+def _answers(reader, at):
+    """Whether a place that was read before can be read now, from the disk and not from memory."""
+    try:
+        if getattr(reader, "fd", None) is not None and hasattr(os, "posix_fadvise"):
+            os.posix_fadvise(reader.fd, at, 1, os.POSIX_FADV_DONTNEED)
+        return bool(reader.pread(at // SECTOR * SECTOR, SECTOR))
+    except OSError:
+        return False
+
+
 def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop):
     """Both passes. False when it was asked to stop; the map then holds what is left."""
-    size, saved_at = reader.size, 0.0
+    size, saved_at, doubtful, asked = reader.size, 0.0, [], time.monotonic()
     if dest.exists():  # what an earlier run copied and left in memory
         with open(dest, "r+b") as out:
-            os.fsync(out.fileno())
+            sync(out)
     _save_map(mpath, state, source_path)  # before the image exists: without a map the next run would take it for somebody else's file
     mode = "r+b" if dest.exists() else "wb"
     with open(dest, mode) as out:
@@ -299,8 +367,9 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
 
         def save():
             nonlocal saved_at
+            still_there()
             out.flush()
-            os.fsync(out.fileno())  # the map must never be ahead of the image, not even after a power cut
+            sync(out)  # the map must never be ahead of the image, not even after a power cut
             state["map"] = _merge(state["map"])
             _save_map(mpath, state, source_path)
             saved_at = time.monotonic()
@@ -327,10 +396,28 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                 data = _read(reader, off, n)
             except OSError:
                 mark(off, off + n, failed)
+                doubtful.append((off, off + n, "?" if failed == "-" else "-"))
+                if time.monotonic() - asked > 1:
+                    still_there()
                 return
             out.seek(off)
             out.write(data)
             mark(off, off + n, "+")
+
+        def still_there():
+            """Failed reads count as bad sectors only while the disk still gives what it gave before. An unplugged one fails everywhere."""
+            nonlocal asked
+            good = [(x, y) for x, y, t in state["map"] if t == "+"]
+            if doubtful and good and not any(_answers(reader, at) for at in {
+                    x + (y - x - 1) * n // 7 for x, y in good[::max(1, len(good) // 3)] for n in (0, 3, 7)}):
+                for x, y, t in doubtful:
+                    mark(x, y, t)
+                doubtful.clear()
+                save()
+                raise OSError(f"원본이 더는 응답하지 않습니다. 연결을 확인하고 다시 시작하면 이어서 복제합니다. 지금까지 {done_bytes():,} / {size:,}바이트를 "
+                              f"{dest.name}에 저장했습니다 / the source no longer answers: check the connection and start again to go on")
+            doubtful.clear()
+            asked = time.monotonic()
 
         # Phase 1: copy untried areas in big blocks; on error mark block '-' (to retry) and skip ahead
         if state["phase"] == 1:
@@ -347,6 +434,7 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                         progress(0.9 * done_bytes() / size)
                     if time.monotonic() - saved_at > SAVE_EVERY:  # a crash or power cut costs seconds, not the whole copy
                         save()
+            save()  # asks whether the disk is still there: not a step further before that
             state["phase"] = 2
             save()
         # Phase 2: retry failed blocks sector by sector to shrink the unreadable area
@@ -358,6 +446,7 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                 copy(off, min(SECTOR, y - off), "B")  # B: confirmed bad sector, left zero-filled in the image
                 if time.monotonic() - saved_at > SAVE_EVERY:
                     save()
+        save()
         state["phase"] = 3
         save()
     return True
@@ -366,5 +455,5 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
 def summary(state):
     bad = [(x, y) for x, y, t in state["map"] if t in "B-"]
     return {"size": state["size"], "rescued": sum(y - x for x, y, t in state["map"] if t == "+"),
-            "bad_bytes": sum(y - x for x, y in bad), "bad_sectors": [[x // SECTOR, -(-(y - x) // SECTOR)] for x, y in bad],
+            "partly_compared": bool(state.get("partly_compared")), "bad_bytes": sum(y - x for x, y in bad), "bad_sectors": [[x // SECTOR, -(-(y - x) // SECTOR)] for x, y in bad],
             "map": state["map"]}

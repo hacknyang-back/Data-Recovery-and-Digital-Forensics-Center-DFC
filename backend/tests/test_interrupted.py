@@ -4,12 +4,14 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, config, datasets, disk, engines, imaging, jobs, labfactory, safety
+from dfc import api, config, datasets, db, disk, engines, imaging, jobs, labfactory, safety, services
 from dfc.artifacts import windows
 from dfc.engines import adapters
 
@@ -245,6 +247,70 @@ def test_output_that_is_lost_later_ends_the_job(src, tmp_path, monkeypatch):
         imaging.image(imaging.FileReader(src), tmp_path / "o.dd", src)
 
 
+class Losing:
+    """An output disk that takes the data and fails when it is really written. The kernel tells each open file once: ddrescue hears
+    of it and says nothing, and a file that is opened afterwards never hears of it."""
+
+    def __init__(self, monkeypatch):
+        self.listening, real_run, real_fsync = None, adapters.run, os.fsync
+
+        def files():
+            return {fd: os.readlink(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{fd}")}
+
+        def run(cmd, **kw):
+            before = files()
+            r = real_run(cmd, **kw)
+            self.listening = before
+            return r
+
+        def fsync(fd):
+            if self.listening and str(self.out) == self.listening.get(str(fd)):
+                raise OSError(5, "I/O error")
+            real_fsync(fd)
+        monkeypatch.setattr(adapters, "run", run)
+        monkeypatch.setattr(os, "fsync", fsync)
+
+
+@ddrescue
+def test_ddrescue_output_that_is_lost_later_ends_the_job(src, tmp_path, monkeypatch):
+    disk_ = Losing(monkeypatch)
+    disk_.out = out = tmp_path / "o.dd"
+    with pytest.raises(OSError):
+        adapters.ddrescue_image(src, out)
+    monkeypatch.undo()
+    with pytest.raises(imaging.NotContinued):  # its map calls everything copied: never to be believed again
+        adapters.ddrescue_image(src, out)
+
+
+@both_engines
+def test_a_disk_that_failed_and_is_read_only_now_says_what_happened(src, tmp_path, monkeypatch, name):
+    """Linux mounts a disk read-only after such an error. Cleaning up fails there too, and hid the reason."""
+    out, failed, unlink = tmp_path / "o.dd", [], Path.unlink
+
+    def fsync(fd):
+        if failed or os.fstat(fd).st_size == src.stat().st_size:
+            failed.append(fd)
+            raise OSError(5, "I/O error")
+
+    def refuse(self, missing_ok=False):
+        if failed:
+            raise OSError(30, "Read-only file system")
+        unlink(self, missing_ok)
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with pytest.raises(OSError, match="could not write it"):
+        adapters.ddrescue_image(src, out) if name == "ddrescue" else imaging.image(imaging.FileReader(src), out, src)
+
+
+@ddrescue
+def test_a_finished_ddrescue_copy_survives_a_power_cut(src, tmp_path, monkeypatch):
+    """Map and note were still in memory only: empty after a power cut, and the good copy was made all over again."""
+    synced, fsync = set(), os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: (fsync(fd), synced.add(os.readlink(f"/proc/self/fd/{fd}"))))
+    adapters.ddrescue_image(src, tmp_path / "o.dd")
+    assert {str(tmp_path / f"o.dd{x}") for x in ("", ".ddrescue.map", ".source.json")} <= synced
+
+
 def test_a_disk_that_was_full_from_the_start(src, tmp_path, monkeypatch):
     """An empty .part file stayed behind, and every later run failed with FileNotFoundError because of it."""
     (tmp_path / "o.dd.map.json.part").write_bytes(b"")
@@ -297,13 +363,81 @@ def device(src, tmp_path, monkeypatch):
     return copy
 
 
-def test_a_device_with_another_serial_number_is_another_disk(src, device):
-    """The path and the size alone used to be enough to continue a copy."""
+def test_another_serial_number_asks_for_a_full_comparison(src, device):
+    """Another disk, or the same one behind another USB adapter. Only the content tells, all of it."""
     first = src.read_bytes()
-    assert device(first, "A1", stop=3) == "paused"
+    assert device(first, "A1", stop=5) == "paused"
+    other = bytearray(first)
+    other[200_000] ^= 1
     with pytest.raises(safety.SafetyError):
-        device(first, "B2")
-    assert device(first, "A1") == "done" and device.out.read_bytes() == first
+        device(bytes(other), "B2")
+
+    class Weaker(imaging.FileReader):
+        def pread(self, off, n):
+            if off < 4096:
+                raise OSError(5, "I/O error")
+            return super().pread(off, n)
+    assert device(first, "B2", reader=Weaker) == "done" and device.out.read_bytes() == first  # a place that failed since tells nothing
+
+
+def test_a_clone_with_a_few_other_files_is_another_disk(src, device):
+    """Two disks made from one master image are alike in most places."""
+    first = os.urandom(24 << 20)
+    other = bytearray(first)
+    other[17_000_000:17_030_000] = bytes(30_000)
+    assert device(first, None, stop=330) == "paused"
+    with pytest.raises(safety.SafetyError):
+        device(bytes(other), None, stop=9999)
+
+
+def test_comparing_gives_up_on_a_disk_that_fails_everywhere(src, device):
+    """Each failed read of a dying disk can take many seconds."""
+    reads = []
+
+    class Failing(imaging.FileReader):
+        def pread(self, off, n):
+            reads.append(off)
+            if off >= 4096:
+                raise OSError(5, "I/O error")
+            return super().pread(off, n)
+    first = os.urandom(24 << 20)
+    assert device(first, None, stop=330) == "paused"
+    reads.clear()
+    device(first, None, stop=30, reader=Failing)
+    assert len(reads) < 300
+
+
+def test_a_disk_that_was_unplugged_is_not_full_of_bad_sectors(src, tmp_path):
+    """Every read fails from then on. The rest was marked as bad, the job was "done", and nothing ever tried it again."""
+    class Unplugged(imaging.FileReader):
+        gone = False
+
+        def pread(self, off, n):
+            if self.gone or off >= 200_000:
+                self.gone = True
+                raise OSError(5, "I/O error")
+            return super().pread(off, n)
+    out = tmp_path / "o.dd"
+    with pytest.raises(OSError, match="no longer answers"):
+        imaging.image(Unplugged(src), out, src)
+    r = imaging.image(imaging.FileReader(src), out, src)
+    assert r["bad_bytes"] == 0 and r["sha256"] == sha(src)
+
+
+def test_an_unplugged_disk_is_noticed_in_the_second_pass_too(src, tmp_path):
+    class Worse(imaging.FileReader):
+        n = 0
+
+        def pread(self, off, n):
+            self.n += off < 65536 and n == 512
+            if self.n > 20 or off < 65536 and n > 512:
+                raise OSError(5, "I/O error")
+            return super().pread(off, n)
+    out = tmp_path / "o.dd"
+    with pytest.raises(OSError, match="no longer answers"):
+        imaging.image(Worse(src), out, src)
+    r = imaging.image(imaging.FileReader(src), out, src)
+    assert r["bad_bytes"] == 0 and r["sha256"] == sha(src)
 
 
 @pytest.mark.parametrize("serial", [None, "DOCK"])
@@ -431,6 +565,95 @@ def test_a_finished_copy_is_compared_with_the_registered_hash(src, name):
     out.write_bytes(data)
     j = run("image", cid, eid, engine=name)
     assert j["result"]["source_match"] is False and j["gaps"] == 1
+
+
+def test_a_copy_continued_on_a_disk_with_bad_sectors_says_what_was_compared(src, monkeypatch):
+    """Without a hash to compare, a clone that took the place of the disk would go unnoticed: say so."""
+    cid, eid = add(src)
+    monkeypatch.setattr(safety, "is_block_device", lambda p: str(p) == str(src))
+    monkeypatch.setattr(safety, "check_output_dir", lambda d, s: Path(d))
+    real, stop = imaging.FileReader.pread, []
+
+    def pread(self, off, n):
+        if off < 100_000 < off + n:
+            raise OSError(5, "I/O error")
+        if off >= 200_000 and not stop:
+            stop.append([e.set() for e in jobs._stops.values()])
+        return real(self, off, n)
+    monkeypatch.setattr(imaging.FileReader, "pread", pread)
+    assert run("image", cid, eid)["status"] == "cancelled"
+    for _ in range(2):  # and when the finished copy is asked for again
+        r = run("image", cid, eid)["result"]
+        assert r["source_match"] is None and r["bad_bytes"] == 512 and len(r["limits"]) == 1 and "places" in r["limits"][0]
+
+
+@both_engines
+def test_a_changed_source_can_be_copied_anew(src, name):
+    """Plugged in between stop and start, a desktop mounts the disk and changes it. There was no way on from the refusal."""
+    cid, eid = add(src)
+    first = run("image", cid, eid, engine=name)["result"]["dest"]
+    old = Path(first).read_bytes()
+    src.write_bytes(os.urandom(400_000))
+    j = run("image", cid, eid, engine=name)
+    assert j["status"] == "failed" and j["message"].startswith("NameTaken")
+    j = run("image", cid, eid, engine=name, fresh=True)
+    new = j["result"]["dest"]
+    assert j["status"] == "done" and new != first and Path(new).read_bytes() == src.read_bytes() and Path(first).read_bytes() == old
+    db.ex("UPDATE jobs SET status='interrupted' WHERE id=?", (j["id"],))
+    c.post(f"/api/jobs/{j['id']}/resume")
+    assert jobs.wait(j["id"])["result"]["dest"] == new  # resumed: the same new file, not one more
+    assert run("image", cid, eid, engine=name)["result"]["dest"] == new
+
+
+@both_engines
+def test_a_stopped_copy_that_became_evidence_is_kept(src, name):
+    """Somebody registers the unfinished copy to look inside. It must not change, and the copy must still be possible."""
+    cid, eid = add(src)
+    dest = Path(run("image", cid, eid, engine=name)["result"]["dest"])
+    os.truncate(dest, 200_704)
+    if name == "dfc":
+        m = dest.with_name(dest.name + ".map.json")
+        m.write_text(json.dumps({**json.loads(m.read_text()), "phase": 1, "map": [[0, 200_704, "+"], [200_704, 400_000, "?"]]}))
+    else:
+        dest.with_name(dest.name + ".ddrescue.map").write_text("0x31000 ?\n0x0 0x31000 +\n0x31000 0x30A80 ?\n")
+    c.post(f"/api/cases/{cid}/evidence", json={"path": str(dest)})
+    before = sha(dest)
+    j = run("image", cid, eid, engine=name)
+    assert j["status"] == "done" and j["result"]["sha256"] == sha(src) and j["result"]["dest"] != str(dest) and sha(dest) == before
+
+
+@ddrescue
+def test_a_finished_ddrescue_copy_can_be_evidence(src):
+    cid, eid = add(src)
+    dest = run("image", cid, eid, engine="ddrescue")["result"]["dest"]
+    c.post(f"/api/cases/{cid}/evidence", json={"path": dest})
+    j = run("image", cid, eid, engine="ddrescue")
+    assert j["status"] == "done" and j["result"]["dest"] == dest and j["result"]["sha256"] == sha(src)
+
+
+def test_two_jobs_do_not_write_to_one_file(src, tmp_path, monkeypatch):
+    other = tmp_path / "other.img"
+    other.write_bytes(os.urandom(400_000))
+    (cid, eid), (cid2, eid2) = add(src), add(other)
+    real, together = imaging.FileReader.pread, threading.Event()
+    monkeypatch.setattr(imaging.FileReader, "pread", lambda self, off, n: (together.wait(5), real(self, off, n))[1])
+    dest = str(tmp_path / "same.dd")
+    first = jobs.submit("image", {"evidence_id": eid, "dest": dest}, cid)
+    while not Path(dest).exists():
+        time.sleep(0.01)
+    j = jobs.wait(jobs.submit("image", {"evidence_id": eid2, "dest": dest}, cid2))
+    together.set()
+    assert j["status"] == "failed" and jobs.wait(first)["result"]["sha256"] == sha(src) == sha(Path(dest))
+
+
+def test_a_hash_that_was_finished_during_the_copy_is_compared(src, monkeypatch):
+    """Imaging started right after registering: the first hash was still running, and the comparison was left out silently."""
+    cid, eid = add(src)
+    want = services.evidence(eid)["sha256"]
+    db.ex("UPDATE evidence SET sha256=NULL WHERE id=?", (eid,))
+    real = imaging.image
+    monkeypatch.setattr(imaging, "image", lambda *a, **k: (db.ex("UPDATE evidence SET sha256=? WHERE id=?", (want, eid)), real(*a, **k))[1])
+    assert run("image", cid, eid)["result"]["source_match"] is True
 
 
 def test_a_copy_with_gaps_has_no_hash_to_compare(src):

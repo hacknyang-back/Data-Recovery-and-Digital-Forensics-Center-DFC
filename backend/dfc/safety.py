@@ -152,9 +152,9 @@ def _mount_of(path):
     for line in MOUNTINFO.read_text(errors="surrogateescape").splitlines():
         left, _, right = line.partition(" - ")
         number, parent, _, _, at = left.split()[:5]
-        at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), at)
+        at, *right = (re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), x) for x in (at, *right.split(" ", 2)))
         if path == at or path.startswith(at.rstrip("/") + "/"):
-            inside[number] = (parent, at, right.split(" ", 2))
+            inside[number] = (parent, at, right)
     # Walk down from the top as the kernel does. The longest matching path would be wrong: a mount can be covered by a later one
     # on a folder above it.
     found, below = None, [n for n, (parent, _, _) in inside.items() if parent not in inside]

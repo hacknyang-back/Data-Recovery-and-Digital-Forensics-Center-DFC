@@ -3,6 +3,7 @@ import getpass
 import json
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -138,8 +139,13 @@ def _image(params, ctx):
     engine = params.get("engine") if not params.get("simulate_lab") else None
     if params.get("dest"):
         return _copy_to(Path(params["dest"]), engine, e, params, ctx)
+    if params.pop("fresh", None):  # not the file that is there: remember which, so that a resumed job goes on with the new one
+        params["leave"] = next(_copy_names(e, engine)).name
+        db.ex("UPDATE jobs SET params=? WHERE id=?", (json.dumps(params), ctx.id))
     kept = []
     for dest in _copy_names(e, engine):
+        if dest.name == params.get("leave"):
+            continue
         try:
             res, prov = _copy_to(dest, engine, e, params, ctx)
             return {**res, "kept": kept}, prov
@@ -152,8 +158,10 @@ def _copy_names(e, engine):
     neither may continue the other's copy. v0.3.1 gave both ev<N>.dd, which stays with the engine whose map lies beside it.
     After a copy that cannot be continued the next number is taken, and that one is the copy from then on."""
     shared = case_dir(e["case_id"]) / "images" / f"ev{e['id']}.dd"
-    if engine == "e01":
-        yield shared  # only the stem counts
+    if engine == "e01":  # never continued; only the stem counts
+        names = [shared, *(shared.with_name(f"ev{e['id']}.{n}.dd") for n in range(2, 1000))]
+        used = [x for x in names if x.with_suffix(".E01").exists()]
+        yield from names[names.index(used[-1]) if used else 0:]
         return
     own = lambda n: shared.with_name(f"ev{e['id']}.{'ddrescue' if engine == 'ddrescue' else 'dfc'}{n if n > 1 else ''}.dd")  # noqa: E731
     n = 0
@@ -169,7 +177,24 @@ def _copy_names(e, engine):
         yield own(n)
 
 
+_being_written, _writing_lock = set(), threading.Lock()
+
+
 def _copy_to(dest, engine, e, params, ctx):
+    """One job per file: two at once would mix two sources in it."""
+    key = str(dest.resolve())
+    with _writing_lock:
+        if key in _being_written:
+            raise imaging.NameTaken(f"다른 작업이 지금 이 파일에 쓰고 있습니다. 끝난 뒤에 다시 하세요 / another job is writing to this file: {dest.name}")
+        _being_written.add(key)
+    try:
+        return _copy_with(dest, engine, e, params, ctx)
+    finally:
+        with _writing_lock:
+            _being_written.discard(key)
+
+
+def _copy_with(dest, engine, e, params, ctx):
     dest = safety.check_output_file(dest, e["path"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     if engine == "e01":
@@ -182,18 +207,20 @@ def _copy_to(dest, engine, e, params, ctx):
         lost = adapters.ewf_unread(out)
         limits = [f"읽지 못해 비워 둔 섹터 {sum(n for _, n in lost):,}개 (LBA × 개수: {', '.join(f'{a}×{n}' for a, n in lost[:20])}"
                   f"{' …' if len(lost) > 20 else ''}) / {sum(n for _, n in lost):,} sectors could not be read and are empty in the image"] * bool(lost)
+        if not v["ok"]:
+            limits.append("ewfverify가 이 E01을 확인하지 못했습니다 / ewfverify could not verify this E01")
         return {"status": "done", "e01": e01, "verify": v, "source_md5": md5_src, "limits": limits,
                 "md5_match": bool(v["md5_stored"] and v["md5_stored"] == md5_src),
                 "size": os.path.getsize(e01)}, \
             engines.provenance("ewf_tools", " ".join(cmd) + " && " + " ".join(vcmd), e["sha256"])
     if engine == "ddrescue":
         ctx.progress(0.05, "GNU ddrescue running")
-        rmap, cmds, mapf = adapters.ddrescue_image(e["path"], dest)
+        rmap, cmds, mapf = adapters.ddrescue_image(e["path"], dest, tick=lambda p: ctx.progress(0.05 + 0.4 * p))
         h = disk.hash_file(dest)
-        st = {"size": os.path.getsize(dest), "map": rmap}
+        st = {"size": os.path.getsize(dest), "map": rmap, "partly_compared": adapters.partly_compared(dest)}
         res = {"status": "done", "sha256": h["sha256"], "map_file": mapf, **imaging.summary(st)}
         return {**res, "dest": str(dest), **_against_registered(res, e)}, \
-            engines.provenance("ddrescue", " && ".join(" ".join(c) for c in cmds), e["sha256"])
+            engines.provenance("ddrescue", " && ".join(" ".join(c) for c in cmds) or f"finished before: {dest}", e["sha256"])
     if not params.get("simulate_lab"):
         reader = imaging.FileReader(e["path"])
     else:  # lab images may carry simulated bad sectors from their manifest
@@ -212,9 +239,16 @@ def _copy_to(dest, engine, e, params, ctx):
 def _against_registered(res, e):
     """A complete copy must have the hash that the evidence was registered with. The last net under everything before it:
     another disk under the same name, a changed source. None: not comparable (unfinished, bad sectors, never hashed)."""
-    if res["status"] != "done" or res["bad_bytes"] or res["rescued"] != res["size"] or not e["sha256"]:
+    if res["status"] != "done":
         return {"source_match": None}
-    ok = res["sha256"] == e["sha256"]
+    want = evidence(e["id"])["sha256"]  # asked again: the first hash may have been finished in the meantime
+    if res["bad_bytes"] or res["rescued"] != res["size"] or not want:
+        return {"source_match": None, "limits": [
+            f"멈췄다가 이어서 한 복제본입니다. 앞서 복사한 부분은 앞쪽 8 MiB와 고르게 고른 약 {imaging.PLACES:,}곳만 지금의 원본과 비교했고, 읽지 못한 섹터가 있거나 "
+            "등록한 해시가 없어 전체를 확인하지 못했습니다. 그 사이에 원본을 바꿔 끼웠거나 저장 디스크에 오류가 있었다면 처음부터 다시 복제하세요 / "
+            f"this copy was stopped and continued. Of what was copied before, only the start and about {imaging.PLACES:,} places were compared with the "
+            "source, and there is no hash to check all of it: if the source was exchanged or the output disk had errors in between, make a new copy"] * res["partly_compared"]}
+    ok = res["sha256"] == want
     return {"source_match": ok, "limits": [] if ok else [
         "복제본의 SHA-256이 증거를 등록할 때의 값과 다릅니다. 그 뒤에 원본이 바뀌었거나 다른 디스크가 연결됐을 수 있습니다. 원본의 해시를 다시 확인하세요 / "
         "the copy does not have the SHA-256 that the evidence was registered with: the source changed since, or another disk is connected"]}

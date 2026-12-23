@@ -151,7 +151,7 @@ def test_files_taken_out_of_an_image_obey_the_same_rule(tmp_path, monkeypatch):
 @pytest.mark.skipif(not engines.detect("ewf_tools")["available"], reason="ewfacquire not installed")
 def test_an_e01_names_what_could_not_be_read(tmp_path, monkeypatch):
     img = tmp_path / "a.img"
-    img.write_bytes(os.urandom(100_000))
+    img.write_bytes(os.urandom(102_400))
     cid = c.post("/api/cases", json={"name": "e01"}).json()["id"]
     eid = add(cid, img)
     assert run("image", cid, evidence_id=eid, engine="e01", dest=str(tmp_path / "x.dd"))["gaps"] == 0

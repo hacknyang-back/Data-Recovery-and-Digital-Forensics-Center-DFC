@@ -444,6 +444,9 @@ export function ImagingPage() {
         </Panel>
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
+        {job?.status === "failed" && job.message?.startsWith("NameTaken") && <p className="row small">
+          <button className="btn ghost small" onClick={() => submit("image", { ...job.params, fresh: true })}><Icon name="imaging" />{t("새 파일로 처음부터 복제", "Copy anew to a new file")}</button>
+          <span className="muted">{t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>}
         {r && r.e01 && <Panel title={t("E01 결과", "E01 result")} icon="evidence" right={r.verify?.ok && r.md5_match ? <span className="chip ok"><Icon name="check" />{t("검증 통과", "verified")}</span> : <span className="chip bad">{t("검증 실패", "verification failed")}</span>}>
           <div className="row" style={{ alignItems: "flex-start", gap: 18 }}><Cat mood={r.verify?.ok && r.md5_match ? "found" : "lost"} size={64} />
             <KV rows={[[t("파일", "File"), <span className="mono">{r.e01}</span>], [t("크기(압축)", "Size (compressed)"), fmtBytes(r.size)],

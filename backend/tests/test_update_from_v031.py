@@ -6,7 +6,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, db, engines, jobs, services
+from dfc import api, db, engines, imaging, jobs, services
 
 c = TestClient(api.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
 SIZE = 400 * 512
@@ -79,6 +79,23 @@ def test_an_interrupted_ddrescue_copy_is_continued_in_its_file(case):
     assert r["dest"] == str(old) and r["sha256"] == sha(src) and r["bad_bytes"] == 0
     assert copy(cid, eid, "ddrescue")["dest"] == str(old)
     assert copy(cid, eid)["dest"] == str(old.with_name(f"ev{eid}.dfc.dd")) and sha(old) == sha(src)  # the other engine keeps off
+
+
+@ddrescue
+def test_a_ddrescue_copy_is_continued_on_a_disk_that_got_worse(case, monkeypatch):
+    """ddrescue never took a short read for a complete one. A place that can no longer be read is no reason to give up a good copy."""
+    cid, eid, src, old = case
+    old.write_bytes(src.read_bytes()[:102_400])
+    old.with_name(old.name + ".ddrescue.map").write_text("0x00019000 ? 1\n0x00000000 0x00019000 +\n0x00019000 0x00019000 ?\n")
+    real = imaging.FileReader.pread
+
+    def pread(self, off, n):
+        if off < 5_000 < off + n:
+            raise OSError(5, "I/O error")
+        return real(self, off, n)
+    monkeypatch.setattr(imaging.FileReader, "pread", pread)
+    r = copy(cid, eid, "ddrescue")
+    assert r["dest"] == str(old) and r["sha256"] == sha(src)
 
 
 @ddrescue
