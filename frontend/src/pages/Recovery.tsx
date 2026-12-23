@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { area } from "../areas";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtBytes, fmtTs, JobBar, Learn, useApi, useCase, useEngines, useSubmit, useT } from "../lib";
+import { api, CopyAnew, CopyNotes, fmtBytes, fmtTs, JobBar, Learn, useApi, useCase, useEngines, useSubmit, useT } from "../lib";
 import { Drawer, Empty, Grade, GRADE_TEXT, KV, Lens, NeedEvidence, Page, Panel, Seg, Split, Stat, useDebounced, VTable } from "../ui";
 import { BlockMap, HexView, MapLegend, PartitionBar, RecoverMeter, SectorMap, useBlockMap, ZoomToggle } from "../viz";
 
@@ -397,15 +397,6 @@ export function MediaPage() {
 }
 
 /* ============================================================== Imaging */
-/** What the finished copy does not cover, and older copies that were left as they are. */
-function CopyNotes({ r }: { r: any }) {
-  const { t } = useT();
-  return <>
-    {(r.limits ?? []).map((x: string) => <p key={x} className="small"><span className="chip bad"><Icon name="alert" />{t("확인 필요", "Check this")}</span> {x}</p>)}
-    {(r.kept ?? []).map((x: string) => <p key={x} className="small"><span className="chip warn"><Icon name="info" />{t("이전 복제본은 그대로 두고 새로 복제함", "older copy kept, copied anew")}</span> {x}</p>)}
-  </>;
-}
-
 export function ImagingPage() {
   const { t } = useT();
   const { ev, c } = useCase();
@@ -444,9 +435,7 @@ export function ImagingPage() {
         </Panel>
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
-        {job?.status === "failed" && job.message?.startsWith("NameTaken") && <p className="row small">
-          <button className="btn ghost small" onClick={() => submit("image", { ...job.params, fresh: true })}><Icon name="imaging" />{t("새 파일로 처음부터 복제", "Copy anew to a new file")}</button>
-          <span className="muted">{t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>}
+        <CopyAnew job={job} submit={submit} />
         {r && r.e01 && <Panel title={t("E01 결과", "E01 result")} icon="evidence" right={r.verify?.ok && r.md5_match ? <span className="chip ok"><Icon name="check" />{t("검증 통과", "verified")}</span> : <span className="chip bad">{t("검증 실패", "verification failed")}</span>}>
           <div className="row" style={{ alignItems: "flex-start", gap: 18 }}><Cat mood={r.verify?.ok && r.md5_match ? "found" : "lost"} size={64} />
             <KV rows={[[t("파일", "File"), <span className="mono">{r.e01}</span>], [t("크기(압축)", "Size (compressed)"), fmtBytes(r.size)],

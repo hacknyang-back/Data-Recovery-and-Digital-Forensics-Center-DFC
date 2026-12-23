@@ -440,6 +440,42 @@ def test_an_unplugged_disk_is_noticed_in_the_second_pass_too(src, tmp_path):
     assert r["bad_bytes"] == 0 and r["sha256"] == sha(src)
 
 
+@pytest.mark.parametrize("made_by", ["this version", "v0.3.1"])
+def test_a_copy_without_the_end_of_the_disk_says_so_and_goes_on(tmp_path, monkeypatch, made_by):
+    """An image file on a disk that hangs, behind a program that answers from its own memory (ntfs-3g): it looks like a disk with a
+    dead end. The copy was called finished, and starting again gave the same one back."""
+    src = tmp_path / "src.img"
+    src.write_bytes(os.urandom(3 << 20))
+    cid, eid = add(src)
+    real, asked = imaging.FileReader.pread, []
+
+    def pread(self, off, n):
+        if off + n > 1 << 20:
+            asked.append(off)
+            raise OSError(5, "I/O error")
+        return real(self, off, n)
+    monkeypatch.setattr(imaging.FileReader, "pread", pread)
+    j = run("image", cid, eid)
+    assert j["status"] == "done" and j["result"]["bad_bytes"] == 2 << 20 and "start again" in j["result"]["limits"][0]
+    dest = Path(j["result"]["dest"])
+    if made_by == "v0.3.1":
+        m = dest.with_name(dest.name + ".map.json")
+        m.write_text(json.dumps({k: v for k, v in json.loads(m.read_text()).items() if k != "source"}))
+    asked.clear()
+    again = run("image", cid, eid)["result"]  # still dead: the same copy, without asking for all of it again
+    assert again["sha256"] == j["result"]["sha256"] and len(again["limits"]) == 1 and len(asked) <= 3
+    monkeypatch.setattr(imaging.FileReader, "pread", real)
+    r = run("image", cid, eid)["result"]
+    assert r["dest"] == str(dest) and r["bad_bytes"] == 0 and r["source_match"] is True and not r["limits"]
+
+
+@pytest.mark.parametrize("rows, end", [([[0, 4 << 20, "+"]], 0), ([[0, 1 << 20, "+"], [1 << 20, 4 << 20, "B"]], 3 << 20),
+                                       ([[0, 1 << 20, "+"], [1 << 20, 2 << 20, "-"], [2 << 20, 4 << 20, "B"]], 3 << 20),
+                                       ([[0, 1 << 20, "B"], [1 << 20, 4 << 20, "+"]], 0), ([[0, 4 << 20, "B"]], 4 << 20)])
+def test_the_part_at_the_end_that_was_not_read(rows, end):
+    assert imaging.summary({"size": 4 << 20, "map": rows})["unread_end"] == end
+
+
 @pytest.mark.parametrize("serial", [None, "DOCK"])
 @pytest.mark.parametrize("start", ["different", "blank", "same first sector, different files", "erased flash"])
 def test_another_disk_is_noticed_whatever_the_dock_says(src, device, serial, start):
@@ -488,6 +524,26 @@ def test_a_place_that_failed_since_does_not_end_the_copy(src, device, start):
     with pytest.raises(safety.SafetyError, match="cannot be read"):
         device(first, "A1", reader=Dead)
     assert device(first, "A1", reader=Weaker) == "done" and device.out.read_bytes() == first
+
+
+@pytest.mark.parametrize("serial", ["A1", "B2"], ids=["same dock", "another dock"])
+@pytest.mark.parametrize("dead", [9, 20])
+def test_a_disk_whose_start_has_died_since(src, device, serial, dead):
+    """The rest is as it was. The first places asked were all in the dead part, and the copy could never be continued."""
+    first, other, places = os.urandom(24 << 20), os.urandom(24 << 20), []
+
+    class Weaker(imaging.FileReader):
+        def pread(self, off, n):
+            if off < dead << 20:
+                raise OSError(5, "I/O error")
+            places.append(off) if n == imaging.PIECE else None
+            return super().pread(off, n)
+    assert device(first, "A1", stop=350) == "paused"
+    with pytest.raises(imaging.NameTaken):
+        device(other, serial, stop=9999, reader=Weaker)
+    places.clear()
+    assert device(first, serial, stop=9999, reader=Weaker) == "done" and device.out.read_bytes() == first
+    assert len(places) > 1, places  # one place that is the same would be weak evidence
 
 
 def test_comparing_a_long_blank_copy_can_be_stopped(src, device):
@@ -606,6 +662,26 @@ def test_a_changed_source_can_be_copied_anew(src, name):
 
 
 @both_engines
+def test_the_copy_of_the_right_disk_is_found_again(src, name):
+    """"New file" was pressed while the wrong disk was connected. Only the newest file was looked at, so the first copy, hours of
+    work on a failing disk, could not be continued any more."""
+    cid, eid = add(src)
+    right, wrong = src.read_bytes(), os.urandom(400_000)
+    first = run("image", cid, eid, engine=name)["result"]["dest"]
+    src.write_bytes(wrong)
+    other = run("image", cid, eid, engine=name, fresh=True)["result"]["dest"]
+    src.write_bytes(right)
+    j = run("image", cid, eid, engine=name)
+    assert j["status"] == "done" and j["result"]["dest"] == first and Path(first).read_bytes() == right
+    src.write_bytes(wrong)
+    assert run("image", cid, eid, engine=name)["result"]["dest"] == other and Path(other).read_bytes() == wrong
+    src.write_bytes(os.urandom(400_000))  # a third one: neither
+    j = run("image", cid, eid, engine=name)
+    assert j["status"] == "failed" and j["message"].startswith("NameTaken")
+    assert Path(first).read_bytes() == right and Path(other).read_bytes() == wrong
+
+
+@both_engines
 def test_a_stopped_copy_that_became_evidence_is_kept(src, name):
     """Somebody registers the unfinished copy to look inside. It must not change, and the copy must still be possible."""
     cid, eid = add(src)
@@ -644,6 +720,55 @@ def test_two_jobs_do_not_write_to_one_file(src, tmp_path, monkeypatch):
     j = jobs.wait(jobs.submit("image", {"evidence_id": eid2, "dest": dest}, cid2))
     together.set()
     assert j["status"] == "failed" and jobs.wait(first)["result"]["sha256"] == sha(src) == sha(Path(dest))
+
+
+@both_engines
+def test_deleting_an_older_copy_changes_nothing(src, name):
+    """To make room. The numbers were counted up to the first one that is missing, and the newest copy was forgotten."""
+    cid, eid = add(src)
+    dest = [Path(run("image", cid, eid, engine=name, fresh=i > 0)["result"]["dest"]) for i in range(3)]
+    for f in dest[1].parent.glob(dest[1].name + "*"):
+        f.unlink()
+    assert run("image", cid, eid, engine=name)["result"]["dest"] == str(dest[2])
+    assert run("image", cid, eid, engine=name, fresh=True)["result"]["dest"] not in map(str, dest)
+
+
+def test_new_file_pressed_twice_makes_one_file(src, monkeypatch):
+    """The second press took the file of the first for an old copy, and a failing disk was read twice at the same time."""
+    cid, eid = add(src)
+    first = Path(run("image", cid, eid)["result"]["dest"])
+    real, go = imaging.FileReader.pread, threading.Event()
+    monkeypatch.setattr(imaging.FileReader, "pread", lambda self, off, n: (go.wait(5), real(self, off, n))[1])
+    j = jobs.submit("image", {"evidence_id": eid, "fresh": True}, cid)
+    while not first.with_name(f"ev{eid}.dfc.dd").exists():
+        time.sleep(0.01)
+    second = run("image", cid, eid, fresh=True)
+    plain = run("image", cid, eid)
+    go.set()
+    assert jobs.wait(j)["status"] == "done" and "another job" in second["message"] and "another job" in plain["message"]
+    assert not any(x["message"].startswith("NameTaken") for x in (second, plain))  # there is nothing to decide, only to wait
+    assert sorted(p.name for p in first.parent.glob("*.dd")) == [f"ev{eid}.dd", f"ev{eid}.dfc.dd"]
+
+
+def test_a_file_name_of_your_own_and_a_new_file_exclude_each_other(src, tmp_path):
+    cid, eid = add(src)
+    j = run("image", cid, eid, dest=str(tmp_path / "mine.dd"), fresh=True)
+    assert j["status"] == "failed" and "another name" in j["message"] and not (tmp_path / "mine.dd").exists()
+
+
+@pytest.mark.skipif(not engines.detect("ewf_tools")["available"], reason="ewf-tools not installed")
+def test_an_e01_can_be_made_during_a_copy(src, monkeypatch):
+    """They share the stem of the name, not the file."""
+    cid, eid = add(src)
+    real, go = imaging.FileReader.pread, threading.Event()
+    monkeypatch.setattr(imaging.FileReader, "pread", lambda self, off, n: (go.wait(5), real(self, off, n))[1])
+    j = jobs.submit("image", {"evidence_id": eid}, cid)
+    while not (services.case_dir(cid) / "images" / f"ev{eid}.dd").exists():
+        time.sleep(0.01)
+    e01 = run("image", cid, eid, engine="e01")
+    go.set()
+    assert e01["status"] == "done", e01
+    assert jobs.wait(j)["status"] == "done"
 
 
 def test_a_hash_that_was_finished_during_the_copy_is_compared(src, monkeypatch):

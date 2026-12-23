@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, engines, jobs, labfactory, safety, services
+from dfc import api, engines, imaging, jobs, labfactory, safety, services
 from dfc.engines import adapters
 
 c = TestClient(api.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
@@ -300,9 +300,9 @@ def attach(undo, *args):
     return r.stdout.strip()
 
 
-def mount(undo, dev, at):
+def mount(undo, dev, at, *opts):
     at.mkdir()
-    if subprocess.run(["mount", dev, str(at)], capture_output=True).returncode:
+    if subprocess.run(["mount", *opts, dev, str(at)], capture_output=True).returncode:
         pytest.skip("this kernel cannot mount it")
     undo.append(["umount", str(at)])
 
@@ -367,3 +367,58 @@ def test_an_output_disk_that_loses_data_later(tmp_path, undo, engine):
     j = jobs.wait(c.post("/api/jobs", json={"kind": "image", "case_id": cid, "params": {
         "evidence_id": r["id"], "engine": engine or None, "dest": str(at / "copy.dd")}}).json()["id"])
     assert j["status"] == "failed", j
+
+
+@pytest.mark.parametrize("ends", ["disappears", "hangs", "hangs in the second pass"])
+@pytest.mark.parametrize("source", ["an image file on it", "the disk", "the disk, mounted"])
+def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, source, ends):
+    """Linux keeps what it has read. Places that were read before "answered" after the disk had been pulled out, so the rest was
+    marked as bad and the copy was called finished."""
+    stick, at, out = tmp_path / "stick.img", tmp_path / "usb", tmp_path / "o.dd"
+    with open(stick, "wb") as f:
+        f.truncate(40 << 20)
+    made("mkfs.ext4", "-q", str(stick))
+    dev = attach(undo, stick)
+    mount(undo, dev, at)
+    (at / "case.dd").write_bytes(os.urandom(24 << 20))
+    made("umount", str(at))
+    made("mount", "-o", "ro", dev, str(at))
+    if source == "the disk":
+        made("umount", str(at))
+        undo.pop()
+    src = at / "case.dd" if source.startswith("an image") else Path(dev)
+    data, want = stick.read_bytes(), sha(src)
+
+    def pull():
+        os.truncate(stick, 0)
+        if ends == "disappears":
+            made("losetup", "-c", dev)
+
+    class Pulled(imaging.FileReader):
+        gone = False
+
+        def pread(self, off, n):
+            if not self.gone and (n == 512 if "second" in ends else off >= 12 << 20):
+                self.gone = True
+                pull()
+                os.posix_fadvise(self.fd, 12 << 20, 0, os.POSIX_FADV_DONTNEED)  # the rest has not been read yet
+            if off == 1 << 20 and not self.gone:
+                raise OSError(5, "I/O error")  # one bad block for the second pass
+            return super().pread(off, n)
+
+    def copy(reader):
+        try:
+            return imaging.image(reader, out, src)
+        finally:
+            reader.close()
+    try:
+        with pytest.raises(OSError, match="no longer answers"):
+            copy(Pulled(src))
+    finally:
+        stick.write_bytes(data)
+        made("losetup", "-c", dev)
+    if source.startswith("an image"):
+        made("umount", str(at))
+        made("mount", "-o", "ro", dev, str(at))
+    r = copy(imaging.FileReader(src))
+    assert r["bad_bytes"] == 0 and r["sha256"] == want == sha(src)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Cat, type Mood } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtBytes, JobBar, Md, useApi, useCase, useJob, useSt, useT } from "../lib";
+import { api, CopyAnew, CopyNotes, fmtBytes, JobBar, Md, useApi, useCase, useJob, useSt, useT } from "../lib";
 import { Empty, Grade, GRADE_TEXT, Lens, Page, Panel, Steps, Tabs } from "../ui";
 
 const ROUTE: Record<string, string> = { concepts: "edu/learn", visuals: "edu/visual", practice: "edu/practice", scenarios: "edu/investigation",
@@ -182,8 +182,9 @@ function Wizard({ w }: { w: any }) {
             {step === "check" && tri.data && <div className="stack">
               <ul style={{ margin: 0, paddingLeft: 18 }}>{tri.data.facts.map((f: any, k: number) => <li key={k}>{tt(f)}</li>)}</ul>
               <p style={{ margin: 0 }}><b>{t("추천 순서", "Recommended order")}</b>: {tri.data.steps.map((s: any) => s.do).join(" → ")}</p></div>}
-            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} />
-              {job?.status === "done" && <p className="chip ok">{t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}</>}
+            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
+              {job?.status === "done" && <CopyNotes r={job.result} />}
+              {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}</>}
             {step === "scan" && w.scan === "deleted" && <p style={{ margin: 0, fontSize: 16 }}>{del.loading ? t("찾는 중…", "Scanning…") : <>{t("지워진 사진", "Deleted pictures found")}: <b style={{ fontSize: 22 }}>{photos.length}</b></>}</p>}
             {step === "scan" && w.scan === "partition" && <><button className="btn" onClick={() => run("partition_scan", { evidence_id: ev })}><Icon name="search" />{t("사라진 파티션 찾기", "Find lost partitions")}</button><JobBar job={job} />
               {job?.status === "done" && <ul>{job.result.candidates.map((c: any, k: number) => <li key={k}>{c.fs} — {t("시작 위치", "starts at")} LBA {c.start_lba}, {c.opens ? t(`파일 ${c.preview_files}개가 보여요`, `${c.preview_files} entries visible`) : t("열리지 않아요", "does not open")}</li>)}</ul>}</>}

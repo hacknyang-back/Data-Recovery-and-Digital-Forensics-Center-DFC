@@ -3,6 +3,7 @@ resumable JSON map. Uses ddrescue itself when installed (adapter), else this bui
 import hashlib
 import json
 import os
+import random
 import time
 from pathlib import Path
 
@@ -44,6 +45,11 @@ class NotContinued(safety.SafetyError):
 class NameTaken(safety.SafetyError):
     """The file at the destination belongs to something else, and only the user can tell whether to go on under a new name
     (the job parameter `fresh`)."""
+
+
+class Busy(safety.SafetyError):
+    def __init__(self, name):
+        super().__init__(f"다른 작업이 지금 이 파일에 쓰고 있습니다. 끝난 뒤에 다시 하세요 / another job is writing to this file: {name}")
 
 
 class _Stopped(Exception):
@@ -101,6 +107,9 @@ class FileReader:
 
     def pread(self, off, n):
         return os.pread(self.fd, n, off)
+
+    def fileno(self):
+        return self.fd
 
     def close(self):
         if self.fd is not None:
@@ -165,12 +174,9 @@ def _blank(b):
     return b.count(b[:1]) == len(b)  # empty, erased or formatted: alike on every disk
 
 
-def _is_other_disk(reader, dest, rows, tick):
-    """Compare what was copied with the disk that is there now. /dev/sdb is whatever was plugged in last, two sticks of one model
-    have the same size, and a USB dock may report its own serial number for every disk. A failing disk should not be read all
-    over again, so this takes the start (partition table, volume ids) and places spread over the rest, blank ones too. When
-    nothing but blank areas could be compared, everything that was copied is."""
-    good = [(a, b) for a, b, s in rows if s == "+" and a < b]
+def _samples(good):
+    """Places spread over what was copied, blank ones too, and the start (partition table, volume ids). The places come in no
+    order: where a part of the disk has died since, the first few already reach the rest."""
     head, left = [], HEAD
     for a, b in good:
         if left > 0:
@@ -178,32 +184,43 @@ def _is_other_disk(reader, dest, rows, tick):
             left -= b - a
     step = max(PIECE, sum(b - a for a, b in good) // PLACES // SECTOR * SECTOR)
     places = [(at, min(b, at + PIECE)) for a, b in good for at in range(a, b, step)]
-    other, told, _ = _compare(reader, dest, head + places, tick)
-    return other or bool(good) and not told and _compare(reader, dest, good, tick)[0]
+    random.Random(0).shuffle(places)
+    return places + head
 
 
-def _compare(reader, dest, ranges, tick):
+def _is_other_disk(reader, dest, good, tick):
+    """Compare what was copied with the disk that is there now. /dev/sdb is whatever was plugged in last, two sticks of one model
+    have the same size, and a USB dock may report its own serial number for every disk. A failing disk should not be read all
+    over again, so this takes samples. When nothing but blank areas could be compared, everything that was copied is."""
+    other, told, _ = _compare(reader, dest, _samples(good), tick)
+    return other or bool(good) and not told and _compare(reader, dest, good, tick, known=True)[0]
+
+
+def _compare(reader, dest, ranges, tick, known=False):
     """(a place differs, a place that holds data is the same, every place was asked). One that cannot be read now tells nothing,
-    and after many of those nothing more is asked of the disk."""
-    done, total, answers, told = 0, sum(b - a for a, b in ranges) or 1, [], False
+    and after many of those nothing more is asked of the disk, later while few have answered. An error when none has, unless some
+    did before (`known`)."""
+    done, total, answered, failed, told = 0, sum(b - a for a, b in ranges) or 1, 0, 0, False
     pieces = ((at, min(b, at + (1 << 20))) for a, b in ranges for at in range(a, b, 1 << 20))
     with open(dest, "rb") as f:
         forget(f)
         for a, b in pieces:
-            if answers.count(None) >= FAILS:
+            if failed >= (FAILS if known or answered >= FAILS else 4 * FAILS):
                 break
             tick(done / total)
             done += b - a
             f.seek(a)
             ours = f.read(b - a)
-            answers.append(_same(reader, a, ours))
-            if answers[-1] is False:
+            same = _same(reader, a, ours)
+            if same is False:
                 return True, told, False
-            told = told or bool(answers[-1]) and not _blank(ours)
-    if answers and not any(answers):
+            answered += same is not None
+            failed += same is None
+            told = told or bool(same) and not _blank(ours)
+    if failed and not answered and not known:
         raise safety.SafetyError("원본을 읽을 수 없어 복제하던 그 디스크인지 확인할 수 없습니다. 연결을 확인하세요 / "
                                  "the source cannot be read: nobody can tell whether it is the disk this copy belongs to")
-    return False, told, answers.count(None) < FAILS
+    return False, told, failed < FAILS
 
 
 def _has_gaps(reader, dest, rows, tick):
@@ -241,10 +258,10 @@ def check_same_source(saved, source_path, reader, dest, rows, tick=lambda part: 
     elif not saved and short_reads:
         other = _has_gaps(reader, dest, rows, tick)
     elif saved and device and len({saved.get("serial"), now["serial"]} - {None}) < 2:
-        other = _is_other_disk(reader, dest, rows, tick)
+        other = _is_other_disk(reader, dest, copied, tick)
         partly = not other
     else:  # another serial number can be another USB adapter, another time a file that was moved: only all of the content tells
-        other, _, all_asked = _compare(reader, dest, copied, tick)
+        other, _, all_asked = _compare(reader, dest, _samples(copied) + copied, tick)
         partly = not all_asked
     if other and not saved:
         raise NotContinued(name, "v0.3.1에서 만든 복제본이 지금 연결된 원본과 다릅니다. 빠진 곳이 있거나 다른 디스크의 복제본입니다",
@@ -314,6 +331,9 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
             return {"status": "paused", **summary(state)}
         left = {t for _, _, t in state["map"]}  # the map counts, whatever phase it names
         state["phase"] = 1 if "?" in left else min(state["phase"], 2) if "-" in left else state["phase"]
+        end = unread_end(state)
+        if state["phase"] == 3 and end and _answers(reader, (size - end, size - end // 2, size - 1)):
+            state["phase"], state["map"] = 1, [r for r in state["map"] if r[1] <= size - end] + [[size - end, size, "?"]]
         if partly and state["phase"] < 3:  # noted in the map: it stays true for the finished copy
             state["partly_compared"] = True
     else:  # no map yet, or the image itself was deleted: start over
@@ -344,14 +364,36 @@ def keep_evidence(dest):
         raise NotContinued(Path(dest).name, "증거로 등록한 파일이라 더 쓰지 않습니다", "it is registered as evidence and stays as it is") from None
 
 
-def _answers(reader, at):
-    """Whether a place that was read before can be read now, from the disk and not from memory."""
+def unread_end(state):
+    """How much is missing at the end, when it is too much for a few bad sectors: the source may have been gone from there on."""
+    read = max((b for _, b, s in state["map"] if s == "+"), default=0)
+    return state["size"] - read if state["size"] - read >= 1 << 20 else 0
+
+
+def _in_memory(reader, at):
+    """Whether Linux can give this place without asking the disk. False too where nobody can tell."""
     try:
-        if getattr(reader, "fd", None) is not None and hasattr(os, "posix_fadvise"):
-            os.posix_fadvise(reader.fd, at, 1, os.POSIX_FADV_DONTNEED)
-        return bool(reader.pread(at // SECTOR * SECTOR, SECTOR))
-    except OSError:
+        return bool(os.preadv(reader.fileno(), [bytearray(SECTOR)], at, os.RWF_NOWAIT))
+    except (AttributeError, OSError):
         return False
+
+
+def _answers(reader, places):
+    """Whether any of the places that were read before can still be read. From the disk: what was read once is in memory, and that
+    goes on "answering" for a disk that is gone. A place that stays there (a mounted file system keeps some) tells nothing."""
+    if hasattr(reader, "fileno"):
+        forget(reader)
+    failed = False
+    for at in (p // SECTOR * SECTOR for p in places):
+        from_memory = _in_memory(reader, at)
+        try:
+            data = reader.pread(at, SECTOR)
+        except OSError:
+            data = b""
+        if data and not from_memory:
+            return True
+        failed = failed or not data
+    return not failed
 
 
 def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop):
@@ -387,8 +429,8 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
             new.append([a, b, s])
             state["map"] = _merge(new)
 
-        def done_bytes():
-            return sum(y - x for x, y, t in state["map"] if t != "?")
+        def done_bytes(but="?"):
+            return sum(y - x for x, y, t in state["map"] if t not in but)
 
         def copy(off, n, failed):
             """Only a failed read says something about the source. A failed write (disk full) ends the job."""
@@ -408,13 +450,13 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
             """Failed reads count as bad sectors only while the disk still gives what it gave before. An unplugged one fails everywhere."""
             nonlocal asked
             good = [(x, y) for x, y, t in state["map"] if t == "+"]
-            if doubtful and good and not any(_answers(reader, at) for at in {
+            if doubtful and good and not _answers(reader, {
                     x + (y - x - 1) * n // 7 for x, y in good[::max(1, len(good) // 3)] for n in (0, 3, 7)}):
                 for x, y, t in doubtful:
                     mark(x, y, t)
                 doubtful.clear()
                 save()
-                raise OSError(f"원본이 더는 응답하지 않습니다. 연결을 확인하고 다시 시작하면 이어서 복제합니다. 지금까지 {done_bytes():,} / {size:,}바이트를 "
+                raise OSError(f"원본이 더는 응답하지 않습니다. 연결을 확인하고 다시 시작하면 이어서 복제합니다. 지금까지 {done_bytes('?-B'):,} / {size:,}바이트를 "
                               f"{dest.name}에 저장했습니다 / the source no longer answers: check the connection and start again to go on")
             doubtful.clear()
             asked = time.monotonic()
@@ -456,4 +498,5 @@ def summary(state):
     bad = [(x, y) for x, y, t in state["map"] if t in "B-"]
     return {"size": state["size"], "rescued": sum(y - x for x, y, t in state["map"] if t == "+"),
             "partly_compared": bool(state.get("partly_compared")), "bad_bytes": sum(y - x for x, y in bad), "bad_sectors": [[x // SECTOR, -(-(y - x) // SECTOR)] for x, y in bad],
+            "unread_end": unread_end(state),
             "map": state["map"]}
