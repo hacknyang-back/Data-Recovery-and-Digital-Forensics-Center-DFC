@@ -4,7 +4,9 @@ v0.4.0(2026-12-25) 기준입니다. 순서는 위험이 큰 것부터 정했고 
 
 ## 0. 지금: v0.4.0 마무리
 
-Linux판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다([대조표](MERGE_0.4.0.md)). Linux 전체 시험을 통과해 Linux 파일을 먼저 발행합니다. Windows ZIP을 더하는 일과 DFC의 라이선스를 정하는 일이 남았습니다([NEXT_0.4.0](NEXT_0.4.0.md)).
+Linux판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다([대조표](MERGE_0.4.0.md)). Linux 파일과 Windows ZIP, 엔진 소스 묶음을 모두 [v0.4.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에 올렸습니다. DFC의 라이선스를 정하는 일이 남았습니다([NEXT_0.4.0](NEXT_0.4.0.md)).
+
+ZIP을 만들다가 새로 받은 저장소에서는 엔진 소스 묶음을 만들 수 없다는 것을 알았고, 같은 날 고쳤습니다(`517cb8f`, [어떻게 찾고 고쳤나](DEVLOG.md#2026-12-25-windows-zip을-더하고-빌드-결함-하나를-고침)). 이미 올린 파일에는 영향이 없고, 새 버전은 내지 않습니다.
 
 ## 1. 그다음: 실제 장비에서 확인
 

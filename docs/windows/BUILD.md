@@ -37,5 +37,7 @@ node "$dev\playwright\node_modules\playwright\cli.js" install chromium
 ## 공개 배포 전에 필요한 것
 
 - **코드 서명.** 지금은 서명이 없다. 인터넷에서 받은 사용자는 SmartScreen이나 "게시자를 확인할 수 없음" 경고를 본다.
-- **엔진 소스 함께 제공.** GPL 엔진을 배포하므로 `-Sources`로 만든 소스 묶음을 ZIP과 같은 곳에 올려야 한다.
+- **엔진 소스 함께 제공.** GPL 엔진을 배포하므로 `-Sources`로 만든 소스 묶음을 ZIP과 같은 곳에 올려야 한다. Cygwin 패키지의 소스는 엔진을 설치할 때
+  받은 목록(`tools\dl\cygpkgs` 안의 `setup.ini`)으로 찾으므로 이 폴더를 지우지 않는다. 지웠다면 `tools\dev\cygwin`과 `tools\win\dfc-tools`를 지우고
+  `fetch-tools.ps1 -Build`부터 다시 한다. 새 목록만 따로 받으면 설치한 버전이 없을 수 있다.
 - **DFC 자체의 라이선스.** 저장소에 LICENSE 파일이 없다. 공개 배포 조건은 소유자가 정해야 한다.

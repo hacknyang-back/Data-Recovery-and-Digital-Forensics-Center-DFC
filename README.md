@@ -42,7 +42,7 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
 ## v0.4.0: 두 판을 하나로
 
 > [!IMPORTANT]
-> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일을 먼저 올렸고, Windows ZIP은 같은 릴리스에 곧 더합니다.
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.4.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에 있습니다.
 
 따로 고쳐 온 Ubuntu판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다. v0.3.1과 v0.3.2의 사건과 진행 기록을 그대로 엽니다. 긴 한글 파일 이름 복구, 상한과 시간대 가정의 표시, 큰 사건의 속도처럼 Windows판에서 고친 것이 Ubuntu판에도 들어왔습니다([CHANGELOG](CHANGELOG.md)). 합치면서 한쪽에만 있던 수정을 모두 대조했습니다. [무엇이 어디에 있는지](docs/MERGE_0.4.0.md) · [갈라진 두 판을 합칠 때 배운 것](docs/LESSONS_v0.4.0.md) · [남은 일](docs/NEXT_0.4.0.md)
 
@@ -175,9 +175,9 @@ git checkout <새 버전 태그>
 
 ## Windows판
 
-> ZIP은 아직 올리지 않았습니다. v0.4.0 릴리스에 곧 더합니다. 그 전에는 소스에서 직접 만들 수 있습니다. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
+> [v0.4.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에서 `HackNyang-DFC-0.4.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
 
-같은 저장소에서 Windows 10/11 x64용 포터블판을 개발하고 있습니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
+Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
 
 [만드는 방법](docs/windows/BUILD.md) · [설치와 사용](docs/windows/INSTALLATION.md) · [엔진 호환표](docs/windows/ENGINE_COMPATIBILITY.md) · [시험 결과와 한계](docs/windows/VERIFICATION.md) · [로드맵](docs/windows/ROADMAP.md) · [작업 정리](docs/windows/WORKLOG-2026-12-23.md)
 
@@ -225,7 +225,7 @@ v0.4.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_R
 | 교육 센터 6개 | 3 (Practice, Easy, Investigation) | 2 (Learning, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
 
 다음 순서(확정된 일정은 아닙니다). 전체 계획은 [로드맵](docs/ROADMAP.md)에, 지금까지 한 일은 [개발 기록](docs/DEVLOG.md)에 있습니다.
-1. v0.4.0 릴리스에 Windows ZIP 더하기, DFC의 라이선스 정하기([할 일](docs/NEXT_0.4.0.md))
+1. DFC의 라이선스와 Windows판 코드 서명 정하기([할 일](docs/NEXT_0.4.0.md))
 2. 실제 물리 디스크와 USB, 실제 LVM·LUKS·RAID에서 복제와 원본 보호 확인
 3. 알고 있는 결함: NTFS 파티션이 두 개인 이미지의 같은 이름 파일, 잘린 PCAP
 4. 깨끗한 Ubuntu 24.04 설치 확인, 10 GB 이상 이미지 성능 시험
