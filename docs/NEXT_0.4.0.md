@@ -23,7 +23,7 @@ cd backend && sudo ../.venv/bin/python -m pytest -q tests/test_linux.py
 
 | 검사 | 기대값 | 근거 |
 | --- | --- | --- |
-| pytest | **실패 0.** 공개 표본과 Playwright까지 있으면 통과 345, 건너뜀 89 안팎 | 합치기 전 Windows 브랜치가 Linux에서 334 통과, 73 건너뜀. 그 뒤에 더한 시험 27개 가운데 11개는 Linux에서도 돌고 16개는 Windows 전용 |
+| pytest | **실패 0.** 공개 표본과 Playwright까지 있으면 통과 346, 건너뜀 90 안팎 | 합치기 전 Windows 브랜치가 Linux에서 334 통과, 73 건너뜀. 그 뒤에 더한 시험 29개 가운데 12개는 Linux에서도 돌고 17개는 Windows 전용 |
 | 타입 검사(`tsc`), 정확도(`dfc accuracy`) | 통과. 정확도 표는 [TEST_REPORT](TEST_REPORT.md)와 같음 | |
 | root로 `test_linux.py` | 74 통과 | 합치기 전과 같은 파일 |
 
