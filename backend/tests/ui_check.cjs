@@ -226,6 +226,24 @@ const FLOWS = {
     out.facts.concepts = ids.length;
     check("learn", JSON.parse(await p.evaluate(() => localStorage.getItem("dfc.seen"))).length === ids.length, "read lessons are not remembered");
   },
+  // The Windows package comes without Volatility 3: its own part says so, the rest of the memory screen stays
+  async "memory without Volatility 3"(b) {
+    const p = await open(b);
+    await p.route(/\/api\/system$/, async (route) => {
+      const r = await route.fetch(), j = await r.json();
+      Object.assign(j.engines.find((e) => e.id === "volatility3"), { available: false, separate: true, install: "dfc.cmd volatility" });
+      await route.fulfill({ response: r, json: j });
+    });
+    await p.reload();
+    await p.go("/pro/memory");
+    await p.getByText("프로세스 분석: 준비 안 됨").waitFor();
+    await p.getByText("dfc.cmd volatility").waitFor();
+    await p.go("/engines");
+    const chips = await p.locator("main table .chip.warn").allInnerTexts();
+    check(p.at, chips.filter((x) => x.includes("준비 안 됨")).length === 1, `not set up: ${chips}`);
+    check(p.at, (await p.locator("main table .chip.ok").count()) > 5, "the other engines are not shown as available");
+    if (S.win) check(p.at, /^DFC 루페 [\d.]+ \(Windows\)$/.test(await p.locator(".brand .win").getAttribute("title")), "name of the edition");
+  },
   async "small window"(b) {
     const p = await open(b, { case: S.case, ev: S.disk }, { viewport: { width: 390, height: 800 } });
     for (const h of ["/", "/pro/case", "/edu/easy"]) {

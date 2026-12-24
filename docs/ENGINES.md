@@ -14,7 +14,7 @@ Status: `python -m dfc engines` (also the Engines page). Here: **21/23 available
 | ExifTool | metadata, shown beside built-in parsers | Artistic/GPL (Perl) | separate process |
 | foremost | carving comparison | public domain | separate process |
 | TShark | PCAP | GPL-2.0+ | separate process |
-| Volatility 3 | memory (pslist, psscan, cmdline, netscan, malfind, dlllist) | Volatility Software License 1.0 | **separate process only** (`vol -r json`) |
+| Volatility 3 | memory (pslist, psscan, cmdline, netscan, malfind, dlllist) | Volatility Software License 1.0 | **separate process only** (`vol -r json`). Not in the Windows package: `dfc.cmd volatility` downloads it after the user accepts the licence |
 | python-evtx | EVTX | Apache-2.0 | in-process |
 | regipy | registry hives + plugins | MIT | in-process |
 | liblnk / libscca (pylnk, pyscca) | LNK, Prefetch | LGPL-3.0+ | binding (dynamic) |

@@ -28,7 +28,7 @@ OUT = ROOT / "dist-windows"
 sys.path.insert(0, str(ROOT / "backend"))
 from dfc import config  # noqa: E402  (constants only; creates nothing)
 
-NAME = f"HackNyang-DFC-{config.VERSION}-windows-dev{config.EDITION.split()[-1]}-x64"
+NAME = f"HackNyang-DFC-{config.VERSION}-windows-x64"
 CYGWIN_MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
 NOWIN = subprocess.CREATE_NO_WINDOW
 
@@ -118,6 +118,8 @@ def python_runtime(dst):
     env = {**os.environ, "UV_CACHE_DIR": str(DEV / "uv-cache")}
     subprocess.run([str(DEV / "uv" / "uv.exe"), "pip", "install", "--quiet", "--python", sys.executable, "--target", str(site),
                     "--require-hashes", "--no-deps", "--link-mode", "copy", "-r", str(HERE / "requirements.lock")], check=True, env=env)
+    if (site / "volatility3").exists():  # its licence is for each user to accept: dfc.cmd volatility
+        sys.exit("Volatility 3 must not be in the package")
     for junk in ("bin", "Scripts", ".lock", ".gitignore"):
         p = site / junk
         shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
@@ -220,8 +222,9 @@ def licences(dst, app):
           "", "Python", "------", f"CPython {sys.version.split()[0]} (PSF-2.0; python-build-standalone build), licenses\\python", ""]
     L += [f"{n} {v}: {l}" for n, v, l in python_packages(app / "python" / "Lib" / "site-packages")]
     L += ["  (licence texts: app\\python\\Lib\\site-packages\\*.dist-info)",
-          "  volatility3 is under the Volatility Software License 1.0, which is not an OSI-approved licence. Read it before",
-          "  publishing a changed version of DFC.", "", "User interface", "--------------"]
+          "", "Not in this package", "-------------------",
+          "Volatility 3 (memory analysis) is under the Volatility Software License 1.0. Whoever wants it reads that licence and",
+          "downloads it from its publisher with: dfc.cmd volatility", "", "User interface", "--------------"]
     L += [f"{n} {v}: {l}" for n, v, l in ui]
     if missing:
         L += ["", "No separate licence file was found in these packages; see the project itself", "-" * 70, *missing]
@@ -257,7 +260,7 @@ def build():
     docs.mkdir(parents=True)
     for n in ("ENGINE_COMPATIBILITY.md", "VERIFICATION.md"):
         shutil.copy2(ROOT / "docs" / "windows" / n, docs)
-    (dst / "README.txt").write_text((HERE / "README.txt").read_text(encoding="utf-8").replace("@VERSION@", f"{config.VERSION} {config.EDITION}"),
+    (dst / "README.txt").write_text((HERE / "README.txt").read_text(encoding="utf-8").replace("@NAME@", config.EDITION),
                                     encoding="utf-8-sig", newline="\r\n")
     (dst / "dfc.cmd").write_text('@echo off\nset "DFC_APP_DIR=%~dp0."\n"%~dp0app\\python\\python.exe" -B -X utf8 -m dfc %*\n', encoding="ascii", newline="\r\n")
     dirty = [l[3:] for l in git("status", "--porcelain").splitlines()]

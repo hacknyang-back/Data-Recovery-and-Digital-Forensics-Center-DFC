@@ -497,8 +497,14 @@ def _artifacts(params, ctx):
         res["registry"] = windows.registry(e["path"])
         prov = engines.provenance("regipy", f"regipy run_relevant_plugins {e['path']}", e["sha256"])
     elif kind == "memory":
-        r = memory.analyze(e["path"], params.get("os", "windows"), params.get("plugins"),
-                           progress=lambda p, m: ctx.progress(0.8 * p, m))
+        if engines.detect("volatility3")["available"]:
+            r = memory.analyze(e["path"], params.get("os", "windows"), params.get("plugins"),
+                               progress=lambda p, m: ctx.progress(0.8 * p, m))
+        else:
+            r = memory.without_volatility()
+            r["provenance"]["input_sha256"] = e["sha256"]
+            res["limits"] = [f"프로세스 분석은 {r['missing']}가 준비되지 않아 하지 않았습니다. 받는 방법: {r['install']} / "
+                             f"processes were not analysed, {r['missing']} is not set up. How to get it: {r['install']}"]
         ctx.progress(0.8, "IOC scan")
         r["ioc"] = memory.ioc_scan(e["path"], progress=lambda p: ctx.progress(0.8 + 0.2 * p, "IOC scan"))
         res["memory"] = r

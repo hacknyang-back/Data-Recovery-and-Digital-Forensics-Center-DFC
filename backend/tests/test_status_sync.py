@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from dfc import config
+
 ROOT = Path(__file__).resolve().parents[2]
 WORD = {"검증": "verified", "구현": "impl", "시뮬레이션": "sim"}
 
@@ -10,11 +12,12 @@ def test_the_version_is_the_same_everywhere():
     """One number for both editions, typed in several places."""
     read = lambda p: (ROOT / p).read_text(encoding="utf-8")
     v = re.search(r'^VERSION = "([\d.]+)"', read("backend/dfc/config.py"), re.M)[1]
-    dev = re.search(r'EDITION = "Windows dev build (\d+)"', read("backend/dfc/config.py"))[1]
+    name = f"DFC 루페 {v} (Windows)"
     program = read("packaging/windows/shell/Program.cs")
     assert f"<span>v{v}</span>" in read("frontend/src/App.tsx")
-    assert f'AssemblyVersion("{v}.{dev}")' in program and f'"{v} Windows dev build {dev}"' in program
-    assert f'version="{v}.{dev}" name="HackNyang.DFC"' in read("packaging/windows/shell/app.manifest")
+    assert config.EDITION == (name if config.WINDOWS else None)
+    assert f'AssemblyVersion("{v}.0")' in program and f'AssemblyInformationalVersion("{name}")' in program
+    assert f'version="{v}.0" name="HackNyang.DFC"' in read("packaging/windows/shell/app.manifest")
     assert re.search(r"^## (\S+)", read("CHANGELOG.md"), re.M)[1] == v
 
 

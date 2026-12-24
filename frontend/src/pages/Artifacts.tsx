@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { area } from "../areas";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtTs, JobBar, Learn, Prov, useApi, useCase, useJob, useSt, useSubmit, useT } from "../lib";
+import { api, fmtTs, JobBar, Learn, Prov, useApi, useCase, useEngines, useJob, useSt, useSubmit, useT } from "../lib";
 import { Empty, KV, Lens, NeedEvidence, Page, Panel, Stat, Tabs, VTable } from "../ui";
 
 /** Runs the `artifacts` job for the current evidence (if it fits) and loads its latest stored result. */
@@ -294,6 +294,8 @@ export function MemoryPage() {
   const { t, tt } = useT();
   const a = useArtifacts(area("memory")!.accepts!, { os: "windows" });
   const m = a.data?.memory;
+  const vol = useEngines().list.find((e) => e.id === "volatility3");
+  const off = !!vol && !vol.available;  // on Windows it is fetched separately; the IOC scan works without it
   const [low, setLow] = useState(false);
   const [pick, setPick] = useState<any>(null);
   const hidden = new Set<number>((m?.results.hidden ?? []).map((h: any) => h.PID));
@@ -305,15 +307,20 @@ export function MemoryPage() {
       <NeedEvidence accepts={area("memory")!.accepts} />
       <Learn>{t("pslist는 커널의 활성 프로세스 목록을 따라가고, psscan은 메모리 전체에서 프로세스 구조체를 찾습니다. psscan에만 보이는 프로세스는 종료됐거나 목록에서 숨겨진(언링크된) 것입니다.",
         "pslist walks the kernel's active process list; psscan carves process structures from all memory. A process only psscan sees has exited or was unlinked (hidden).")}</Learn>
-      <RunBar a={a} label={t("메모리 분석 (수 분 소요)", "Analyze memory (takes minutes)")} note={<span className="muted small">Volatility 3 · {t("별도 프로세스", "separate process")}</span>} />
+      {off && <Panel title={t("프로세스 분석: 준비 안 됨", "Process analysis: not set up")} icon="alert">
+        <p className="small" style={{ margin: 0 }}>{t("프로세스 목록, 숨김 검사, 인젝션 의심은 Volatility 3가 있어야 나옵니다. 라이선스가 따로 있어 DFC에 넣지 않았습니다. IOC 검색과 다른 화면은 그대로 쓸 수 있습니다.",
+          "Process lists, the hidden check and injection hints need Volatility 3. It has a licence of its own and is not part of DFC. The IOC scan and all other screens work without it.")}</p>
+        <p className="small" style={{ margin: "6px 0 0" }}>{t("받는 방법", "How to get it")}: <M>{vol.install}</M></p></Panel>}
+      <RunBar a={a} label={off ? t("IOC만 찾기", "Scan for IOCs only") : t("메모리 분석 (수 분 소요)", "Analyze memory (takes minutes)")}
+        note={<span className="muted small">{off ? t("Volatility 3 없이", "without Volatility 3") : <>Volatility 3 · {t("별도 프로세스", "separate process")}</>}</span>} />
       {m && <>
         {Object.keys(m.errors).length > 0 && <Panel title={t("실행되지 않은 플러그인", "Plugins that did not run")} icon="alert">
           {Object.entries(m.errors).map(([p, e]: any) => <div key={p} className="small"><M>{p}</M>: <span className="muted">{String(e).slice(0, 300)}</span></div>)}</Panel>}
         <div className="grid4">
-          <Stat icon="cpu" label={t("프로세스 (pslist)", "Processes (pslist)")} value={(m.results["windows.pslist"] ?? []).length} />
+          <Stat icon="cpu" label={t("프로세스 (pslist)", "Processes (pslist)")} value={m.missing ? "—" : (m.results["windows.pslist"] ?? []).length} sub={m.missing ? t("준비 안 됨", "not set up") : undefined} />
           <Stat label={t("숨김·종료 (psscan만)", "Hidden/exited (psscan only)")} value={m.results.hidden === null ? "—" : hidden.size} tone={hidden.size ? "var(--warn)" : undefined}
-            sub={m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않음", "not compared: pslist or psscan failed") : undefined} />
-          <Stat label={t("인젝션 의심 (malfind)", "Injection hints (malfind)")} value={(m.results["windows.malfind"] ?? []).length} tone={(m.results["windows.malfind"] ?? []).length ? "var(--danger)" : undefined} />
+            sub={m.missing ? t("준비 안 됨", "not set up") : m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않음", "not compared: pslist or psscan failed") : undefined} />
+          <Stat label={t("인젝션 의심 (malfind)", "Injection hints (malfind)")} value={m.missing ? "—" : (m.results["windows.malfind"] ?? []).length} sub={m.missing ? t("준비 안 됨", "not set up") : undefined} tone={(m.results["windows.malfind"] ?? []).length ? "var(--danger)" : undefined} />
           <Stat label="IOC" value={`${(m.ioc.totals?.urls ?? m.ioc.urls.length).toLocaleString()} URL · ${(m.ioc.totals?.ipv4 ?? m.ioc.ipv4.length).toLocaleString()} IP`} sub={t(`PE 헤더 ${m.ioc.pe_headers}`, `${m.ioc.pe_headers} PE headers`)} />
         </div>
         <div className="grid2" style={{ gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)" }}>
@@ -326,7 +333,7 @@ export function MemoryPage() {
                 [t("명령줄", "Command line"), pick.Args ? <M>{pick.Args}</M> : undefined], [t("숨김 판단", "Hidden check"), hidden.has(pick.PID) ? <span className="chip warn">{(m.results.hidden.find((h: any) => h.PID === pick.PID) ?? {}).reason}</span> : undefined],
                 [t("네트워크", "Network"), net.filter((x) => x.PID === pick.PID).length ? <div>{net.filter((x) => x.PID === pick.PID).slice(0, 6).map((x, i) => <div key={i}><M>{x.LocalAddr}:{x.LocalPort} → {x.ForeignAddr}:{x.ForeignPort} {x.State ?? ""}</M></div>)}</div> : undefined]]} />
             </Panel> : <Panel title={t("숨김·종료 프로세스", "Hidden / exited")} icon="eye" flush>
-              <Table head={["PID", t("이름", "Name"), t("이유", "Reason")]} rows={(m.results.hidden ?? []).map((h: any) => [h.PID, <b>{h.ImageFileName}</b>, <span className="small">{h.reason}</span>])} empty={m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않았습니다. 아래 플러그인 오류를 확인하세요.", "Not compared: pslist or psscan failed. See the plugin errors.")
+              <Table head={["PID", t("이름", "Name"), t("이유", "Reason")]} rows={(m.results.hidden ?? []).map((h: any) => [h.PID, <b>{h.ImageFileName}</b>, <span className="small">{h.reason}</span>])} empty={m.missing ? t("Volatility 3가 준비되지 않아 확인하지 않았습니다.", "Not checked: Volatility 3 is not set up.") : m.results.hidden === null ? t("pslist·psscan 중 하나가 실패해 비교하지 않았습니다. 아래 플러그인 오류를 확인하세요.", "Not compared: pslist or psscan failed. See the plugin errors.")
                 : t("pslist와 psscan이 일치합니다", "pslist and psscan agree")} max={260} />
             </Panel>}
             <Panel title="IOC" icon="search" sub={t("심볼 없이 메모리 전체를 바이트 스캔", "byte scan of the whole image, no symbols needed")}

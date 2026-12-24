@@ -17,7 +17,8 @@ def vol(dump, plugin, timeout=1800):
         # caches and downloaded symbols go to DFC's data folder, not into the program folder or the roaming profile
         cache = engines.config.DATA_DIR / "cache" / "volatility3"
         (cache / "symbols").mkdir(parents=True, exist_ok=True)
-        exe = [sys.executable, "-X", "utf8", "-c", "import sys; sys.argv[0] = 'vol'; from volatility3.cli import main; main()",
+        exe = [sys.executable, "-X", "utf8", "-c", f"import sys; sys.argv[0] = 'vol'; sys.path.append({engines._volatility_folder()!r}); "
+               "from volatility3.cli import main; main()",
                "--cache-path", str(cache), "-s", str(cache / "symbols")]
     else:
         exe = [engines.which("vol") or str(engines.config.ROOT / ".venv/bin/vol")]
@@ -67,6 +68,13 @@ def analyze(dump, os_family="windows", plugins=None, progress=None):
             p["Args"] = cmdl.get(p["PID"])
     return {"results": res, "errors": errors, "commands": cmds,
             "provenance": engines.provenance("volatility3", cmds)}
+
+
+def without_volatility():
+    """The result while Volatility 3 is not there: no process lists, said so, and the scan for addresses still runs."""
+    info = engines.detect("volatility3")
+    return {"results": {"hidden": None, "tree": []}, "errors": {}, "commands": [], "missing": info["name"], "install": info["install"],
+            "provenance": {"engine": "DFC IOC scan", "version": engines.config.VERSION, "command": "byte scan", "input_sha256": None}}
 
 
 def hidden_processes(pslist, psscan):

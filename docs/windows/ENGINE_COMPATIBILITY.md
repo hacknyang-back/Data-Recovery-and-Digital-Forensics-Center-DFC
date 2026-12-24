@@ -1,6 +1,6 @@
 # 엔진 호환표 (Windows 10/11 x64)
 
-기준: 2026-12-23, Windows 11 Home 26300, 포터블 개발판 안에서 `dfc.cmd engines`로 확인. **23개 중 20개 사용 가능.**
+기준: 2026-12-23, Windows 11 Home 26300, 포터블 개발판 안에서 `dfc.cmd engines`로 확인. 23개 중 20개 사용 가능했고, Volatility 3를 뺀 지금 ZIP은 **23개 중 19개**(따로 받으면 20개)다.
 관리자 권한과 WSL, Docker는 어느 엔진에도 필요 없다. 모든 외부 엔진은 별도 프로세스로만 실행한다.
 
 ## 외부 프로그램
@@ -27,7 +27,7 @@
 |---|---|---|---|
 | pytsk3 (The Sleuth Kit) | 20260715 (TSK 4.15.0) | Apache-2.0 | 공식 휠 |
 | libewf-python, liblnk-python, libscca-python | 20260924, 20260525, 20260527 | LGPL-3.0+ | 공식 휠 |
-| Volatility 3 | 2.28.2 | VSL 1.0 | 별도 프로세스로만 실행 |
+| Volatility 3 | 2.28.2 | VSL 1.0 | **ZIP에 넣지 않음.** `dfc.cmd volatility`로 따로 받는다. 별도 프로세스로만 실행 |
 | python-evtx, regipy, yara-python, Pillow | 0.8.1, 6.5.0, 4.5.4, 13.0.0 | Apache-2.0, MIT, BSD-3, MIT-CMU | |
 
 ## 쓸 수 없는 엔진

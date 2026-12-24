@@ -23,7 +23,7 @@ cd backend && sudo ../.venv/bin/python -m pytest -q tests/test_linux.py
 
 | 검사 | 기대값 | 근거 |
 | --- | --- | --- |
-| pytest | **실패 0.** 공개 표본과 Playwright까지 있으면 통과 346, 건너뜀 90 안팎 | 합치기 전 Windows 브랜치가 Linux에서 334 통과, 73 건너뜀. 그 뒤에 더한 시험 29개 가운데 12개는 Linux에서도 돌고 17개는 Windows 전용 |
+| pytest | **실패 0.** 공개 표본과 Playwright까지 있으면 통과 358, 건너뜀 101 안팎 | 합치기 전 Windows 브랜치가 Linux에서 334 통과, 73 건너뜀. 그 뒤에 더한 시험 52개 가운데 24개는 Linux에서도 돌고 28개는 Windows 전용 |
 | 타입 검사(`tsc`), 정확도(`dfc accuracy`) | 통과. 정확도 표는 [TEST_REPORT](TEST_REPORT.md)와 같음 | |
 | root로 `test_linux.py` | 74 통과 | 합치기 전과 같은 파일 |
 
@@ -49,9 +49,9 @@ ZIP을 공개하기 전에 소유자가 정해야 합니다. 정하지 못하면
 | 정할 것 | 지금 | 정하지 않으면 |
 | --- | --- | --- |
 | DFC 자체의 라이선스 | 저장소에 LICENSE가 없음 | 받은 사람이 고치거나 나눠도 되는지 알 수 없음 |
-| Volatility Software License | ZIP에 Volatility 3가 들어 있음 | 공개 배포 조건을 사람이 읽고 확인해야 함 |
 | 코드 서명 | 서명 없음 | 내려받은 사람에게 게시자를 확인할 수 없다는 경고가 뜸 |
-| Windows판의 이름 | ‘Windows dev build 3’ | 정식 배포로 부르려면 `config.EDITION`과 화면의 표시를 바꿔야 함 |
+
+Windows ZIP에는 Volatility 3를 넣지 않습니다. 쓰는 사람이 라이선스를 읽고 `dfc.cmd volatility`로 따로 받습니다. 이름은 ‘DFC 루페 0.4.0 (Windows)’로 정했습니다.
 
 ## 4. 그 뒤에 남는 것
 

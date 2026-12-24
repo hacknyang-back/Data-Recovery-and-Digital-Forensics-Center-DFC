@@ -26,9 +26,9 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("HackNyang DFC")]
 [assembly: AssemblyProduct("HackNyang DFC")]
 [assembly: AssemblyCompany("HackNyang")]
-[assembly: AssemblyDescription("Data Recovery & Digital Forensics Center (Windows development build)")]
-[assembly: AssemblyVersion("0.4.0.3")]
-[assembly: AssemblyInformationalVersion("0.4.0 Windows dev build 3")]
+[assembly: AssemblyDescription("Data Recovery & Digital Forensics Center (Windows)")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyInformationalVersion("DFC 루페 0.4.0 (Windows)")]
 
 static class Program
 {

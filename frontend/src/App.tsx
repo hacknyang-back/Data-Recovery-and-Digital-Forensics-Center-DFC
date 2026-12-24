@@ -53,7 +53,7 @@ export default function App() {
   return (
     <div className="shell">
       <aside className={`side ${nav ? "open" : ""}`} aria-label={t("주 메뉴", "Main menu")}>
-        <a className="brand" href="#/"><Cat /><span><b>HackNyang <em>DFC</em>{win && <i className="win" title={t(`Windows 개발판 (${edition})`, `${edition}`)}>WIN</i>}</b><small>Data Recovery &amp; Digital Forensics Center</small></span></a>
+        <a className="brand" href="#/"><Cat /><span><b>HackNyang <em>DFC</em>{win && <i className="win" title={edition ?? undefined}>WIN</i>}</b><small>Data Recovery &amp; Digital Forensics Center</small></span></a>
         <div className="tiles">
           <a className={`tile ${id === "easy" ? "on" : ""}`} href="#/edu/easy"><Icon name="easy" /><b>Easy Center</b><small>{t("루페와 함께 복구", "Recover with Loupe")}</small></a>
           <a className={`tile ${id === "learn" ? "on" : ""}`} href="#/edu/learn"><Icon name="learn" /><b>Learning</b><small>{t("원리와 개념", "How it works")}</small></a>

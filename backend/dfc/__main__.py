@@ -1,4 +1,4 @@
-"""CLI: python -m dfc serve | app | stop | status | engines | lab build <id> | lab list | accuracy"""
+"""CLI: python -m dfc serve | app | stop | status | engines | volatility | lab build <id> | lab list | accuracy"""
 import argparse
 import json
 import sys
@@ -16,6 +16,8 @@ def main():
     sub.add_parser("stop", help="stop the instance started with 'app'")
     sub.add_parser("status")
     sub.add_parser("engines")
+    vol = sub.add_parser("volatility", help="get Volatility 3, which is not part of the Windows package")
+    vol.add_argument("--accept-license", action="store_true", help="I have read and accept the Volatility Software License 1.0")
     sub.add_parser("accuracy", help="recovery accuracy vs. every lab manifest")
     lab = sub.add_parser("lab")
     lab.add_argument("action", choices=["list", "build"])
@@ -42,6 +44,18 @@ def main():
         from . import engines
         for e in engines.all_engines():
             print(f"{'OK ' if e['available'] else '-- '} {e['name']:<28} {e['version'] or e['install']}")
+    elif a.cmd == "volatility":
+        from . import engines
+        from .engines import volatility
+        info = engines.detect("volatility3")
+        if info["available"]:
+            print(f"Volatility 3 {info['version']}: 준비됨 / ready")
+        elif not a.accept_license:
+            print(volatility.ABOUT)
+        elif sys.platform != "win32":
+            print(info["install"])
+        else:
+            print(f"준비됨. DFC를 껐다가 다시 켜세요 / ready, restart DFC: {volatility.fetch()}")
     elif a.cmd == "lab":
         from . import labfactory
         if a.action == "list":

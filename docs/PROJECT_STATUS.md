@@ -71,7 +71,8 @@ memory sample.
 Merges v0.3.2 (`main`) and the Windows edition (`feature/windows-edition`). Which fix is where and which test keeps it:
 `docs/MERGE_0.4.0.md`. What is left before a release: `docs/NEXT_0.4.0.md`. The merged code passed on Windows 11 only; **on Linux it
 has not been run yet**, the numbers in TEST_REPORT for Linux belong to the two branches before the merge.
-- Windows is a development build: **real disks are switched off** (source protection not verified on real devices), not code-signed.
+- Windows edition ("DFC 루페 0.4.0 (Windows)"): **real disks are switched off** (source protection not verified on real devices), not code-signed.
+  Volatility 3 is not in its package; each user reads the licence and fetches it with `dfc.cmd volatility`.
 - From the Windows branch, for both systems: caps and time-zone assumptions are shown; long tables are drawn as they are scrolled;
   long Korean file names are recovered; Easy partition path and Visual Lab TRIM rewind fixed; exported Visual Lab images grade as the
   simulation shows; deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.

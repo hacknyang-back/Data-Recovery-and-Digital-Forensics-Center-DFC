@@ -25,8 +25,7 @@ PORT = int(os.environ.get("DFC_PORT", "8760"))
 CONTENT_DIR = Path(os.environ.get("DFC_CONTENT_DIR", ROOT / "content")).resolve()
 DB_PATH = DATA_DIR / "dfc.sqlite3"
 VERSION = "0.4.0"  # the same for Linux and Windows; tests/test_status_sync.py compares every place that names it
-# Shown next to the version so a development build can never pass for the released Linux product.
-EDITION = "Windows dev build 3" if WINDOWS else None
+EDITION = f"DFC 루페 {VERSION} (Windows)" if WINDOWS else None  # the name of the Windows edition, on the screen and in the package
 
 
 def ensure_dirs():

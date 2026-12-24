@@ -177,6 +177,14 @@ WIN_UNSUPPORTED = {
 }
 
 
+def _volatility_folder():
+    """Where the separately fetched Volatility 3 is (volatility.py), for Python's module search. An installed one comes first."""
+    from . import volatility
+    if IS_WINDOWS and volatility.folder().is_dir() and str(volatility.folder()) not in sys.path:
+        sys.path.append(str(volatility.folder()))
+    return str(volatility.folder())
+
+
 def _py_version(mod):
     m = importlib.import_module(mod)
     for attr in ("TSK_VERSION_STR", "__version__", "VERSION"):
@@ -195,7 +203,10 @@ def _py_version(mod):
 def detect(engine_id):
     name, kind, probe, lic, hint, feats = ENGINES[engine_id]
     info = {"id": engine_id, "name": name, "license": lic, "install": hint, "features": feats,
-            "available": False, "version": None, "path": None, "unsupported": False}
+            "available": False, "version": None, "path": None, "unsupported": False, "separate": False}
+    if IS_WINDOWS and engine_id == "volatility3":  # not in the package: everyone reads its licence and fetches it (volatility.py)
+        _volatility_folder()
+        info["separate"], info["install"] = True, "dfc.cmd volatility"
     if IS_WINDOWS and kind == "bin":
         info["install"] = WIN_UNSUPPORTED.get(engine_id, WIN_HINT)
         info["unsupported"] = engine_id in WIN_UNSUPPORTED

@@ -19,7 +19,7 @@ export default function EnginesPage() {
       <Panel flush>
         <table className="tbl"><thead><tr><th>{t("엔진", "Engine")}</th><th>{t("상태", "Status")}</th><th>{t("버전 / 설치 방법", "Version / how to install")}</th><th>{t("라이선스·통합 방식", "License & integration")}</th><th>{t("쓰는 기능", "Used by")}</th></tr></thead>
           <tbody>{list.map((e) => <tr key={e.id}><td><b>{e.name}</b></td>
-            <td>{e.available ? <span className="chip ok"><Icon name="check" />{t("사용 가능", "available")}</span> : <span className="chip warn"><Icon name="alert" />{e.unsupported ? t("미지원", "unsupported") : t("없음", "missing")}</span>}</td>
+            <td>{e.available ? <span className="chip ok"><Icon name="check" />{t("사용 가능", "available")}</span> : <span className="chip warn"><Icon name="alert" />{e.unsupported ? t("미지원", "unsupported") : e.separate ? t("준비 안 됨", "not set up") : t("없음", "missing")}</span>}</td>
             <td className="mono small" style={{ overflowWrap: "anywhere" }}>{e.available ? e.version : e.install}</td><td className="small" style={{ overflowWrap: "anywhere" }}>{e.license}</td>
             <td><div className="row" style={{ gap: 4 }}>{e.features.map((f: string) => <a key={f} className="chip outline" href={`#/pro/${f}`}>{f}</a>)}</div></td></tr>)}</tbody></table>
       </Panel>
