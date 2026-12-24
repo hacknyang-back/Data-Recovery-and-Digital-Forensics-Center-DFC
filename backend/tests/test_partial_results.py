@@ -197,3 +197,9 @@ def test_ioc_lists_say_how_much_they_left_out(tmp_path):
     assert t["urls"] == 300 and len(r["urls"]) == 200
     assert t["ipv4"] == 300 and len(r["ipv4"]) == 200  # the frequent worthless ones used to crowd these out
     assert t["ipv4_low"] == 1750 and len(r["ipv4_low"]) == 200
+
+
+def test_a_copy_with_holes_is_not_just_done():
+    r = {"status": "done", "bad_bytes": 2048, "bad_sectors": [[7, 3], [90, 1]], "limits": []}
+    assert "2 areas, 2,048 bytes" in jobs.gaps(r)[0] and jobs.gaps({**r, "bad_bytes": 0, "bad_sectors": []}) == []
+    assert jobs.gaps({**r, "unread_end": 2048, "limits": ["the end is missing"]}) == ["the end is missing"]

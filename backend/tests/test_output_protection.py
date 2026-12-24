@@ -55,6 +55,26 @@ def test_an_image_job_never_overwrites_other_evidence_or_foreign_files(two, tmp_
     assert config.DB_PATH.read_bytes()[:16] == database == b"SQLite format 3\0"
 
 
+def test_evidence_with_the_name_of_a_progress_map_is_kept(two, tmp_path):
+    cid, _, _, e1, _ = two
+    for name in ("disk.dd.map.json", "disk.dd.map.json.part"):
+        taken = tmp_path / name
+        taken.write_bytes(b"evidence of its own")
+        add(cid, taken)
+        assert run("image", cid, evidence_id=e1, dest=str(tmp_path / "disk.dd"))["status"] == "failed"
+        assert taken.read_bytes() == b"evidence of its own"
+
+
+@pytest.mark.parametrize("engine", ["", "ddrescue", "e01"])
+def test_an_e01_is_not_copied_as_if_it_were_a_disk(tmp_path, engine):
+    """ev1.dd held the bytes of the container: "same hash as the source", no file system in it, and its .E02 was missing."""
+    src = tmp_path / "ev.E01"
+    src.write_bytes(b"EVF\x09\x0d\x0a\xff\x00" + os.urandom(5000))
+    cid = c.post("/api/cases", json={"name": "container"}).json()["id"]
+    j = run("image", cid, evidence_id=add(cid, src), engine=engine)
+    assert j["status"] == "failed" and "copy already" in j["message"]
+
+
 def test_recovery_and_carving_do_not_replace_existing_files(tmp_path):
     img, m = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)
     cid = c.post("/api/cases", json={"name": "existing"}).json()["id"]

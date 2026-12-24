@@ -558,15 +558,18 @@ def test_save_failure_is_reported_and_leaves_evidence_alone(lab, tmp_path, monke
 def test_reading_from_the_disk_gives_exactly_what_was_asked_for(tmp_path):
     p, data = tmp_path / "증거 e.img", os.urandom(100_123)
     p.write_bytes(data)
-    with open(p, "rb") as beside:  # the imager has the source open the normal way at the same time
-        beside.read(10)
-        for at, n in ((0, 512), (511, 2), (4095, 4098), (99_840, 512), (100_000, 512), (200_000, 512)):
-            assert winplat.read_from_disk(p, at, n) == data[at:at + n]
+    reader = imaging.FileReader(p)
+    reader.pread(0, 10)
+    for at, n in ((0, 512), (511, 2), (4095, 4098), (99_840, 512), (100_000, 512), (200_000, 512)):
+        assert winplat.read_from_disk(reader.fileno(), at, n) == data[at:at + n]
+    assert reader.pread(10, 5) == data[10:15]
+    gone = reader.fileno()
+    reader.close()
+    with pytest.raises(OSError):
+        winplat.read_from_disk(gone, 0, 512)
     winplat.forget(p)
     winplat.forget(tmp_path / "missing")
     assert p.read_bytes() == data
-    with pytest.raises(OSError):
-        winplat.read_from_disk(tmp_path / "missing", 0, 512)
 
 
 @windows_only
@@ -578,12 +581,12 @@ def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, monkeypat
     src.write_bytes(os.urandom(3 << 20))
     real, gone = winplat.read_from_disk, threading.Event()
 
-    def from_disk(path, at, n):
+    def from_disk(fd, at, n):
         if gone.is_set():
             if answer == "gone":
                 raise OSError(5, "device not connected")
             return None
-        return real(path, at, n)
+        return real(fd, at, n)
     monkeypatch.setattr(winplat, "read_from_disk", from_disk)
 
     class Pulled(imaging.FileReader):
@@ -614,3 +617,47 @@ def test_the_hash_of_a_copy_is_read_from_the_disk(tmp_path, monkeypatch):
     if engines.detect("ddrescue")["available"]:
         adapters.ddrescue_image(src, tmp_path / "b.dd")
         assert "b.dd" in seen
+
+
+@windows_only
+@pytest.mark.parametrize("name, beside", [("disk{1}.img", "disk1.img"), ("usb[1].img", "usb1.img"), ("kim's {a,b}.img", "kims a.img")])
+@pytest.mark.parametrize("engine", ["ddrescue", "e01"])
+def test_an_engine_opens_the_file_that_was_named_and_not_its_neighbour(tmp_path, engine, name, beside):
+    """Cygwin programs took {1} and [1] for patterns: another disk was copied, and evidence beside the output was overwritten."""
+    if not engines.detect("ddrescue" if engine == "ddrescue" else "ewf_tools")["available"]:
+        pytest.skip(f"{engine} not installed")
+    src, other = tmp_path / name, tmp_path / beside
+    src.write_bytes(os.urandom(200 * 512))
+    other.write_bytes(os.urandom(200 * 512))
+    want = hashlib.sha256(src.read_bytes()).hexdigest()
+    out, evidence = tmp_path / "out", tmp_path / "out" / f"{Path(beside).stem}.dd"
+    out.mkdir()
+    evidence.write_bytes(b"evidence")
+    if engine == "ddrescue":
+        adapters.ddrescue_image(src, out / f"{Path(name).stem}.dd")
+        assert hashlib.sha256((out / f"{Path(name).stem}.dd").read_bytes()).hexdigest() == want
+    else:
+        e01, *_ = adapters.ewf_acquire(src, out / Path(name).stem)
+        assert Path(e01).name == f"{Path(name).stem}.E01" and adapters.ewf_verify(e01)[0]["ok"]
+        img = disk.open_image(e01)
+        assert hashlib.sha256(img.read(0, img.get_size())).hexdigest() == want
+        img.close()
+    assert evidence.read_bytes() == b"evidence"
+
+
+@windows_only
+def test_a_part_that_another_program_has_locked_is_no_bad_sector(tmp_path):
+    import msvcrt
+    src, out = tmp_path / "src.img", tmp_path / "o.dd"
+    src.write_bytes(os.urandom(400_000))
+    with open(src, "r+b") as other:
+        other.seek(200_000)
+        msvcrt.locking(other.fileno(), msvcrt.LK_NBLCK, 1000)
+        reader = imaging.FileReader(src)
+        with pytest.raises(PermissionError):
+            imaging.image(reader, out, src)
+        reader.close()
+        other.seek(200_000)
+        msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1000)
+    r = imaging.image(imaging.FileReader(src), out, src)
+    assert r["bad_bytes"] == 0 and r["sha256"] == hashlib.sha256(src.read_bytes()).hexdigest()

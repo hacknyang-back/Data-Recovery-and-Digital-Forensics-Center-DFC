@@ -221,6 +221,10 @@ def _copy_to(dest, engine, e, params, ctx):
 
 def _copy_with(dest, engine, e, params, ctx):
     dest = safety.check_output_file(dest, e["path"])
+    if not e["is_device"] and disk.image_kind(e["path"]) == "e01":
+        # Copied byte for byte it is a container under the name of a raw image, without its .E02: "same hash", and nothing opens it.
+        raise safety.SafetyError("E01은 이미 복제본이라 다시 복제하지 않습니다. 이 증거로 바로 분석하세요 / "
+                                 "an E01 is a copy already and is not copied again: analyse this evidence as it is")
     dest.parent.mkdir(parents=True, exist_ok=True)
     if engine == "e01":
         ctx.progress(0.05, "ewfacquire running (E01, deflate, MD5+SHA-1 embedded)")

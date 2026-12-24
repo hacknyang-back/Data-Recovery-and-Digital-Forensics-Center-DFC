@@ -156,7 +156,7 @@ function Wizard({ w }: { w: any }) {
   const step = w.steps[i];
   const ev = st.evId;
   const { c: cur } = useCase();
-  const copied = useRef(new Set<number>());
+  const copied = useRef(new Set<number>()), sourceOf = useRef(new Map<number, number>());  // evidence of a copy -> evidence it was made from
   // latest finished job of a kind for the evidence in use: moving between steps or reloading never loses a result
   const last = (kind: string) => (job?.kind === kind && job.status === "done" && job.params?.evidence_id === ev ? job
     : cur?.jobs.find((x: any) => x.kind === kind && x.status === "done" && x.params?.evidence_id === ev));
@@ -180,11 +180,12 @@ function Wizard({ w }: { w: any }) {
   // continued any more when the source is connected anew.
   const usable = (j: any) => j?.kind === "image" && j.status === "done" && !!j.result?.dest && !(j.result.limits ?? []).length;
   useEffect(() => {
-    if (w.scan === "none" || !usable(job) || job.params?.evidence_id !== ev || copied.current.has(job.id)) return;
+    if (w.scan === "none" || !usable(job) || ![ev, sourceOf.current.get(ev!)].includes(job.params?.evidence_id) || copied.current.has(job.id)) return;
     copied.current.add(job.id);
     api(`/api/cases/${job.case_id}/evidence`, { body: { path: job.result.dest, label: t("복제본", "copy") + ` · ${job.result.dest.split(/[\\/]/).pop()}` } })
-      .then((r) => { st.setEvId(r.id); st.refresh(); }, (e) => setErr(e.message));
+      .then((r) => { sourceOf.current.set(r.id, job.params.evidence_id); st.setEvId(r.id); st.refresh(); }, (e) => setErr(e.message));
   }, [job?.id, job?.status]);
+  const copying = step === "image" && ["queued", "running"].includes(job?.status);  // leaving now would go on with the original, without a word
   const mood: Mood = job?.status === "running" ? "scan" : job?.status === "failed" ? "lost" : step === "results" && !(lost ? found : photos).length && !del.loading && !inside.loading ? "lost" : STEP[step][4];
   return (
     <Page id="easy" title={tt(w.title)} actions={<><a className="btn ghost" href="#/edu/easy"><Icon name="back" />Easy Center</a>
@@ -221,7 +222,7 @@ function Wizard({ w }: { w: any }) {
             {step === "check" && tri.data && <div className="stack">
               <ul style={{ margin: 0, paddingLeft: 18 }}>{tri.data.facts.map((f: any, k: number) => <li key={k}>{tt(f)}</li>)}</ul>
               <p style={{ margin: 0 }}><b>{t("추천 순서", "Recommended order")}</b>: {tri.data.steps.map((s: any) => s.do).join(" → ")}</p></div>}
-            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
+            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: sourceOf.current.get(ev!) ?? ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
               {job?.status === "done" && <CopyNotes r={job.result} />}
               {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{job.result.bad_bytes ? t(`복제 완료 · 읽지 못한 곳 ${fmtBytes(job.result.bad_bytes)}`, `Copy done · ${fmtBytes(job.result.bad_bytes)} unreadable`) : t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}
               {job?.status === "done" && w.scan !== "none" && <p className="muted small">{usable(job) ? t("다음 단계부터는 이 복제본으로 작업해요.", "The next steps work on this copy.")
@@ -245,7 +246,7 @@ function Wizard({ w }: { w: any }) {
           </Panel>
           <div className="row">
             <button className="btn ghost" disabled={i === 0} onClick={() => setI(i - 1)}><Icon name="back" />{t("이전", "Back")}</button>
-            <button className="btn" disabled={i === w.steps.length - 1 || (step === "target" && !ev)} onClick={() => setI(i + 1)}>{t("다음", "Next")}<Icon name="chev" /></button>
+            <button className="btn" disabled={i === w.steps.length - 1 || (step === "target" && !ev) || copying} onClick={() => setI(i + 1)}>{t("다음", "Next")}<Icon name="chev" /></button>
           </div>
         </div>
       </div>

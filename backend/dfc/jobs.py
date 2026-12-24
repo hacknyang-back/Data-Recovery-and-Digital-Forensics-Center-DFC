@@ -164,6 +164,9 @@ def gaps(result):
     parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
     parts += [p["windows"] for p in parts if isinstance(p.get("windows"), dict)]  # v0.3.1 kept its errors there
     out = [*(result.get("limits") or []), *(x for p in parts for k in ("errors", "limits") for x in p.get(k) or [])]
+    if result.get("bad_bytes") and not result.get("unread_end"):  # a copy; a missing end is among its limits
+        n, places = result["bad_bytes"], len(result.get("bad_sectors") or [])
+        out.append(f"읽지 못해 0으로 채운 곳 {places:,}군데, {n:,}바이트 / {places:,} areas, {n:,} bytes, could not be read and are zeros in the copy")
     memory = result.get("memory")
     if isinstance(memory, dict):
         out += [f"{plugin}: {why}" for plugin, why in (memory.get("errors") or {}).items()]

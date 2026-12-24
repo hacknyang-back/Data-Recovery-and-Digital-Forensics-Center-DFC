@@ -31,6 +31,9 @@ def tool_env():
         # testdisk/photorec ask for administrator rights in their manifest. DFC only gives them image files, so they
         # run with the rights DFC has: no UAC prompt, and no way for them to open a physical disk.
         env["__COMPAT_LAYER"] = "RunAsInvoker"
+        # Cygwin programs expand {1}, [1], * and ' in their arguments when a Windows program starts them: "disk{1}.img" opened
+        # disk1.img beside it, for reading and for writing, after DFC had checked the other name.
+        env["CYGWIN"] = "noglob"
         # not C.UTF-8: the TestDisk/PhotoRec 7.2 build then fails to open names outside ASCII
         env.update(LC_ALL="en_US.UTF-8", PYTHONUTF8="1", MKE2FS_CONFIG=str(WIN_TOOLS / "dfc-tools" / "mke2fs.conf"))
         for k in ("PERL5LIB", "PERL5OPT", "PYTHONHOME", "PYTHONPATH"):  # settings of other software on this PC

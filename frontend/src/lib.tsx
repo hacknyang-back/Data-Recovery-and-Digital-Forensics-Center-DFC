@@ -246,11 +246,12 @@ export function CopyNotes({ r }: { r: any }) {
  * starting again would only show that one once more. */
 export function CopyAnew({ job, submit }: { job: any; submit: (kind: string, params: any) => void }) {
   const { t } = useT();
-  const r = job?.status === "done" ? job.result : null, doubtful = r?.source_match === false || (r?.partly_compared && r.source_match == null);
-  if (!doubtful && !(job?.status === "failed" && job.message?.startsWith("NameTaken"))) return null;
+  const r = job?.status === "done" ? job.result : null, doubtful = r?.source_match === false || (r?.partly_compared && r.source_match == null), holes = !doubtful && r?.bad_bytes > 0;
+  if (!doubtful && !holes && !(job?.status === "failed" && job.message?.startsWith("NameTaken"))) return null;
   return <p className="row small">
     <button className="btn ghost small" onClick={() => submit("image", { ...job.params, fresh: true })}><Icon name="imaging" />{t("새 파일로 처음부터 복제", "Copy anew to a new file")}</button>
-    <span className="muted">{t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>;
+    <span className="muted">{holes ? t("연결이 잠깐 끊겨서 못 읽은 곳일 수도 있어요. 고장 나는 디스크는 읽을수록 나빠질 수 있으니 연결 문제가 의심될 때만 하세요. 이전 복제본은 그대로 둡니다.", "A loose connection can cause unread areas too. A failing disk gets worse with every read, so do this only if you suspect the connection. The older copy stays as it is.")
+      : t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>;
 }
 
 export function Prov({ p, label }: { p: any; label?: string }) {

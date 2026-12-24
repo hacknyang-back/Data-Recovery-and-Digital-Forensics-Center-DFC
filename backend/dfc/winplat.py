@@ -74,6 +74,7 @@ def volume_extents(buf: bytes) -> list:
 
 
 if IS_WINDOWS:
+    import msvcrt
     from ctypes import wintypes as w
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateFileW.restype = w.HANDLE
@@ -89,6 +90,7 @@ if IS_WINDOWS:
     k32.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
     k32.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
     k32.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    k32.ReOpenFile.argtypes, k32.ReOpenFile.restype = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD], w.HANDLE
     k32.SetFilePointerEx.argtypes = [w.HANDLE, ctypes.c_longlong, w.LPVOID, w.DWORD]
     k32.ReadFile.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD), w.LPVOID]
     _INVALID = w.HANDLE(-1).value
@@ -190,18 +192,19 @@ def forget(path):
         pass
 
 
-def read_from_disk(path, at, n):
-    """`n` bytes at `at` as the disk gives them now, whatever Windows still has in memory. OSError when the disk does not answer,
-    None when this file system cannot be asked that way."""
+def read_from_disk(fd, at, n):
+    """`n` bytes at `at` of an open file as the disk gives them now, whatever Windows still has in memory. OSError when the disk does
+    not answer, None when this file system cannot be asked that way. Asked of the open file and not of its path: behind the path
+    there may be a disk that was connected anew, while the file that is being read is gone."""
     page = mmap.PAGESIZE  # such reads must start and end on a sector, in memory too; a page fits every sector size
     start = at // page * page
     size = -(-(at + n - start) // page) * page
-    try:
-        h = _unbuffered(path)
-    except OSError as x:
+    h = k32.ReOpenFile(msvcrt.get_osfhandle(fd), 0x80000000, 7, 0x20000000)
+    if h == _INVALID:
+        x = ctypes.WinError(ctypes.get_last_error())
         if x.winerror in _CANNOT:
             return None
-        raise
+        raise x
     memory = mmap.mmap(-1, size)
     into = ctypes.c_char.from_buffer(memory)
     try:

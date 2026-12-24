@@ -113,7 +113,7 @@ class FileReader:
     def __init__(self, path):
         safety.unchanged_link(path)
         # never anything but read-only on the source; O_BINARY because Windows would translate line ends otherwise
-        self.path, self.fd = path, os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        self.fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
         self.size = os.lseek(self.fd, 0, os.SEEK_END)
 
     def pread(self, off, n):
@@ -320,8 +320,15 @@ def _save_map(mpath, state, source_path):
         discard(part)
         raise
     try:
-        os.replace(part, mpath)
-    except PermissionError:  # Windows: another program is looking at the old map
+        for wait in (0.05, 0.2, 0.5, 0):
+            try:
+                os.replace(part, mpath)
+                break
+            except PermissionError:  # Windows: another program is looking at the old map, mostly for a moment (virus scanner)
+                if not wait:
+                    raise
+                time.sleep(wait)
+    except PermissionError:
         with open(mpath, "w", encoding="utf-8") as f:
             json.dump(state, f)
             f.flush()
@@ -342,6 +349,8 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
     mpath = safety.check_output_file(dest.with_suffix(dest.suffix + ".map.json"), source_path)
     size = reader.size
     refuse_foreign_output(dest, mpath)
+    for p in (mpath, f"{mpath}.part"):  # a file of that name can be evidence too
+        safety.refuse_protected(p)
 
     def tick(part):  # comparing can mean reading the whole disk
         if should_stop and should_stop():
@@ -422,8 +431,8 @@ def _answers(reader, places):
         from_memory = _in_memory(reader, at)
         try:
             data = reader.pread(at, SECTOR)
-            if data and winplat.IS_WINDOWS and hasattr(reader, "path"):  # there the answer may come from memory without a sign of it
-                asked = winplat.read_from_disk(reader.path, at, SECTOR)
+            if data and winplat.IS_WINDOWS and hasattr(reader, "fileno"):  # there the answer may come from memory without a sign of it
+                asked = winplat.read_from_disk(reader.fileno(), at, SECTOR)
                 data = data if asked is None else asked
         except OSError:
             data = b""
@@ -473,6 +482,9 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
             """Only a failed read says something about the source. A failed write (disk full) ends the job."""
             try:
                 data = _read(reader, off, n)
+            except PermissionError:  # another program has locked this part: nothing is wrong with the disk, and it is asked again next time
+                save()
+                raise
             except OSError:
                 mark(off, off + n, failed)
                 doubtful.append((off, off + n, "?" if failed == "-" else "-"))
