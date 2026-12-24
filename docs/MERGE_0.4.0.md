@@ -51,7 +51,7 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 | A3 TestDisk는 증거를 쓰기로 열 수 없음 | `readonly.confine`, `engines.writes_only_in` (Landlock) | `winplat.deny_writes`: 쓰기 공유를 막은 채로 엔진을 돌림 | L `test_a_confined_engine_can_only_write_in_its_own_folder`, `test_testdisk_opens_the_evidence_read_only`, `test_without_landlock_the_command_still_runs`; Windows `test_testdisk_cannot_get_write_access_to_the_evidence`, `test_deny_writes_holds_and_lets_go` |
 | A4 증거 자리에 놓인 링크를 따라가지 않음 | `safety.unchanged_link` | 같음(정션 포함) | L `test_evidence_replaced_by_a_link_is_not_followed`; `test_evidence_swapped_for_a_link_is_not_followed` |
 | A5 분석이 꺼낸 파일도 같은 규칙 | `services.derive_evidence` | 같음 | `test_files_taken_out_of_an_image_obey_the_same_rule` |
-| A6, R4 마운트한 증거 이미지 안에 저장하지 않음 | `safety.check_output_dir`, `safety._file_id` | 시험은 Linux에만 있음 | L `test_a_mounted_evidence_image_is_not_written_to`, `test_results_never_go_into_another_mounted_evidence_image` |
+| A6, R4 마운트한 증거 이미지 안에 저장하지 않음 | `safety.check_output_dir`, `safety._file_id`, `safety._refuse_inside_evidence`, `winplat.backing_files` | 처음 합쳤을 때 Windows에는 이 보호가 없었음. `efc4e03`에서 더함 | L `test_a_mounted_evidence_image_is_not_written_to`, `test_results_never_go_into_another_mounted_evidence_image`; Windows `test_no_results_inside_an_attached_image_that_is_evidence`, `test_an_unknown_disk_is_refused_and_another_folder_suggested` |
 
 ### 디스크 복제
 
