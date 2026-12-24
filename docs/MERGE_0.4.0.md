@@ -26,13 +26,15 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 | --- | --- | --- | --- | --- | --- |
 | 치명 | Windows에서 `disk{1}.img`나 `usb[1].img`를 ddrescue, E01, TestDisk로 다룰 때 | Cygwin 엔진이 `{1}`과 `[1]`을 무늬로 풀어 옆의 `disk1.img`를 열었습니다. 다른 디스크를 복제하거나, 저장 위치 옆의 증거를 덮어쓸 수 있었습니다. | Windows판 | 모든 엔진이 인자를 적힌 그대로 받음(`engines._as_written`) | `test_an_engine_opens_the_file_that_was_named_and_not_its_neighbour`, `test_labs_are_identical_when_the_data_folder_has_spaces_and_korean` |
 | 높음 | E01 증거를 다시 복제할 때 | 컨테이너의 바이트만 옮긴 `.dd`가 ‘원본과 해시 일치’가 됐지만 아무것도 열 수 없고, 나뉜 E01은 `.E02`부터 빠졌습니다. | 양쪽 | 이유를 말하고 복제하지 않음(`services._copy_with`) | `test_an_e01_is_not_copied_as_if_it_were_a_disk` |
-| 높음 | Windows에서 원본에 불량 섹터가 있을 때 | 불량 섹터에서 복제가 멈춰 그 뒤를 얻을 수 없었습니다. | **첫 검토의 지적(아래 ‘잠긴 원본’)을 고치다가 만든 문제.** 두 번째 검토가 찾음 | 잠긴 것과 불량을 Windows의 오류 번호로 구분(`imaging._locked`) | `test_a_bad_sector_is_skipped_whatever_python_calls_the_error` |
+| 높음 | Windows에서 원본에 불량 섹터가 있을 때 | 불량 섹터에서 복제가 멈춰 그 뒤를 얻을 수 없었습니다. | **첫 검토의 지적(아래 ‘잠긴 원본’)을 고치다가 만든 문제.** 두 번째 검토가 찾음 | 잠겨 있는지를 Windows에 따로 물어 불량과 구분(`winplat.locked`) | `test_a_bad_sector_is_skipped_whatever_python_calls_the_error` |
 | 중간 | 원본의 일부를 다른 프로그램이 잠그고 있을 때 | 잠긴 곳을 불량 섹터로 적고 끝냈습니다. | 양쪽 | 멈추고 알림. 다시 시작하면 이어서 함 | `test_a_part_that_another_program_has_locked_is_no_bad_sector` |
 | 중간 | 저장할 진행 기록과 같은 이름의 파일이 증거로 등록돼 있을 때(API) | 그 증거를 진행 기록으로 덮어썼습니다. | 양쪽 | 거부(`imaging.image`) | `test_evidence_with_the_name_of_a_progress_map_is_kept` |
-| 중간 | 진행 기록을 다른 프로그램이 열고 있고 디스크가 가득 찼을 때 | 기록 위에 바로 덮어쓰다가 반쪽만 남을 수 있었습니다(B4, B7이 약해진 곳). | Windows판 | 옛 기록을 그대로 두고 멈춤(`imaging._save_map`) | `test_a_progress_map_that_is_open_elsewhere_is_never_half_written` |
+| 중간 | 진행 기록을 다른 프로그램이 열고 있고 디스크가 가득 찼을 때 | 기록 위에 바로 덮어쓰다가 반쪽만 남을 수 있었습니다(B4, B7이 약해진 곳). | Windows판 | 옛 기록을 그대로 두고 복제를 계속함. 끝날 때까지 바꾸지 못하면 멈추고 알림(`imaging._save_map`) | `test_a_progress_map_that_is_open_elsewhere_is_never_half_written` |
 | 중간 | 못 읽은 곳이 있는 복제본 | 상태가 그냥 ‘완료’로 보이고, 새로 복제할 단추가 없었습니다. | 양쪽 | ‘빠진 항목’으로 세고(`jobs.gaps`) 단추를 보임 | `test_a_copy_with_holes_is_not_just_done` |
-| 낮음 | 원본 확인을 파일 경로로 다시 열어서 할 때 | 뽑혔다가 다시 연결된 디스크를 원래 열어 둔 것으로 볼 수 있었습니다. | 합치면서 새로 만든 코드 | 이미 열어 둔 파일에 물음(`winplat.read_from_disk`) | `test_reading_from_the_disk_gives_exactly_what_was_asked_for` |
-| 낮음 | Easy 마법사에서 복제가 끝나기 전에 ‘다음’을 누를 때 | 말없이 원본으로 작업했습니다. | Windows판 | 끝날 때까지 ‘다음’을 누를 수 없음 | 없음 |
+| 낮음 | 원본 확인을 파일 경로로 다시 열어서 할 때 | 뽑혔다가 다시 연결된 디스크를 원래 열어 둔 것으로 볼 수 있었습니다. | 합치면서 새로 만든 코드 | 이미 열어 둔 파일에 물음(`winplat.read_from_disk`) | `test_the_open_file_is_asked_and_not_what_is_at_its_path_now` |
+| 낮음 | Easy 마법사에서 복제가 끝나기 전에 ‘다음’을 누를 때 | 말없이 원본으로 작업했습니다. | Windows판 | 끝날 때까지 다른 단계로 갈 수 없음 | 없음 |
+
+고친 것만 다시 본 세 번째 검토에서는 증거나 복제본을 망칠 길이 더 나오지 않았습니다. 작은 문제 네 가지(잠금을 확인하느라 고장 난 곳을 두 번 읽음, 진행 기록을 다른 프로그램이 오래 열면 복제가 멈춤, Ex01은 거부하지 않음, 마법사의 ‘이전’ 단추)를 더 고쳤고 위 표는 그 뒤의 모습입니다.
 
 검토는 이 표의 잘못도 찾았습니다. 한쪽에서만 도는 시험을 양쪽이라고 적은 곳이 있었습니다. `test_the_merge_table_names_real_code_and_tests`는 이름이 있는지만 볼 뿐, 그 시험이 정말 그 수정을 지키는지는 알지 못합니다.
 

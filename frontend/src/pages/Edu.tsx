@@ -245,7 +245,7 @@ function Wizard({ w }: { w: any }) {
             {err && <p className="err">{err}</p>}
           </Panel>
           <div className="row">
-            <button className="btn ghost" disabled={i === 0} onClick={() => setI(i - 1)}><Icon name="back" />{t("이전", "Back")}</button>
+            <button className="btn ghost" disabled={i === 0 || copying} onClick={() => setI(i - 1)}><Icon name="back" />{t("이전", "Back")}</button>
             <button className="btn" disabled={i === w.steps.length - 1 || (step === "target" && !ev) || copying} onClick={() => setI(i + 1)}>{t("다음", "Next")}<Icon name="chev" /></button>
           </div>
         </div>

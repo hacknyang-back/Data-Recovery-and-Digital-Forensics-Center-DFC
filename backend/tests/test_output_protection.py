@@ -65,11 +65,12 @@ def test_evidence_with_the_name_of_a_progress_map_is_kept(two, tmp_path):
         assert taken.read_bytes() == b"evidence of its own"
 
 
-@pytest.mark.parametrize("engine", ["", "ddrescue", "e01"])
-def test_an_e01_is_not_copied_as_if_it_were_a_disk(tmp_path, engine):
+@pytest.mark.parametrize("engine, head", [("", b"EVF\x09\r\n\xff\x00"), ("ddrescue", b"EVF\x09\r\n\xff\x00"), ("e01", b"EVF\x09\r\n\xff\x00"),
+                                          ("", b"EVF2\r\n\x81\x00")], ids=["dfc", "ddrescue", "ewfacquire", "Ex01"])
+def test_an_e01_is_not_copied_as_if_it_were_a_disk(tmp_path, engine, head):
     """ev1.dd held the bytes of the container: "same hash as the source", no file system in it, and its .E02 was missing."""
     src = tmp_path / "ev.E01"
-    src.write_bytes(b"EVF\x09\x0d\x0a\xff\x00" + os.urandom(5000))
+    src.write_bytes(head + os.urandom(5000))
     cid = c.post("/api/cases", json={"name": "container"}).json()["id"]
     j = run("image", cid, evidence_id=add(cid, src), engine=engine)
     assert j["status"] == "failed" and "copy already" in j["message"]

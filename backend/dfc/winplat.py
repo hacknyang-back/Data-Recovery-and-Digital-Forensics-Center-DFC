@@ -14,7 +14,6 @@ import sys
 from contextlib import contextmanager
 
 IS_WINDOWS = sys.platform == "win32"
-ERROR_LOCK_VIOLATION = 33
 
 # DOS device names are devices in every folder, with any extension, in any letter case ("nul.txt", "Com1 .log").
 _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
@@ -78,6 +77,10 @@ if IS_WINDOWS:
     import msvcrt
     from ctypes import wintypes as w
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class _Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t), ("Offset", w.DWORD), ("OffsetHigh", w.DWORD), ("hEvent", w.HANDLE)]
+
     k32.CreateFileW.restype = w.HANDLE
     k32.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
     k32.DeviceIoControl.argtypes = [w.HANDLE, w.DWORD, w.LPVOID, w.DWORD, w.LPVOID, w.DWORD,
@@ -91,6 +94,8 @@ if IS_WINDOWS:
     k32.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
     k32.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
     k32.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    k32.LockFileEx.argtypes = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD, w.DWORD, w.LPVOID]
+    k32.UnlockFileEx.argtypes = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD, w.LPVOID]
     k32.ReOpenFile.argtypes, k32.ReOpenFile.restype = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD], w.HANDLE
     k32.SetFilePointerEx.argtypes = [w.HANDLE, ctypes.c_longlong, w.LPVOID, w.DWORD]
     k32.ReadFile.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD), w.LPVOID]
@@ -191,6 +196,15 @@ def forget(path):
         k32.CloseHandle(_unbuffered(path))
     except OSError:  # a file system without unbuffered access: reads stay as good as they were
         pass
+
+
+def locked(fd, at, n):
+    """Whether another program holds a lock on these bytes. Asks for a shared lock and gives it back at once; nothing is read."""
+    h, where = msvcrt.get_osfhandle(fd), _Overlapped(Offset=at & 0xFFFFFFFF, OffsetHigh=at >> 32)
+    if k32.LockFileEx(h, 1, 0, n, 0, ctypes.byref(where)):  # 1: do not wait
+        k32.UnlockFileEx(h, 0, n, 0, ctypes.byref(where))
+        return False
+    return ctypes.get_last_error() == 33  # ERROR_LOCK_VIOLATION
 
 
 def read_from_disk(fd, at, n):

@@ -151,18 +151,6 @@ def _read(reader, off, n):
     return data
 
 
-def _locked(reader, off, n):
-    """Whether Windows refuses this part because another program has locked it. The error that Python reports cannot tell: it is
-    "permission denied" for a bad sector (CRC) as well."""
-    if not winplat.IS_WINDOWS or not hasattr(reader, "fileno"):
-        return False
-    try:
-        winplat.read_from_disk(reader.fileno(), off, n)
-    except OSError as x:
-        return x.winerror == winplat.ERROR_LOCK_VIOLATION
-    return False
-
-
 def _serial(path):
     """Serial number of the disk behind a Linux device as udev recorded it, None when unknown. Nothing is read from the disk."""
     try:
@@ -320,7 +308,7 @@ def _load_map(mpath):
         return damaged_map(mpath)
 
 
-def _save_map(mpath, state, source_path):
+def _save_map(mpath, state, source_path, waits=(0.05, 0.2, 0.5, 1, 2)):
     """Complete or as before: a crash right here must not cost the progress of hours. On the disk, not only in memory."""
     part = safety.check_output_file(str(mpath) + ".part", source_path)
     try:
@@ -332,7 +320,7 @@ def _save_map(mpath, state, source_path):
         discard(part)
         raise
     try:
-        for wait in (0.05, 0.2, 0.5, 1, 2, 0):
+        for wait in (*waits, 0):
             try:
                 os.replace(part, mpath)
                 break
@@ -462,13 +450,18 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
     with open(dest, mode) as out:
         out.truncate(size)
 
-        def save():
+        def save(can_wait=False):
+            """`can_wait`: a save in the middle of a pass. When the map cannot be replaced now, the next one tells the same and more."""
             nonlocal saved_at
             still_there()
             out.flush()
             sync(out)  # the map must never be ahead of the image, not even after a power cut
             state["map"] = _merge(state["map"])
-            _save_map(mpath, state, source_path)
+            try:
+                _save_map(mpath, state, source_path, (0.05, 0.2, 0.5) if can_wait else (0.05, 0.2, 0.5, 1, 2))
+            except PermissionError:
+                if not can_wait:
+                    raise
             saved_at = time.monotonic()
 
         def mark(a, b, s):
@@ -492,7 +485,9 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
             try:
                 data = _read(reader, off, n)
             except OSError as x:
-                if _locked(reader, off, n):  # nothing is wrong with the disk, and this part is asked for again next time
+                # Python says "permission denied" for a bad sector (CRC) as well, so Windows is asked. Nothing is wrong with the disk
+                # when the part is locked, and it is read next time.
+                if winplat.IS_WINDOWS and hasattr(reader, "fileno") and winplat.locked(reader.fileno(), off, n):
                     save()
                     raise PermissionError(x.errno, "다른 프로그램이 원본의 일부를 잠그고 있습니다. 그 프로그램을 닫고 다시 시작하면 이어서 복제합니다 / "
                                           "another program has locked a part of the source: close it and start again to go on") from x
@@ -534,7 +529,7 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                     if progress:
                         progress(0.9 * done_bytes() / size)
                     if time.monotonic() - saved_at > SAVE_EVERY:  # a crash or power cut costs seconds, not the whole copy
-                        save()
+                        save(can_wait=True)
             save()  # asks whether the disk is still there: not a step further before that
             state["phase"] = 2
             save()
@@ -546,7 +541,7 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                     return False
                 copy(off, min(SECTOR, y - off), "B")  # B: confirmed bad sector, left zero-filled in the image
                 if time.monotonic() - saved_at > SAVE_EVERY:
-                    save()
+                    save(can_wait=True)
         save()
         state["phase"] = 3
         save()

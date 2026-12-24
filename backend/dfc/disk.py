@@ -63,6 +63,12 @@ def open_image(path):
     return pytsk3.Img_Info(p)
 
 
+def is_container(path):
+    """E01, Ex01, L01, Lx01: a copy in a format of its own, often in several files."""
+    with open(path, "rb") as f:
+        return f.read(8) in (b"EVF\x09\r\n\xff\x00", b"EVF2\r\n\x81\x00", b"LVF\x09\r\n\xff\x00", b"LEF2\r\n\x81\x00")
+
+
 def image_kind(path):
     if safety.is_block_device(path):
         return "device"

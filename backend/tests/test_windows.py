@@ -668,6 +668,21 @@ def test_a_part_that_another_program_has_locked_is_no_bad_sector(tmp_path):
 
 
 @windows_only
+def test_the_open_file_is_asked_and_not_what_is_at_its_path_now(tmp_path):
+    for name in "ab":
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "src.img").write_bytes(name.encode() * 5000)
+    way = tmp_path / "way"
+    winplat.junction(way, tmp_path / "a")
+    reader = imaging.FileReader(way / "src.img")
+    os.rmdir(way)
+    winplat.junction(way, tmp_path / "b")
+    assert (way / "src.img").read_bytes()[:3] == b"bbb" and winplat.read_from_disk(reader.fileno(), 512, 3) == b"aaa"
+    reader.close()
+    os.rmdir(way)
+
+
+@windows_only
 @pytest.mark.parametrize("error", [23, 27, 30, 1117], ids=["CRC", "sector not found", "read fault", "I/O device"])
 def test_a_bad_sector_is_skipped_whatever_python_calls_the_error(tmp_path, monkeypatch, error):
     """Windows' C library makes "permission denied" of a bad sector (error 23, 27, 30): the copy must go on behind it."""
@@ -710,6 +725,7 @@ def test_a_progress_map_that_is_open_elsewhere_is_never_half_written(tmp_path, m
         imaging.image(reader, out, src)
     kept = reader.viewer.read()
     reader.viewer.close()
+    assert out.read_bytes() == src.read_bytes()  # it went on for as long as there was something to copy
     assert (tmp_path / "o.dd.map.json").read_bytes() == kept and __import__("json").loads(kept)["map"]
     r = imaging.image(imaging.FileReader(src), out, src)
     assert r["sha256"] == hashlib.sha256(src.read_bytes()).hexdigest()
