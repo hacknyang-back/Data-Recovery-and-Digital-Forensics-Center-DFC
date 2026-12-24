@@ -267,7 +267,8 @@ def build():
         "code_signed": False}, indent=1), encoding="utf-8")
     # Compiled now, never written at run time: fast start and a program folder that stays as shipped.
     py = app / "python" / "python.exe"
-    subprocess.run([str(py), "-X", "utf8", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash",
+    # -B: what this run imports itself would be written first, with the builder's folder in it, and then be left as it is.
+    subprocess.run([str(py), "-B", "-X", "utf8", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash",
                     "-s", str(app), str(app / "python" / "Lib"), str(app / "backend")], check=True)
     check_runtime(dst)
     files = sorted(p for p in dst.rglob("*") if p.is_file())
