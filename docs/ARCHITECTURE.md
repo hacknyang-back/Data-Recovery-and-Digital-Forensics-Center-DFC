@@ -23,10 +23,17 @@
    built-in ones stay. TestDisk gets a short link to the image because it fails on long paths.
 4. **Recoverability grade (A–D) with reasons** = deleted file's blocks vs. blocks owned by allocated files, plus header and
    full-content structure validation of what recovery would actually produce. FAT contiguity assumption is explicit.
+   *Added 2026-12-23:* an image that ends early limits the grade: D when the content lies beyond its end, B when only part of it does.
 5. **Copy-on-read overlay (`PatchedImg`)** previews partition fixes without writing anything, satisfying "apply to image first".
 6. **Deterministic Lab Image Factory** (own FAT16 writer) instead of mkfs+mount (no root). Allocation rule = lowest free
    cluster, matching the Visual Lab simulation, so a simulated state can be exported to a real image and recovered by TSK.
 7. **Jobs as threads + DB state**; running jobs become `interrupted` after restart; imaging resumes from its map file.
+   *Added 2026-12-23:* the map is written before the image and every 5 s, always complete-or-old, and names its source. A disk is
+   recognised by its serial number (udev), else by samples of the copy, because `/dev/sdb` is whatever was plugged in last.
 8. **Content as YAML with a shared ID graph** (`c-*`, `f*`, `v-*`, `p-*`, `s-*`, `a-*`, `g-*`, `e-*`).
 9. **Frontend: React + Vite, no component library.** Visual identity: evidence-tape seal band (read-only state is always
    visible), steel-teal actions, violet = simulation, red = write/danger.
+10. **Which disk is this path on? Linux edition** (2026-12-23). `safety.py` follows `/sys/dev/block` down through LVM, LUKS, RAID and loop
+    devices, all members of a btrfs pool, and the upper folder of an overlay. Results are refused when that set contains the source disk
+    and also when it cannot be determined. Engines that ask for write access run confined by Landlock (`engines/readonly.py`); kernels
+    without it (before 5.13) run them as before.

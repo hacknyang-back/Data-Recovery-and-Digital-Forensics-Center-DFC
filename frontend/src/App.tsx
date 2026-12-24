@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AREAS, GROUPS, area, areaHref } from "./areas";
 import { Cat } from "./brand/Cat";
 import { Icon } from "./brand/Icons";
-import { fmtBytes, fmtDur, JOB_NAMES, jobAction, jobState, useApi, useCase, useHash, useJob, useSt, useT } from "./lib";
+import { fmtBytes, fmtDur, JOB_NAMES, jobAction, jobState, useApi, useCase, useHash, useJob, usePlatform, useSt, useT } from "./lib";
 import Bench from "./pages/Bench";
 import { CasePage, CasesPage, EvidencePage, ReportsPage } from "./pages/CaseViews";
 import { CarvingPage, DeletedPage, DiskPage, HexPage, ImagingPage, MediaPage, PartitionPage } from "./pages/Recovery";
@@ -28,6 +28,7 @@ export default function App() {
   const h = useHash();
   const st = useSt();
   const { t, lang } = useT();
+  const { win, edition } = usePlatform();
   const [pal, setPal] = useState(false);
   const [nav, setNav] = useState(false);
   useEffect(() => {
@@ -52,7 +53,7 @@ export default function App() {
   return (
     <div className="shell">
       <aside className={`side ${nav ? "open" : ""}`} aria-label={t("주 메뉴", "Main menu")}>
-        <a className="brand" href="#/"><Cat /><span><b>HackNyang <em>DFC</em></b><small>Data Recovery &amp; Digital Forensics Center</small></span></a>
+        <a className="brand" href="#/"><Cat /><span><b>HackNyang <em>DFC</em>{win && <i className="win" title={edition ?? undefined}>WIN</i>}</b><small>Data Recovery &amp; Digital Forensics Center</small></span></a>
         <div className="tiles">
           <a className={`tile ${id === "easy" ? "on" : ""}`} href="#/edu/easy"><Icon name="easy" /><b>Easy Center</b><small>{t("루페와 함께 복구", "Recover with Loupe")}</small></a>
           <a className={`tile ${id === "learn" ? "on" : ""}`} href="#/edu/learn"><Icon name="learn" /><b>Learning</b><small>{t("원리와 개념", "How it works")}</small></a>
@@ -68,7 +69,7 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.3.2</span>
+        <div className="foot"><span>v0.4.0</span>
           <div className="seg" role="radiogroup" aria-label={t("디자인", "Design")}>{(["classic", "ember"] as const).map((d) =>
             <button key={d} role="radio" aria-checked={st.design === d} className={st.design === d ? "on" : ""} onClick={() => st.setDesign(d)}>{d === "ember" ? "Ember" : "Classic"}</button>)}</div>
           <span>by HackNyang</span></div>

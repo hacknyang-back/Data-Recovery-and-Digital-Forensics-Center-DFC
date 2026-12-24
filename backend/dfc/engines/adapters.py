@@ -7,8 +7,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .. import imaging, safety
-from . import detect, require, run, writes_only_in
+from .. import imaging, safety, winplat
+from . import IS_WINDOWS, detect, require, run, run_on, short_path, writes_only_in
 
 _PHOTOREC_TYPES = {"jpg": "jpg", "png": "png", "gif": "gif", "pdf": "pdf", "zip": "zip", "doc": "doc", "mp4": "mov",
                    "mov": "mov", "txt": "txt", "exe": "exe", "sqlite": "sqlite"}
@@ -23,8 +23,9 @@ def photorec_carve(src, out_dir, types=None, timeout=3600):
         "disable," + ",".join(f"{_PHOTOREC_TYPES[t]},enable" for t in types if t in _PHOTOREC_TYPES) + ","
         if types else "enable,") + "search"
     cmd = [exe, "/log", "/d", str(out_dir / "recup"), "/cmd", str(src), opts]
-    r = run(cmd, timeout=timeout, cwd=out_dir)
-    rep = next(out_dir.glob("recup*/report.xml"), None)
+    r = run_on(src, cmd, timeout=timeout, cwd=out_dir)
+    # recup.1, recup.2 ...: a resumed job runs PhotoRec again, and only the newest folder holds the complete result
+    rep = max(out_dir.glob("recup*/report.xml"), key=lambda p: int(p.parent.name.rpartition(".")[2] or 0), default=None)
     if not rep:
         raise RuntimeError(f"PhotoRec produced no report: {r.stderr[-300:]}")
     if rep.stat().st_size > 256 << 20:  # report is PhotoRec's own output, but bound it anyway
@@ -52,6 +53,22 @@ def photorec_carve(src, out_dir, types=None, timeout=3600):
 _TD_LINE = re.compile(r"^\s*([*PLDE] )?\s*(\S.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s+\[(.*)\])?\s*$")
 
 
+def link_folder(link, target):
+    """Short alias for a folder. Windows: a junction, because symlinks need a privilege normal users lack."""
+    if IS_WINDOWS:
+        winplat.junction(link, target)
+    else:
+        Path(link).symlink_to(target)
+
+
+def unlink_folder(link):
+    if IS_WINDOWS:
+        if Path(link).is_junction():
+            os.rmdir(link)  # removes the junction itself, not what it points to
+    else:
+        Path(link).unlink(missing_ok=True)
+
+
 def testdisk_analyze(src, timeout=1800):
     """TestDisk partition search (read-only: analyze without write). Parses the log's search_part results."""
     exe = require("testdisk")["path"]
@@ -60,11 +77,23 @@ def testdisk_analyze(src, timeout=1800):
         # TestDisk fails on long image paths (fine at 78 characters, fails at 128): a short link to the folder
         # keeps the file name, so .E01 is still recognised and its .E02… segments sit beside it
         real = Path(src).resolve()
-        (Path(td) / "d").symlink_to(real.parent)
-        # TestDisk asks for write access even to analyse. The system refuses it, and TestDisk goes on read-only ("(RO)" in its log)
-        run(writes_only_in(td, [exe, "/log", "/cmd", f"d/{real.name}", "analyze"]), timeout=timeout, cwd=td)
+        short = f"d/{real.name}"
+        with short_path(real) as reachable:
+            try:
+                link_folder(Path(td) / "d", Path(reachable).parent)
+            except OSError:  # Windows: a junction cannot point to a network share; use the path as it is
+                if not IS_WINDOWS:
+                    raise
+                short = reachable
+            try:
+                # TestDisk asks for write access even to analyse. The system refuses it (Windows: for as long as this lasts,
+                # Linux: for this process), and TestDisk goes on read-only ("(RO)" in its log).
+                with winplat.deny_writes(reachable):
+                    run(writes_only_in(td, [exe, "/log", "/cmd", short, "analyze"]), timeout=timeout, cwd=td)
+            finally:
+                unlink_folder(Path(td) / "d")  # before the temp folder goes: never walk into the evidence folder
         log_file = Path(td) / "testdisk.log"
-        log = log_file.read_text(errors="replace") if log_file.exists() else ""
+        log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
     geo = re.search(r"CHS (\d+) (\d+) (\d+)(?: \(RO\))?, sector size=(\d+)", log)
     if not geo:  # TestDisk did not open the image: say so instead of failing on the parse
         raise RuntimeError("TestDisk could not read the image (no disk geometry in its log): " + log[-300:].strip())
@@ -87,6 +116,7 @@ def testdisk_analyze(src, timeout=1800):
 def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
     """Two-pass GNU ddrescue: -n (no scraping) then -r1 retries, sharing one mapfile (resumable)."""
     exe = require("ddrescue")["path"]
+    safety.require_device_access(src)
     dest = safety.check_output_file(dest, src)
     mapf = safety.check_output_file(str(dest) + ".ddrescue.map", src)
     note = safety.check_output_file(str(dest) + ".source.json", src)
@@ -108,11 +138,11 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
             safety.refuse_protected(dest)
             mapf.unlink(missing_ok=True)  # a map without its image would skip everything it calls finished
         partly = partly and any(s not in "+B" for _, _, s in rows) or bool(rows and saved and saved.get("partly_compared"))
-        note.write_text(json.dumps({**imaging.source_id(src, reader.size), "partly_compared": partly}))
+        note.write_text(json.dumps({**imaging.source_id(src, reader.size), "partly_compared": partly}), encoding="utf-8")
     finally:
         reader.close()
     imaging.to_disk(note)
-    direct = ["-d"] if Path(src).is_block_device() else []  # O_DIRECT only makes sense on devices
+    direct = ["-d"] if safety.is_block_device(src) else []  # O_DIRECT only makes sense on devices
     cmds = [[exe, *direct, "-n", "-b", "512", str(src), str(dest), str(mapf)],
             [exe, *direct, "-r1", "-b", "512", str(src), str(dest), str(mapf)]]
     # Open before ddrescue writes. When the disk loses data that it had taken, the kernel tells every file that is open at that
@@ -120,7 +150,7 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
     with open(dest, "ab") as image:
         try:
             for c in cmds:
-                r = run(c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
+                r = run_on(src, c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
                 if r.returncode not in (0,):
                     raise RuntimeError(r.stderr[-400:])
         finally:
@@ -133,9 +163,19 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
             os.truncate(dest, reader.size)
             imaging.sync(image)
         imaging.forget(image)
+    imaging.forget_closed(dest)
     imaging.to_disk(mapf)
     imaging.names_to_disk(dest.parent)
-    return parse_ddrescue_map(mapf.read_text()), cmds, str(mapf)
+    return parse_ddrescue_map(mapf.read_text(encoding="utf-8")), cmds, str(mapf)
+
+
+def _ewf_path(p):
+    r"""libewf's tools for Windows are a Cygwin build and only understand POSIX paths: C:\x -> /cygdrive/c/x.
+    There is no 260 character limit on that form."""
+    if not IS_WINDOWS:
+        return str(p)
+    p = winplat.strip_extended(str(p)).replace("\\", "/")
+    return f"/cygdrive/{p[0].lower()}{p[2:]}" if p[1:2] == ":" else p
 
 
 def partly_compared(dest):
@@ -146,15 +186,16 @@ def ewf_acquire(src, dest_base, case_number="", examiner="DFC", description="", 
     """Read-only acquisition of an image file or device into EnCase 6 E01 (deflate), with MD5+SHA-1 stored inside.
     Returns (e01_path, ewfacquire stdout, cmd)."""
     exe = require("ewf_tools")["path"]
+    safety.require_device_access(src)
     dest_base = Path(dest_base).absolute()
     first_segment = safety.check_output_file(str(dest_base) + ".E01", src)
     first_segment.parent.mkdir(parents=True, exist_ok=True)
     if _segments(dest_base):
         raise imaging.NameTaken("같은 이름의 E01 파일이 이미 있습니다. 새 파일로 처음부터 만들 수 있습니다 / "
                                 f"E01 output segment already exists, start a new file: {first_segment.name}")
-    cmd = [exe, "-u", "-t", str(dest_base), "-f", "encase6", "-c", "deflate:fast", "-d", "sha1", "-S", "1.9GiB",
+    cmd = [exe, "-u", "-t", _ewf_path(dest_base), "-f", "encase6", "-c", "deflate:fast", "-d", "sha1", "-S", "1.9GiB",
            "-C", case_number or "-", "-D", description or "-", "-e", examiner, "-E", "-", "-N", "-", "-m", "fixed",
-           "-M", "logical", "-b", "64", "-g", "64", str(src)]
+           "-M", "logical", "-b", "64", "-g", "64", _ewf_path(src)]
     r = run(cmd, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout)[-400:])
@@ -181,8 +222,10 @@ def ewf_unread(out):
 
 def ewf_verify(e01):
     """ewfverify recomputes the media hash and compares it to the hash stored at acquisition time."""
-    exe = str(Path(require("ewf_tools")["path"]).with_name("ewfverify"))
-    cmd = [exe, "-q", "-d", "sha1", str(e01)]
+    exe = str(Path(require("ewf_tools")["path"]).with_name("ewfverify" + Path(require("ewf_tools")["path"]).suffix))
+    # Ubuntu's ewfverify (2014) always checks MD5 and -d adds SHA-1. In the 2026 release used on Windows -d replaces the
+    # list, and without it every digest stored in the file is checked.
+    cmd = [exe, "-q", *([] if IS_WINDOWS else ["-d", "sha1"]), _ewf_path(e01)]
     r = run(cmd, timeout=86400)
     out = r.stdout + r.stderr
     md5 = re.search(r"MD5 hash (?:stored|calculated) in file:\s+([0-9a-f]{32})", out)
@@ -193,14 +236,14 @@ def ewf_verify(e01):
 
 def _read_note(note):
     try:
-        return json.loads(note.read_text())
+        return json.loads(note.read_text(encoding="utf-8"))
     except (OSError, ValueError):  # not there (v0.3.1) or cut off: the copy is compared by content instead
         return None
 
 
 def _read_ddrescue_map(mapf):
     try:
-        rows = parse_ddrescue_map(mapf.read_text())
+        rows = parse_ddrescue_map(mapf.read_text(encoding="utf-8"))
         if rows:
             return rows
     except ValueError:
@@ -221,6 +264,7 @@ def parse_ddrescue_map(text):
 
 def smart(device):
     """SMART health for a real device (read-only query). Images have no SMART."""
+    safety.require_device_access(device)
     exe = require("smartctl")["path"]
     cmd = [exe, "-a", "-j", str(device)]
     r = run(cmd, timeout=60)
@@ -238,8 +282,12 @@ def smart(device):
 def exiftool(path):
     if not detect("exiftool")["available"]:
         return None, None
-    cmd = [detect("exiftool")["path"], "-j", "-n", "-G1", str(path)]
-    r = run(cmd, timeout=60)
+    exe = detect("exiftool")["path"]
+    cmd = [exe, "-j", "-n", "-G1", str(path)]
+    if IS_WINDOWS:  # Perl reads its command line in the ANSI code page; file names go through stdin as UTF-8
+        r = run([exe, "-charset", "filename=UTF8", "-@", "-"], timeout=60, input="\n".join(cmd[1:]) + "\n")
+    else:
+        r = run(cmd, timeout=60)
     try:
         return json.loads(r.stdout)[0], cmd
     except (json.JSONDecodeError, IndexError):

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { area } from "../areas";
 import { Icon } from "../brand/Icons";
-import { fmtBytes, fmtTs, JobBar, Learn, Prov, useApi, useCase, useSt, useSubmit, useT } from "../lib";
+import { Assumptions, fmtBytes, fmtTs, JobBar, Learn, Prov, useApi, useCase, useSt, useSubmit, useT } from "../lib";
 import { Empty, Lens, NeedEvidence, Page, Panel, Seg, Stat, Tabs, useDebounced, VTable } from "../ui";
 
 const isPriv = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|fe80:|::1)/.test(ip);
@@ -107,6 +107,7 @@ export function TimelinePage() {
   const [gap, setGap] = useState(1800);
   const [sel, setSel] = useState<any>(null);
   const all = useMemo(() => (data ?? []).filter((r) => r.ts > 0 && !off.includes(r.source)), [data, off]);
+  const before1970 = (data ?? []).filter((r) => r.ts < 0).length;
   const rows = useMemo(() => all.filter((r) => !win || (r.ts >= win[0] && r.ts <= win[1])), [all, win]);
   const sources = useMemo(() => [...new Set((data ?? []).map((r) => r.source))].sort(), [data]);
   // Incident reconstruction: bursts of activity separated by quiet gaps
@@ -129,6 +130,8 @@ export function TimelinePage() {
           "All times are normalized to UTC. FAT stores local time and classic syslog omits the year, so check each source's assumptions. When several sources cluster in the same window, that is likely one scene of the incident.")}</Learn>
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
+        <Assumptions items={c.jobs.flatMap((j: any) => j.assumptions ?? [])} />
+        {before1970 > 0 && <p className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="alert" />{t(`1970년 이전 시각 ${before1970}개`, `${before1970} times before 1970`)}</span> {t("시간축에는 넣지 않았습니다. 잘못 설정된 시계이거나 조작된 시각일 수 있습니다. CSV와 JSON 내보내기에는 들어 있습니다.", "Left off the axis: a wrong clock or a forged time. They are in the CSV and JSON exports.")}</p>}
         {error && <p className="err" role="alert">{t("타임라인을 읽지 못했습니다", "Could not read the timeline")}: {error}</p>}
         {data?.length === LIMIT && <p className="chip warn" role="status">{t(`처음 ${LIMIT.toLocaleString()}개만 보입니다 — 검색이나 구간으로 좁히세요. CSV·JSON 내보내기는 전체입니다.`, `Showing the first ${LIMIT.toLocaleString()} events — narrow with search. CSV/JSON exports are complete.`)}</p>}
         {!data?.length && !q && !dq && hadEvents.current !== st.caseId ? <Panel><Empty mood="idle" title={t("아직 이벤트가 없습니다", "No events yet")}>

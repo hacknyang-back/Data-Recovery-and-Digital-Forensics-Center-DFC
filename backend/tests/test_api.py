@@ -98,6 +98,19 @@ def test_visual_lab_export_matches_simulation_rules():
     assert c.post("/api/labs/custom", json={"ops": [{"op": "add", "path": "../../X"}]}).status_code == 400
 
 
+@pytest.mark.parametrize("name", ["PHOTO.JPG", "SCAN.PNG", "PLAN.PDF", "NOTE.TXT", "DATA.BIN"])
+def test_visual_lab_export_gets_the_grade_the_simulation_shows(name):
+    def grades(*ops):
+        r = c.post("/api/labs/custom", json={"ops": ops}).json()
+        return [x["grade"] for x in c.get(f"/api/evidence/{r['evidence_id']}/deleted?offset=1048576").json()]
+    for clusters in (1, 4, 12):
+        add = {"op": "add", "path": name, "size": clusters * 1024 - 100}
+        assert grades(add, {"op": "delete", "path": name}) == ["A"]
+        assert grades(add, {"op": "delete", "path": name, "trim": True}) == ["B"]
+    if name not in ("NOTE.TXT", "DATA.BIN"):  # only a file type with a structure can tell that the pieces do not fit
+        assert grades({"op": "add", "path": "A.BIN", "size": 900}, {**add, "fragment_gap": 3}, {"op": "delete", "path": name}) == ["B"]
+
+
 def test_artifacts_api(tmp_path):
     client = c
     from dfc import labfactory

@@ -31,12 +31,42 @@ class EwfImg(pytsk3.Img_Info):
         return self._h.get_media_size()
 
 
+class FileImg(pytsk3.Img_Info):
+    r"""Plain image read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
+    for a raw device and reports a nonsense size."""
+
+    def __init__(self, path):
+        self._f = open(path, "rb")
+        self._size = os.fstat(self._f.fileno()).st_size
+        super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
+
+    def close(self):
+        self._f.close()
+
+    def read(self, offset, size):
+        self._f.seek(offset)
+        return self._f.read(size)
+
+    def get_size(self):
+        return self._size
+
+
 def open_image(path):
     p = str(path)
     safety.unchanged_link(p)
+    if safety.IS_WINDOWS:
+        safety.require_device_access(p)
+        if p.startswith("\\\\?\\") and not p.lower().endswith((".e01", ".ex01")):
+            return FileImg(p)
     if p.lower().endswith((".e01", ".ex01")):
         return EwfImg(p)
     return pytsk3.Img_Info(p)
+
+
+def is_container(path):
+    """E01, Ex01, L01, Lx01: a copy in a format of its own, often in several files."""
+    with open(path, "rb") as f:
+        return f.read(8) in (b"EVF\x09\r\n\xff\x00", b"EVF2\r\n\x81\x00", b"LVF\x09\r\n\xff\x00", b"LEF2\r\n\x81\x00")
 
 
 def image_kind(path):
@@ -326,6 +356,9 @@ def deleted_with_recoverability(img, offset):
                 if data is None:
                     grade = "B"
                     reasons.append(unread)
+                elif data and not data.strip(b"\0"):
+                    grade = "B"
+                    reasons.append("읽은 내용이 모두 0 → TRIM이나 초기화로 지워졌을 수 있음 / content is all zeros, possibly trimmed or wiped")
                 elif v["ok"] is False:
                     grade = "B"
                     reasons.append(f"복구 예상 내용 구조 검증 실패({v['why']}) → 조각났거나 일부 손상 / "
@@ -478,7 +511,7 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
     if fls and image_path:
         sector_off = offset // 512
         there = [f"{first}-{first + bc - 1}"] if bc < fs.info.block_count else []
-        r = engines.run([str(fls), "-l", "-e", "-o", str(sector_off), str(image_path), *there], timeout=3600)
+        r = engines.run_on(image_path, [str(fls), "-l", "-e", "-o", str(sector_off), str(image_path), *there], timeout=3600)
         if r.returncode == 0:
             for line in r.stdout.splitlines():
                 a, _, st = line.partition("|")

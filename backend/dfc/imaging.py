@@ -8,7 +8,7 @@ import random
 import time
 from pathlib import Path
 
-from . import safety
+from . import safety, winplat
 
 SECTOR = 512
 RWF_NOWAIT = 8  # Linux, include/uapi/linux/fs.h
@@ -59,9 +59,16 @@ class _Stopped(Exception):
 
 
 def forget(f):
-    """Let the next reads of an open file come from the disk instead of from memory, where data can look fine that the disk lost."""
+    """Let the next reads of an open file come from the disk instead of from memory, where data can look fine that the disk lost.
+    Windows can only do that with a closed file: forget_closed()."""
     if hasattr(os, "posix_fadvise"):
         os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def forget_closed(path):
+    """The same for a file that is about to be opened (Linux: forget() after opening does it)."""
+    if winplat.IS_WINDOWS:
+        winplat.forget(path)
 
 
 def sync(f):
@@ -78,6 +85,7 @@ def to_disk(path):
     with open(path, "r+b") as f:
         sync(f)
         forget(f)
+    forget_closed(path)
 
 
 def discard(path):
@@ -104,11 +112,15 @@ def names_to_disk(folder):
 class FileReader:
     def __init__(self, path):
         safety.unchanged_link(path)
-        self.fd = os.open(path, os.O_RDONLY)  # never anything but read-only on the source
+        # never anything but read-only on the source; O_BINARY because Windows would translate line ends otherwise
+        self.fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
         self.size = os.lseek(self.fd, 0, os.SEEK_END)
 
     def pread(self, off, n):
-        return os.pread(self.fd, n, off)
+        if hasattr(os, "pread"):
+            return os.pread(self.fd, n, off)
+        os.lseek(self.fd, off, os.SEEK_SET)  # Windows: one reader per job, so the shared position is safe
+        return os.read(self.fd, n)
 
     def fileno(self):
         return self.fd
@@ -145,16 +157,18 @@ def _serial(path):
         dev = os.stat(path).st_rdev
         with open(f"/run/udev/data/b{os.major(dev)}:{os.minor(dev)}", encoding="utf-8", errors="replace") as f:
             return next((ln[12:].strip() for ln in f if ln.startswith("E:ID_SERIAL=")), None)
-    except OSError:  # no udev
+    except (OSError, AttributeError):  # no udev; os.major does not exist on Windows
         return None
 
 
 def source_id(path, size):
     """What a progress map belongs to. Cheap on purpose: a failing disk must not be read again just to be recognised."""
+    name = winplat.strip_extended(str(path))
     if safety.is_block_device(path):
-        return {"path": str(path), "size": size, "serial": _serial(path)}
+        return {"path": name, "size": size, "serial": _serial(path)}
     st = os.stat(path)  # the second time cannot be set, so an exchanged file does not pass for the old one
-    return {"path": str(path), "size": size, "mtime_ns": st.st_mtime_ns, "ctime_ns": st.st_ctime_ns}
+    changed = winplat.change_time(path) if winplat.IS_WINDOWS else st.st_ctime_ns
+    return {"path": name, "size": size, "mtime_ns": st.st_mtime_ns, "ctime_ns": changed}
 
 
 HEAD, PLACES, PIECE, FAILS = 8 << 20, 1024, 4096, 16
@@ -204,6 +218,7 @@ def _compare(reader, dest, ranges, tick, known=False):
     did before (`known`)."""
     done, total, answered, failed, told = 0, sum(b - a for a, b in ranges) or 1, 0, 0, False
     pieces = ((at, min(b, at + (1 << 20))) for a, b in ranges for at in range(a, b, 1 << 20))
+    forget_closed(dest)
     with open(dest, "rb") as f:
         forget(f)
         for a, b in pieces:
@@ -227,6 +242,7 @@ def _compare(reader, dest, ranges, tick, known=False):
 
 def _has_gaps(reader, dest, rows, tick):
     """A copy of v0.3.1's own imager, compared as a whole. What cannot be read now counts too: it reported such gaps as read."""
+    forget_closed(dest)
     with open(dest, "rb") as f:
         forget(f)
         for a, b, s in rows:
@@ -251,7 +267,7 @@ def check_same_source(saved, source_path, reader, dest, rows, tick=lambda part: 
     if max((b for _, b, s in rows if s == "+"), default=0) > os.path.getsize(dest):
         raise NotContinued(name, "복제본이 진행 기록보다 짧습니다", "the copy is shorter than its progress map says")
     now, device, partly = source_id(source_path, reader.size), safety.is_block_device(source_path), False
-    if saved and not device and all(saved.get(k) == v for k, v in now.items()):
+    if saved and not device and now["ctime_ns"] and all(saved.get(k) == v for k, v in now.items()):
         return False
     other = not os.path.getsize(dest) <= reader.size == max((b for _, b, _ in rows), default=0)
     copied = [(a, b) for a, b, s in rows if s == "+" and a < b]
@@ -286,24 +302,35 @@ def refuse_foreign_output(dest, mpath):
 
 def _load_map(mpath):
     try:
-        state = json.loads(mpath.read_text())
+        state = json.loads(mpath.read_text(encoding="utf-8"))
         return {**state, "size": int(state["size"]), "phase": int(state["phase"]), "map": [[int(a), int(b), str(s)] for a, b, s in state["map"]]}
     except (ValueError, KeyError, TypeError):
         return damaged_map(mpath)
 
 
-def _save_map(mpath, state, source_path):
+def _save_map(mpath, state, source_path, waits=(0.05, 0.2, 0.5, 1, 2)):
     """Complete or as before: a crash right here must not cost the progress of hours. On the disk, not only in memory."""
     part = safety.check_output_file(str(mpath) + ".part", source_path)
     try:
-        with open(part, "w") as f:
+        with open(part, "w", encoding="utf-8") as f:
             json.dump(state, f)
             f.flush()
             sync(f)
     except OSError:
         discard(part)
         raise
-    os.replace(part, mpath)
+    try:
+        for wait in (*waits, 0):
+            try:
+                os.replace(part, mpath)
+                break
+            except PermissionError:  # Windows: another program is looking at the old map, mostly for a moment (virus scanner)
+                if not wait or not winplat.IS_WINDOWS:
+                    raise
+                time.sleep(wait)
+    except OSError:  # the old map stays: it says less than was copied, never more. Writing into it could leave half a map
+        discard(part)
+        raise
     names_to_disk(mpath.parent)
 
 
@@ -319,6 +346,8 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
     mpath = safety.check_output_file(dest.with_suffix(dest.suffix + ".map.json"), source_path)
     size = reader.size
     refuse_foreign_output(dest, mpath)
+    for p in (mpath, f"{mpath}.part"):  # a file of that name can be evidence too
+        safety.refuse_protected(p)
 
     def tick(part):  # comparing can mean reading the whole disk
         if should_stop and should_stop():
@@ -349,6 +378,7 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
         if not done:
             return {"status": "paused", **summary(state)}
     h = hashlib.sha256()
+    forget_closed(dest)
     with open(dest, "rb") as f:
         forget(f)
         while b := f.read(4 << 20):
@@ -398,6 +428,9 @@ def _answers(reader, places):
         from_memory = _in_memory(reader, at)
         try:
             data = reader.pread(at, SECTOR)
+            if data and winplat.IS_WINDOWS and hasattr(reader, "fileno"):  # there the answer may come from memory without a sign of it
+                asked = winplat.read_from_disk(reader.fileno(), at, SECTOR)
+                data = data if asked is None else asked
         except OSError:
             data = b""
         if data and not from_memory:
@@ -417,13 +450,18 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
     with open(dest, mode) as out:
         out.truncate(size)
 
-        def save():
+        def save(can_wait=False):
+            """`can_wait`: a save in the middle of a pass. When the map cannot be replaced now, the next one tells the same and more."""
             nonlocal saved_at
             still_there()
             out.flush()
             sync(out)  # the map must never be ahead of the image, not even after a power cut
             state["map"] = _merge(state["map"])
-            _save_map(mpath, state, source_path)
+            try:
+                _save_map(mpath, state, source_path, (0.05, 0.2, 0.5) if can_wait else (0.05, 0.2, 0.5, 1, 2))
+            except PermissionError:
+                if not can_wait:
+                    raise
             saved_at = time.monotonic()
 
         def mark(a, b, s):
@@ -446,7 +484,13 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
             """Only a failed read says something about the source. A failed write (disk full) ends the job."""
             try:
                 data = _read(reader, off, n)
-            except OSError:
+            except OSError as x:
+                # Python says "permission denied" for a bad sector (CRC) as well, so Windows is asked. Nothing is wrong with the disk
+                # when the part is locked, and it is read next time.
+                if winplat.IS_WINDOWS and hasattr(reader, "fileno") and winplat.locked(reader.fileno(), off, n):
+                    save()
+                    raise PermissionError(x.errno, "다른 프로그램이 원본의 일부를 잠그고 있습니다. 그 프로그램을 닫고 다시 시작하면 이어서 복제합니다 / "
+                                          "another program has locked a part of the source: close it and start again to go on") from x
                 mark(off, off + n, failed)
                 doubtful.append((off, off + n, "?" if failed == "-" else "-"))
                 if time.monotonic() - asked > 1:
@@ -485,7 +529,7 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                     if progress:
                         progress(0.9 * done_bytes() / size)
                     if time.monotonic() - saved_at > SAVE_EVERY:  # a crash or power cut costs seconds, not the whole copy
-                        save()
+                        save(can_wait=True)
             save()  # asks whether the disk is still there: not a step further before that
             state["phase"] = 2
             save()
@@ -497,7 +541,7 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
                     return False
                 copy(off, min(SECTOR, y - off), "B")  # B: confirmed bad sector, left zero-filled in the image
                 if time.monotonic() - saved_at > SAVE_EVERY:
-                    save()
+                    save(can_wait=True)
         save()
         state["phase"] = 3
         save()

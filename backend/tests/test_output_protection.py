@@ -2,14 +2,16 @@
 import hashlib
 import json
 import os
+import re
 
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, config, engines, imaging, jobs, labfactory, safety, services
+from dfc import api, config, disk, engines, imaging, jobs, labfactory, safety, services, winplat
 from dfc.engines import adapters
 
 c = TestClient(api.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
+windows_only = pytest.mark.skipif(not winplat.IS_WINDOWS, reason="Win32 behaviour")
 
 
 def sha(p):
@@ -51,6 +53,27 @@ def test_an_image_job_never_overwrites_other_evidence_or_foreign_files(two, tmp_
         assert engine == "e01" or j["status"] == "failed", (dest, j)  # E01 swaps the suffix: it writes ev2.E01 beside it
     assert mine.read_bytes() == b"the user's own file"
     assert config.DB_PATH.read_bytes()[:16] == database == b"SQLite format 3\0"
+
+
+def test_evidence_with_the_name_of_a_progress_map_is_kept(two, tmp_path):
+    cid, _, _, e1, _ = two
+    for name in ("disk.dd.map.json", "disk.dd.map.json.part"):
+        taken = tmp_path / name
+        taken.write_bytes(b"evidence of its own")
+        add(cid, taken)
+        assert run("image", cid, evidence_id=e1, dest=str(tmp_path / "disk.dd"))["status"] == "failed"
+        assert taken.read_bytes() == b"evidence of its own"
+
+
+@pytest.mark.parametrize("engine, head", [("", b"EVF\x09\r\n\xff\x00"), ("ddrescue", b"EVF\x09\r\n\xff\x00"), ("e01", b"EVF\x09\r\n\xff\x00"),
+                                          ("", b"EVF2\r\n\x81\x00")], ids=["dfc", "ddrescue", "ewfacquire", "Ex01"])
+def test_an_e01_is_not_copied_as_if_it_were_a_disk(tmp_path, engine, head):
+    """ev1.dd held the bytes of the container: "same hash as the source", no file system in it, and its .E02 was missing."""
+    src = tmp_path / "ev.E01"
+    src.write_bytes(head + os.urandom(5000))
+    cid = c.post("/api/cases", json={"name": "container"}).json()["id"]
+    j = run("image", cid, evidence_id=add(cid, src), engine=engine)
+    assert j["status"] == "failed" and "copy already" in j["message"]
 
 
 def test_recovery_and_carving_do_not_replace_existing_files(tmp_path):
@@ -99,9 +122,9 @@ def test_a_copy_is_only_continued_from_its_own_source(tmp_path):
     assert sha(out) == sha(a)
     # Maps of older versions carry no source: the content decides
     mp = out.with_suffix(".dd.map.json")
-    old = json.loads(mp.read_text())
+    old = json.loads(mp.read_text(encoding="utf-8"))
     del old["source"]
-    mp.write_text(json.dumps(old))
+    mp.write_text(json.dumps(old), encoding="utf-8")
     with pytest.raises(safety.SafetyError):
         imaging.image(read(b), out, b)
     assert imaging.image(read(a), out, a)["status"] == "done"
@@ -113,7 +136,7 @@ def test_a_finished_copy_can_be_evidence_and_the_job_run_again(two):
     cid, a, _, e1, _ = two
     j = run("image", cid, evidence_id=e1)
     dest = j["result"]["dest"]
-    assert j["status"] == "done" and sha(a) == j["result"]["sha256"]
+    assert j["status"] == "done" and not dest.startswith("\\\\?\\") and sha(a) == j["result"]["sha256"]
     add(cid, dest)
     assert run("image", cid, evidence_id=e1)["result"]["sha256"] == sha(a)
 
@@ -161,3 +184,75 @@ def test_an_e01_names_what_could_not_be_read(tmp_path, monkeypatch):
     monkeypatch.setattr(adapters, "ewf_acquire", lambda *a, **k: (lambda e01, out, cmd: (e01, out + said, cmd))(*real(*a, **k)))
     j = run("image", cid, evidence_id=eid, engine="e01", dest=str(tmp_path / "y.dd"))
     assert j["gaps"] == 1 and "256" in j["result"]["limits"][0]
+
+
+@pytest.mark.skipif(not engines.detect("photorec")["available"], reason="PhotoRec not installed")
+def test_a_resumed_photorec_job_reads_the_newest_report(tmp_path):
+    img, _ = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)
+    out = tmp_path / "out"
+    full, _ = adapters.photorec_carve(img, out)
+    report = next(out.glob("recup*/report.xml"))
+    report.write_text(re.sub(r"<fileobject>.*</fileobject>", "", report.read_text(encoding="utf-8"), flags=re.S), encoding="utf-8")
+    again, _ = adapters.photorec_carve(img, out)
+    assert full and [f["sha256"] for f in again] == [f["sha256"] for f in full]
+
+
+# ---------------- Windows ----------------
+@windows_only
+def test_testdisk_cannot_get_write_access_to_the_evidence(tmp_path):
+    img, _ = labfactory.build(labfactory.load_recipe("lab-fat-partition"), tmp_path)
+    before = sha(img), img.stat().st_mtime_ns
+    found, _, log = adapters.testdisk_analyze(img)
+    assert "(RO), sector size=" in log and found
+    img.chmod(0o444)  # read-only attribute, as many examiners set it
+    try:
+        assert adapters.testdisk_analyze(img)[0] == found
+    finally:
+        img.chmod(0o666)
+    assert (sha(img), img.stat().st_mtime_ns) == before
+
+
+@windows_only
+def test_deny_writes_holds_and_lets_go(tmp_path):
+    p = tmp_path / "e.img"
+    p.write_bytes(b"x" * 100)
+    with winplat.deny_writes(p):
+        assert p.read_bytes() == b"x" * 100
+        with pytest.raises(PermissionError):
+            open(p, "r+b")
+    with open(p, "r+b") as f:
+        with pytest.raises(OSError):  # somebody is writing to the evidence right now: do not analyse it
+            with winplat.deny_writes(p):
+                pass
+        f.write(b"y")
+
+
+@windows_only
+@pytest.mark.parametrize("name", ["C:PRN.z", "C:CON", "c:nul", "C:aux.dd"])
+def test_device_names_relative_to_a_drive_are_refused(name, tmp_path):
+    src = tmp_path / "e.img"
+    src.write_bytes(b"x")
+    with pytest.raises(safety.SafetyError):
+        safety.check_output_file(name, src)
+    with pytest.raises(safety.SafetyError):
+        safety.check_output_dir(name, src)
+
+
+@windows_only
+def test_evidence_swapped_for_a_link_is_not_followed(tmp_path, monkeypatch):
+    p = tmp_path / "e.img"
+    p.write_bytes(b"x" * 512)
+    monkeypatch.setattr(os.path, "islink", lambda q: str(q) == str(p))  # creating a file symlink needs a privilege
+    for call in (disk.open_image, disk.hash_file, imaging.FileReader):
+        with pytest.raises(safety.SafetyError):
+            call(p)
+
+
+@windows_only
+@pytest.mark.parametrize("url", ["/aux", "/con", "/nul.js", "/COM3", "/assets/lpt1.css"])
+def test_device_names_in_an_address_are_never_looked_up(url):
+    assert c.get(url).status_code == 400
+
+
+def test_a_nul_byte_in_an_output_path_is_refused():
+    assert c.get("/api/files", params={"path": str(config.DATA_DIR / "cases") + "\0x"}).status_code == 403

@@ -1,0 +1,100 @@
+"""The built screens in a real browser. Needs frontend/dist, Node.js and Playwright with Chromium; skipped without them:
+`npm install -g playwright && npx playwright install chromium` (nothing of it is needed to use DFC)."""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib import error, request
+
+import pytest
+
+from dfc import config
+
+NODE = shutil.which("node")
+
+
+def node_env():
+    r = subprocess.run([shutil.which("npm"), "root", "-g"], capture_output=True, text=True) if shutil.which("npm") else None
+    paths = [str(config.ROOT / "frontend" / "node_modules"), *([r.stdout.strip()] if r else [])]
+    return {**os.environ, "NODE_PATH": os.pathsep.join([*paths, *filter(None, [os.environ.get("NODE_PATH")])])}
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    if not NODE or not (config.ROOT / "frontend" / "dist" / "index.html").exists():
+        pytest.skip("needs Node.js and frontend/dist")
+    if subprocess.run([NODE, "-e", "const p=require('playwright').chromium.executablePath(); process.exit(require('fs').existsSync(p)?0:1)"],
+                      env=node_env(), capture_output=True).returncode:
+        pytest.skip("needs Playwright with Chromium")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    home = tmp_path_factory.mktemp("ui")
+    env = {**os.environ, "DFC_DATA_DIR": str(home / "data"), "DFC_PORT": str(port), "DFC_HOST": "127.0.0.1"}
+    with open(home / "server.log", "wb") as log:
+        p = subprocess.Popen([sys.executable, "-m", "dfc", "serve"], cwd=config.ROOT / "backend", env=env, stdout=log, stderr=log)
+    url = f"http://127.0.0.1:{port}"
+
+    def api(path, body=None, method=None):
+        r = request.Request(url + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"},
+                            method=method or ("GET" if body is None else "POST"))
+        with request.urlopen(r, timeout=60) as x:
+            return json.load(x)
+    try:
+        for _ in range(200):
+            try:
+                api("/api/jobs/active")
+                break
+            except (error.URLError, ConnectionError):
+                assert p.poll() is None, (home / "server.log").read_text(encoding="utf-8", errors="replace")
+                time.sleep(0.1)
+        yield url, api, home
+    finally:
+        p.terminate()
+        p.wait(20)
+
+
+def test_screens_in_a_browser(server):
+    url, api, home = server
+
+    def job(kind, cid, **params):
+        jid = api("/api/jobs", {"kind": kind, "case_id": cid, "params": params})["id"]
+        for _ in range(600):
+            j = api(f"/api/jobs/{jid}")
+            if j["status"] not in ("queued", "running"):
+                assert j["status"] == "done", j
+                return j["result"]
+            time.sleep(0.1)
+        raise TimeoutError(kind)
+    cid = api("/api/cases", {"name": "화면 시험"})["id"]
+    lab = lambda name: job("build_lab", None, recipe=name)["image"]
+    disk = api(f"/api/cases/{cid}/evidence", {"path": lab("lab-ntfs-basic")})["id"]
+    scenario = api("/api/edu/scenario/s-insider-leak/start", {}, "POST")
+    pcap = api(f"/api/cases/{cid}/evidence", {"path": api(f"/api/evidence/{scenario['evidence'][1]}")["path"]})["id"]
+    off = next(f["offset"] for f in api(f"/api/evidence/{disk}/fs")["filesystems"] if f["fs"])
+    pictures = [[f for f in job(k, cid, evidence_id=disk, **p)["files"] if re.search(r"\.(jpe?g|png|gif|bmp|webp)$", f["out"], re.I)]
+                for k, p in (("recover_deleted", {"offset": off}), ("carve", {}))]
+    job("artifacts", cid, evidence_id=disk)
+    job("timeline", cid, evidence_id=disk)
+    found = re.findall(r'\{ id: "(\w+)", group: "\w+".*?(?:href: "#([^"]+)")? \}', (config.ROOT / "frontend/src/areas.ts").read_text(encoding="utf-8"))
+    assert len(found) >= 24, found
+    e = api(f"/api/evidence/{disk}")
+    for _ in range(100):  # its hash is computed in the background
+        if e["sha256"]:
+            break
+        time.sleep(0.1)
+        e = api(f"/api/evidence/{disk}")
+    setup = {"win": os.name == "nt", "case": cid, "disk": disk, "pcap": pcap, "file": e["path"], "fileSha": e["sha256"], "pictures": len(sum(pictures, [])), "carved": len(pictures[1]),
+             "events": len(api(f"/api/cases/{cid}/timeline?limit=1000000")), "areas": [a for a, _ in found], "href": {a: h or f"/pro/{a}" for a, h in found}}
+    (home / "setup.json").write_text(json.dumps(setup, ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run([NODE, str(Path(__file__).with_name("ui_check.cjs")), url, str(home / "setup.json")], capture_output=True, text=True,
+                       encoding="utf-8", env=node_env(), timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    got = json.loads(r.stdout)
+    assert not got["problems"], "\n".join(got["problems"][:40])
+    assert got["pages"] == len(found) * 4 and got["facts"]["concepts"] >= 10

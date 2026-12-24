@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Cat, type Mood } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, CopyAnew, CopyNotes, fmtBytes, JobBar, Md, useApi, useCase, useJob, useSt, useT } from "../lib";
-import { Empty, Grade, GRADE_TEXT, Lens, Page, Panel, Steps, Tabs } from "../ui";
+import { api, canPickFile, CopyAnew, CopyNotes, fmtBytes, JobBar, Md, pickFile, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
+import { Empty, Grade, GRADE_TEXT, Lens, Page, Panel, Steps, Tabs, VTable } from "../ui";
 
 const ROUTE: Record<string, string> = { concepts: "edu/learn", visuals: "edu/visual", practice: "edu/practice", scenarios: "edu/investigation",
   assessment: "edu/assessment", features: "pro", glossary: "edu/learn", easy: "edu/easy" };
@@ -134,9 +134,19 @@ const STEP: Record<string, [string, string, string, string, Mood]> = {
   recover: ["되살리기", "Recover", "되살린 파일은 안전한 사건 폴더에 저장해요. 원본 장치에는 저장하지 않아요.", "Recovered files go to a safe case folder, never back onto the original.", "scan"],
   verify: ["확인", "Verify", "꺼낸 파일이 실제로 열리는 구조인지 검사했어요.", "I checked whether each recovered file actually opens.", "found"],
 };
+/* What Loupe says where a wizard does something else than undeleting pictures. */
+const SAY: Record<string, Record<string, [string, string]>> = {
+  partition: {
+    scan: ["파티션 표가 지워져도 파티션의 첫 섹터는 남아 있는 경우가 많아요. 그 흔적을 찾아볼게요.", "Even when the partition table is gone, each partition's first sector often survives. Let's look for it."],
+    results: ["찾은 파티션 안에 있는 파일이에요. 원본은 고치지 않고 읽기만 했어요.", "These are the files inside the partition I found. I only read; nothing on the original was repaired."],
+  },
+  none: { verify: ["복제본이 원본과 같은지 해시로 비교했어요.", "I compared the copy with the original by hash."] },
+};
+const PRACTICE: Record<string, string> = { deleted: "p-deleted-basic", partition: "p-partition", none: "p-imaging" };
 
 function Wizard({ w }: { w: any }) {
   const { t, tt } = useT();
+  const { win } = usePlatform();
   const st = useSt();
   const [i, setI] = useState(0);
   const [path, setPath] = useState("");
@@ -146,6 +156,17 @@ function Wizard({ w }: { w: any }) {
   const step = w.steps[i];
   const ev = st.evId;
   const { c: cur } = useCase();
+  const copied = useRef(new Set<number>()), sourceOf = useRef(new Map<number, number>());  // evidence of a copy -> evidence it was made from
+  // latest finished job of a kind for the evidence in use: moving between steps or reloading never loses a result
+  const last = (kind: string) => (job?.kind === kind && job.status === "done" && job.params?.evidence_id === ev ? job
+    : cur?.jobs.find((x: any) => x.kind === kind && x.status === "done" && x.params?.evidence_id === ev));
+  const lost = w.scan === "partition";
+  const pscan = lost ? last("partition_scan") : null;
+  const opening: any[] = (pscan?.result.candidates ?? []).filter((c: any) => c.opens);
+  const [pick, setPick] = useState(0);
+  const cand = opening[pick] ?? opening[0];
+  const inside = useApi<any[]>(lost && cand && ["results", "recover"].includes(step) ? `/api/evidence/${ev}/files?offset=${cand.offset}` : null, [ev, step, cand?.offset]);
+  const found = (inside.data ?? []).filter((f) => f.type === "file" && !f.deleted && f.size > 0 && f.inode && !/(^|\/)\$/.test(f.path));
   const tri = useApi<any>(ev ? `/api/evidence/${ev}/triage` : null, [ev]);
   const fsd = useApi<any>(ev ? `/api/evidence/${ev}/fs` : null, [ev]);
   const offset = fsd.data?.filesystems?.find((f: any) => f.fs)?.offset ?? 0;
@@ -153,7 +174,19 @@ function Wizard({ w }: { w: any }) {
   const photos = (del.data ?? []).filter((d) => /\.(jpe?g|png|gif)$/i.test(d.name));
   const run = async (kind: string, params: any) => { setErr(""); try { const id = (await api("/api/jobs", { body: { kind, params, case_id: st.caseId } })).id; setJid(id); st.track(id); } catch (e: any) { setErr(e.message); } };
   useEffect(() => setJid(null), [i]);
-  const mood: Mood = job?.status === "running" ? "scan" : job?.status === "failed" ? "lost" : step === "results" && photos.length === 0 && !del.loading ? "lost" : STEP[step][4];
+  useEffect(() => setPick(0), [ev]);
+  // "work on the copy": once the copy is complete it becomes the evidence in use for the following steps. Not one that has a warning
+  // (another hash, compared in part, the end missing): registered evidence is never written to again, so the copy could not be
+  // continued any more when the source is connected anew.
+  const usable = (j: any) => j?.kind === "image" && j.status === "done" && !!j.result?.dest && !(j.result.limits ?? []).length;
+  useEffect(() => {
+    if (w.scan === "none" || !usable(job) || ![ev, sourceOf.current.get(ev!)].includes(job.params?.evidence_id) || copied.current.has(job.id)) return;
+    copied.current.add(job.id);
+    api(`/api/cases/${job.case_id}/evidence`, { body: { path: job.result.dest, label: t("복제본", "copy") + ` · ${job.result.dest.split(/[\\/]/).pop()}` } })
+      .then((r) => { sourceOf.current.set(r.id, job.params.evidence_id); st.setEvId(r.id); st.refresh(); }, (e) => setErr(e.message));
+  }, [job?.id, job?.status]);
+  const copying = step === "image" && ["queued", "running"].includes(job?.status);  // leaving now would go on with the original, without a word
+  const mood: Mood = job?.status === "running" ? "scan" : job?.status === "failed" ? "lost" : step === "results" && !(lost ? found : photos).length && !del.loading && !inside.loading ? "lost" : STEP[step][4];
   return (
     <Page id="easy" title={tt(w.title)} actions={<><a className="btn ghost" href="#/edu/easy"><Icon name="back" />Easy Center</a>
       <a className="btn ghost" href={`#/pro/${w.scan === "partition" ? "partition" : w.scan === "none" ? "imaging" : "deleted"}`}><Icon name="bench" />{t("전문가 화면으로", "Open expert screen")}</a></>}>
@@ -161,10 +194,14 @@ function Wizard({ w }: { w: any }) {
       <div className="grid2" style={{ gridTemplateColumns: "220px minmax(0, 1fr)", alignItems: "start" }}>
         <div style={{ display: "grid", justifyItems: "center", gap: 8, position: "sticky", top: 16 }}><Cat mood={mood} size={150} /><span className="muted small">{t("루페", "Loupe")}</span></div>
         <div className="stack">
-          <div className="say" style={{ marginLeft: -8 }}><div className="bubble" style={{ fontSize: 15 }}>{t(STEP[step][2], STEP[step][3])}</div></div>
+          <div className="say" style={{ marginLeft: -8 }}><div className="bubble" style={{ fontSize: 15 }}>{SAY[w.scan]?.[step] ? t(...SAY[w.scan][step]) : t(STEP[step][2], STEP[step][3])}</div></div>
           <Panel>
             {step === "target" && <div className="stack">
-              <button className="btn" style={{ justifySelf: "start" }} onClick={async () => { const r = await api("/api/edu/practice/p-deleted-basic/start", { method: "POST" }); st.setCaseId(r.case_id); st.setEvId(r.evidence_id); st.refresh(); setI(1); }}>
+              <button className="btn" style={{ justifySelf: "start" }} onClick={async () => {
+                setErr("");
+                try { const r = await api(`/api/edu/practice/${PRACTICE[w.scan]}/start`, { method: "POST" }); st.setCaseId(r.case_id); st.setEvId(r.evidence_id); st.refresh(); setI(1); }
+                catch (x: any) { setErr(x.message); }
+              }}>
                 <Icon name="practice" />{t("연습용 USB 이미지로 해 보기", "Try with a practice USB image")}</button>
               <span className="muted small">{t("또는 내 이미지 파일 경로를 입력하세요", "Or enter the path to your own image file")}</span>
               <form className="row" onSubmit={async (e) => {
@@ -175,30 +212,41 @@ function Wizard({ w }: { w: any }) {
                   st.setCaseId(c.id); st.setEvId(r.id); st.refresh(); setI(1);
                 } catch (x: any) { setErr(x.message); }
               }}>
-                <input className="in mono" style={{ flex: 1 }} aria-label={t("이미지 경로", "image path")} placeholder="/home/me/usb.dd" value={path} onChange={(e) => setPath(e.target.value)} />
+                <input className="in mono" style={{ flex: 1 }} aria-label={t("이미지 경로", "image path")} placeholder={win ? "D:\\evidence\\usb.dd" : "/home/me/usb.dd"} value={path} onChange={(e) => setPath(e.target.value)} />
+                {canPickFile && <button type="button" className="btn ghost" onClick={async () => { const p = await pickFile(); if (p) setPath(p); }}><Icon name="file" />{t("파일 찾기", "Browse")}</button>}
                 <button className="btn ghost">{t("이 파일 사용", "Use this file")}</button>
               </form>
             </div>}
+            {step === "check" && tri.loading && !tri.data && <p className="muted" style={{ margin: 0 }}>{t("살펴보는 중…", "Checking…")}</p>}
+            {step === "check" && tri.error && <p className="err">{tri.error}</p>}
             {step === "check" && tri.data && <div className="stack">
               <ul style={{ margin: 0, paddingLeft: 18 }}>{tri.data.facts.map((f: any, k: number) => <li key={k}>{tt(f)}</li>)}</ul>
               <p style={{ margin: 0 }}><b>{t("추천 순서", "Recommended order")}</b>: {tri.data.steps.map((s: any) => s.do).join(" → ")}</p></div>}
-            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
+            {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: sourceOf.current.get(ev!) ?? ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
               {job?.status === "done" && <CopyNotes r={job.result} />}
-              {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}</>}
+              {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{job.result.bad_bytes ? t(`복제 완료 · 읽지 못한 곳 ${fmtBytes(job.result.bad_bytes)}`, `Copy done · ${fmtBytes(job.result.bad_bytes)} unreadable`) : t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}
+              {job?.status === "done" && w.scan !== "none" && <p className="muted small">{usable(job) ? t("다음 단계부터는 이 복제본으로 작업해요.", "The next steps work on this copy.")
+                : t("확인이 필요한 복제본이라 다음 단계에 쓰지 않아요. 지금 넘어가면 원본을 읽기 전용으로 살펴봐요.", "This copy has to be checked first, so the next steps do not use it. Going on now reads the original, read-only.")}</p>}</>}
             {step === "scan" && w.scan === "deleted" && <p style={{ margin: 0, fontSize: 16 }}>{del.loading ? t("찾는 중…", "Scanning…") : <>{t("지워진 사진", "Deleted pictures found")}: <b style={{ fontSize: 22 }}>{photos.length}</b></>}</p>}
-            {step === "scan" && w.scan === "partition" && <><button className="btn" onClick={() => run("partition_scan", { evidence_id: ev })}><Icon name="search" />{t("사라진 파티션 찾기", "Find lost partitions")}</button><JobBar job={job} />
-              {job?.status === "done" && <ul>{job.result.candidates.map((c: any, k: number) => <li key={k}>{c.fs} — {t("시작 위치", "starts at")} LBA {c.start_lba}, {c.opens ? t(`파일 ${c.preview_files}개가 보여요`, `${c.preview_files} entries visible`) : t("열리지 않아요", "does not open")}</li>)}</ul>}</>}
-            {step === "results" && (photos.length ? <table className="tbl"><tbody>{photos.map((d, k) => <tr key={k}><td><Grade g={d.grade} /></td><td>{d.name}</td><td className="num">{fmtBytes(d.size)}</td><td>{t(GRADE_TEXT[d.grade][0], GRADE_TEXT[d.grade][1])}</td></tr>)}</tbody></table>
+            {step === "scan" && w.scan === "deleted" && del.error && <p className="err">{del.error}</p>}
+            {step === "scan" && lost && <><button className="btn" onClick={() => run("partition_scan", { evidence_id: ev })}><Icon name="search" />{t("사라진 파티션 찾기", "Find lost partitions")}</button><JobBar job={job} />
+              {pscan && !pscan.result.candidates.length && <p className="chip warn">{t("찾은 파티션이 없어요. 전문가 화면의 카빙을 시도해 보세요.", "No partition found. Try carving in the expert screens.")}</p>}
+              {pscan && <ul>{pscan.result.candidates.map((c: any, k: number) => <li key={k}>{c.fs} — {t("시작 위치", "starts at")} LBA {c.start_lba}, {c.opens ? t(`파일 ${c.preview_files}개가 보여요`, `${c.preview_files} entries visible`) : t("열리지 않아요", "does not open")}</li>)}</ul>}</>}
+            {step === "results" && lost && <FoundFiles {...{ pscan, opening, cand, pick, setPick, found, inside }} />}
+            {step === "recover" && lost && <><button className="btn" disabled={!found.length || job?.status === "running"} onClick={() => run("recover_deleted", { evidence_id: ev, offset: cand.offset, inodes: found.map((f) => f.inode) })}>
+              <Icon name="undelete" />{t(`파일 ${found.length}개 꺼내기 (${fmtBytes(found.reduce((n, f) => n + f.size, 0))})`, `Copy out ${found.length} files (${fmtBytes(found.reduce((n, f) => n + f.size, 0))})`)}</button>
+              {!found.length && !inside.loading && <p className="muted small">{t("먼저 '찾기'에서 파티션을 찾아 주세요.", "Find the partition in the Scan step first.")}</p>}<JobBar job={job} /></>}
+            {step === "results" && !lost && (photos.length ? <table className="tbl"><tbody>{photos.map((d, k) => <tr key={k}><td><Grade g={d.grade} /></td><td>{d.name}</td><td className="num">{fmtBytes(d.size)}</td><td>{t(GRADE_TEXT[d.grade][0], GRADE_TEXT[d.grade][1])}</td></tr>)}</tbody></table>
               : <Empty mood="lost" title={t("지워진 사진이 보이지 않아요", "No deleted pictures found")}>{t("전문가 화면의 카빙을 시도해 보세요.", "Try carving in the expert screens.")}</Empty>)}
-            {step === "recover" && <><button className="btn" disabled={!photos.some((d) => d.grade !== "C" && d.inode)} onClick={() => run("recover_deleted", { evidence_id: ev, offset, inodes: photos.filter((d) => d.grade !== "C" && d.inode).map((d) => d.inode) })}>
+            {step === "recover" && !lost && <><button className="btn" disabled={!photos.some((d) => d.grade !== "C" && d.inode)} onClick={() => run("recover_deleted", { evidence_id: ev, offset, inodes: photos.filter((d) => d.grade !== "C" && d.inode).map((d) => d.inode) })}>
               <Icon name="undelete" />{t(`사진 ${photos.filter((d) => d.grade !== "C" && d.inode).length}장 되살리기`, `Recover ${photos.filter((d) => d.grade !== "C" && d.inode).length} pictures`)}</button>
               <p className="muted small">{t("이미 덮어써진(C) 사진은 되살려도 원래 사진이 아니라서 빼 두었어요.", "Overwritten (C) pictures are left out; they would not be the original.")}</p><JobBar job={job} /></>}
-            {step === "verify" && <VerifyLast />}
+            {step === "verify" && (w.scan === "none" ? <VerifyCopy j={last("image")} /> : <VerifyLast j={last("recover_deleted")} />)}
             {err && <p className="err">{err}</p>}
           </Panel>
           <div className="row">
-            <button className="btn ghost" disabled={i === 0} onClick={() => setI(i - 1)}><Icon name="back" />{t("이전", "Back")}</button>
-            <button className="btn" disabled={i === w.steps.length - 1 || (step === "target" && !ev)} onClick={() => setI(i + 1)}>{t("다음", "Next")}<Icon name="chev" /></button>
+            <button className="btn ghost" disabled={i === 0 || copying} onClick={() => setI(i - 1)}><Icon name="back" />{t("이전", "Back")}</button>
+            <button className="btn" disabled={i === w.steps.length - 1 || (step === "target" && !ev) || copying} onClick={() => setI(i + 1)}>{t("다음", "Next")}<Icon name="chev" /></button>
           </div>
         </div>
       </div>
@@ -206,15 +254,41 @@ function Wizard({ w }: { w: any }) {
   );
 }
 
-function VerifyLast() {
+function FoundFiles({ pscan, opening, cand, pick, setPick, found, inside }: any) {
   const { t } = useT();
-  const { c } = useCase();
-  const j = c?.jobs.find((x: any) => x.kind === "recover_deleted" && x.status === "done");
+  if (!pscan) return <Empty mood="idle" title={t("아직 찾지 않았어요", "Not scanned yet")}>{t("이전 단계에서 '사라진 파티션 찾기'를 눌러 주세요.", "Go back one step and press 'Find lost partitions'.")}</Empty>;
+  if (!cand) return <Empty mood="lost" title={t("열리는 파티션이 없어요", "No partition opens")}>{t("전문가 화면의 카빙을 시도해 보세요.", "Try carving in the expert screens.")}</Empty>;
+  return <div className="stack">
+    <div className="row"><b>{cand.fs}</b><span className="mono small">LBA {cand.start_lba}</span>
+      {opening.length > 1 && <select className="in" value={pick} onChange={(e) => setPick(+e.target.value)} aria-label={t("파티션 고르기", "choose partition")}>{opening.map((c: any, k: number) => <option key={k} value={k}>{c.fs} · LBA {c.start_lba}</option>)}</select>}
+      <span className="spacer" /><span className="muted small">{t(`파일 ${found.length}개`, `${found.length} files`)}</span></div>
+    {inside.error && <p className="err">{inside.error}</p>}
+    {inside.loading ? <p className="muted">{t("읽는 중…", "Reading…")}</p> : <VTable rows={found} height={Math.min(360, 60 + found.length * 34)} cols={[{ h: t("파일", "File"), w: "minmax(0,1fr)", r: (f: any) => <span title={f.path}>{f.path}</span> }, { h: t("크기", "Size"), w: "110px", cls: "num", r: (f: any) => fmtBytes(f.size) }]}
+      empty={<p className="muted" style={{ padding: 12 }}>{t("파일이 없어요. 지워진 파일은 전문가 화면에서 볼 수 있어요.", "No files here. Deleted files are shown in the expert screens.")}</p>} />}
+  </div>;
+}
+
+/** The imaging wizard's last step: is the copy the same as the original, and if not, exactly why. */
+function VerifyCopy({ j }: { j: any }) {
+  const { t } = useT();
+  const { ev } = useCase();
+  if (!j) return <p className="muted">{t("먼저 '복제본 만들기'를 실행하세요.", "Make the copy first.")}</p>;
+  const r = j.result, same = !!ev?.sha256 && r.sha256 === ev.sha256;
+  return <div className="stack">
+    <div className="row"><span className={`chip ${r.bad_bytes ? "warn" : same ? "ok" : ev?.sha256 ? "bad" : ""}`}>{r.bad_bytes ? (same ? t("읽지 못한 곳이 있어요", "some areas could not be read") : t("읽지 못한 곳이 있어 원본과 달라요", "differs: some areas could not be read"))
+      : same ? t("원본과 똑같아요", "identical to the original") : ev?.sha256 ? t("원본과 달라요", "differs from the original") : t("원본 해시를 계산하는 중이에요", "the original is still being hashed")}</span></div>
+    {r.bad_bytes > 0 && <p style={{ margin: 0 }}>{t(`${(r.bad_sectors ?? []).length}곳, 모두 ${fmtBytes(r.bad_bytes)}를 읽지 못해 0으로 채웠어요. 나머지는 그대로 복제했어요.`, `${(r.bad_sectors ?? []).length} areas (${fmtBytes(r.bad_bytes)}) could not be read and were filled with zeros. Everything else was copied as is.`)}{same && t(" 이 이미지에서는 그 자리가 원래 0이라 해시가 같게 나왔어요.", " In this image those areas were zeros already, so the hashes match.")}</p>}
+    <div className="mono small" style={{ overflowWrap: "anywhere" }}>{t("원본", "original")} {ev?.sha256 ?? "…"}<br />{t("복제본", "copy")} {r.sha256}<br />{r.dest}</div>
+  </div>;
+}
+
+function VerifyLast({ j }: { j: any }) {
+  const { t } = useT();
   if (!j) return <p className="muted">{t("먼저 '되살리기'를 실행하세요.", "Run the recovery step first.")}</p>;
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10 }}>{j.result.files.map((f: any, k: number) => <a key={k} className="panel" style={{ padding: 8, textDecoration: "none", color: "inherit" }} href={`/api/files?path=${encodeURIComponent(f.out)}`} target="_blank">
     {/\.(jpe?g|png|gif)$/i.test(f.out) && <img src={`/api/files?path=${encodeURIComponent(f.out)}`} alt="" style={{ width: "100%", aspectRatio: "4/3", objectFit: "cover", borderRadius: 6 }} />}
     <div className="small" style={{ marginTop: 6 }}>{f.path?.split("/").pop()}</div>
-    {f.valid.ok ? <span className="chip ok">{t("정상적으로 열려요", "opens correctly")}</span> : <span className="chip bad">{t("손상됨", "damaged")}</span>}</a>)}</div>;
+    {f.valid.ok ? <span className="chip ok">{t("정상적으로 열려요", "opens correctly")}</span> : f.valid.ok === null ? <span className="chip outline">{t("이 형식은 검사하지 않아요", "no check for this type")}</span> : <span className="chip bad">{t("손상됨", "damaged")}</span>}</a>)}</div>;
 }
 
 /* ============================================================== Practice Lab */

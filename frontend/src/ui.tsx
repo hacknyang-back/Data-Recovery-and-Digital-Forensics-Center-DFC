@@ -68,7 +68,7 @@ export function Empty({ mood = "think", title, children, action }: { mood?: Mood
 export function NeedEvidence({ accepts }: { accepts?: string[] }) {
   const { t } = useT();
   const st = useSt();
-  const { c, ev } = useCase();
+  const { c, ev, pending } = useCase();
   const ok = (c?.evidence ?? []).filter((e: any) => !accepts || accepts.includes(e.kind));
   const fits = !!ev && (!accepts || accepts.includes(ev.kind));
   // nothing usable in this case: look for matching evidence in the other cases
@@ -81,7 +81,7 @@ export function NeedEvidence({ accepts }: { accepts?: string[] }) {
       .catch(() => {});
     return () => { live = false; };
   }, [fits, c?.id, ok.length, accepts?.join()]);
-  if (fits) return null;
+  if (fits || pending) return null;
   return (
     <Panel>
       <Empty mood={c ? "think" : "idle"} title={!c ? t("작업할 사건을 고르세요", "Pick a case to work on") : ev ? t("이 화면에 맞지 않는 증거입니다", "This evidence does not fit this screen") : t("분석할 증거를 고르세요", "Pick evidence to analyze")}

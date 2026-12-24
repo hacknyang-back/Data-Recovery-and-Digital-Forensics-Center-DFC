@@ -1,4 +1,4 @@
-# Project status — 2026-12-23 (v0.3.2)
+# Project status — 2026-12-25 (v0.4.0)
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -10,7 +10,7 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 | 02 | Deleted Recovery | 검증 | Grades A–D with reasons; 17/17 grade agreement; **screen = engine = `icat` byte-for-byte** (NTFS, FAT32, Windows lab). UI: grade filters, recoverability meters, map highlight of each file's runs, reasons panel. |
 | 03 | Partition Recovery | 검증 | Own scan + overlay preview; TestDisk cross-check shown per candidate; candidates drawn as ghosts on the disk bar. Device write mode intentionally absent. |
 | 04 | File Carving | 검증 | Engine choice in UI (DFC / PhotoRec), positions strip over the disk, gallery + detail drawer → Hex. No fragment reassembly. |
-| 05 | Media Recovery | 구현 | Gallery over recovered/carved images. No EXIF/date filter yet. |
+| 05 | Media Recovery | 검증 | Gallery over recovered/carved images: every picture is decodable and byte-identical to the lab original, and is drawn in the browser (tests). No EXIF/date filter yet. |
 | 06 | Disk Imaging | 검증 | Engine choice DFC 2-phase (resumable map) / GNU ddrescue / **E01 via ewfacquire + ewfverify** (round trip on NTFS/ext4/FAT32: stored MD5 = raw MD5, pyewf stream identical, grades identical). |
 | 07 | Hex & Sector | 검증 | 512 B paging, templates, search, goto, jump chips for partitions/FS starts, links from Disk/Carving. Bookmarks missing. |
 | 08 | Memory | 검증 (Windows) | Volatility 3 (separate process) on M57 XP RAM; collapsible process tree, hidden = psscan-only highlighted, per-process netscan; IOC scan keeps every IPv4 hit with **confidence** (OID-like / x.y.0.0 → low, toggle in UI). Linux memory **구현, 미검증**. |
@@ -18,34 +18,34 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 | 10 | Linux | 검증 | accounts, auth (brute force → success), persistence, history, dpkg, own journal parser (= journalctl). **syslog year inferred from the log file mtime with month rollover** (per-event `year_inferred`, assumption shown); analyst override. |
 | 11 | Network | 검증 | tshark: conversations, protocols, DNS/HTTP/TLS-SNI; internal/external bipartite graph that filters every table. |
 | 12 | Browser & Metadata | 검증 (lab) | Chrome/Edge History (visits, typed, downloads), Firefox places; EXIF/GPS (agrees with ExifTool), OOXML core props, PDF info. Only lab-generated browser DBs so far (real schema, synthetic content). Cache, cookies, Safari missing. |
-| 13 | Timeline | 구현 | All sources, source swimlanes with brush, **activity bursts** (gap-based reconstruction, suspicious-keyword ranking), event → evidence link, CSV. Screen shows the first 20,000 events and says so; CSV/JSON exports are complete (test). FAT local-time offset not normalized. |
+| 13 | Timeline | 검증 | File times = `fls -m` on five labs (NTFS, ext4, FAT32), network times = TShark frame times (tests). All sources, source swimlanes with brush, **activity bursts** (gap-based reconstruction, suspicious-keyword ranking), event → evidence link, CSV. Screen shows the first 20,000 events and says so; CSV/JSON exports are complete (test). FAT local time is read in this PC's zone and marked as an assumption. |
 | 14 | Evidence Center | 검증 | hashes, re-verify, custody timeline, **evidence map** (evidence → jobs → results, derived evidence linked). |
-| 15 | Reports & Export | 구현 | HTML (print→PDF) with provenance, JSON, CSV; in-app preview + per-job provenance list. No templates. |
-| 16 | Case Workspace | 구현 | evidence cards with per-kind 'open in' actions, jobs, notes, audit, case-wide search, training/real separation. Tags missing. |
+| 15 | Reports & Export | 검증 | Report, JSON and CSV checked item by item against the case, including a changed evidence file and hostile text (tests). HTML (print→PDF) with provenance, JSON, CSV; in-app preview + per-job provenance list. No templates. |
+| 16 | Case Workspace | 검증 | Cases stay separate and survive a restart (tests). evidence cards with per-kind 'open in' actions, jobs, notes, audit, case-wide search, training/real separation. Tags missing. |
 
 ## Cross-cutting
 | Capability | Status |
 |---|---|
-| Jobs (progress, cancel, interrupted→resume) | 구현 (imaging resume 검증; cancel only where the kind really stops, duplicate submit returns the running job — tests) |
-| Provenance on every job result | 구현 |
-| Case search (names, hashes, events, notes) | 구현; keyword/regex content index 계획 |
+| Jobs (progress, cancel, interrupted→resume) | 검증 (imaging resume also after DFC was killed; cancel only where the kind really stops, duplicate submit returns the running job — tests) |
+| Provenance on every job result | 검증 (every kind of job, test fails when a new kind is not covered; `import_dataset` only by its pinned hash) |
+| Case search (names, hashes, events, notes) | 검증; keyword/regex content index 계획 |
 | Hash sets / NSRL / YARA | 계획 (yara-python installed) |
-| Triage (what first) | 구현 |
+| Triage (what first) | 검증 for images (incl. a real LUKS volume); the SMART branch only with prepared answers, never a real disk |
 | Result verification (structure + manifest hash) | 검증 |
-| Engine detection + install hints + licenses | 구현 |
-| Design system v0.3 (cat 루페, tokens, lens panels), Learn Mode, palette, ko/en, light/dark, job dock with ETA | 구현 (browser sweep, see TEST_REPORT) |
+| Engine detection + install hints + licenses | 검증 (with all external engines absent the rest still works) |
+| Design system v0.3 (cat 루페, tokens, lens panels), Learn Mode, palette, ko/en, light/dark, job dock with ETA | 구현 (automated browser test `tests/test_ui.py`: 25 screens in all four modes, two in Korean and two in English) |
 | HackNyang Shared Foundation 1.0.0: tokens + DFC brand slots, four modes (Ember/Classic × light/dark) | 구현 (tokens only; HSF shell/Ember rail not adopted; HSF audit 2026-12-22) |
 | Honest status in GUI (검증/구현/시뮬레이션 chips from `frontend/src/areas.ts`) | 구현 |
 
 ## 6 education centers
 | Center | Status | Notes |
 |---|---|---|
-| Learning | 구현 | Concept map (prereq graph, read state), lesson layout with real bytes + misconceptions, glossary. Needs NTFS/ext4/memory depth. |
-| Easy | 구현 | 3 wizards with Loupe as guide (mood follows the job), same real jobs, expert-screen link; bad-sector simulation only in training cases. |
+| Learning | 구현 | Every lesson opens in the browser test. Concept map (prereq graph, read state), lesson layout with real bytes + misconceptions, glossary. Needs NTFS/ext4/memory depth. |
+| Easy | 검증 | All 3 wizards end with the original files (graded against the manifest); the photo wizard is also clicked through in a browser. Loupe as guide (mood follows the job), same real jobs, expert-screen link; bad-sector simulation only in training cases. |
 | Visual Lab | 시뮬레이션 + 검증 | FAT create/delete/overwrite/fragment/TRIM with synced map/FAT/dirent hex, rewind, export → real image (TSK grade matches, tested). Live challenges (make an A, a C and a no-overwrite B). Hash avalanche (real SHA-256). ddrescue phases. Missing: NTFS/ext4/GPT/carving/memory/packet sims, real-image structure mode beyond Hex. |
 | Practice | 검증 | 5 tasks: understand → practise in the real screens → manifest grading → **self-explanation** graded by keyword rubric and saved as a case finding (tested). |
-| Investigation | 구현 | Case board: briefing, evidence board linked to real evidence, citation chips per question. 1 scenario. Accepted answers no longer exposed by the content API (tested). |
-| Assessment | 구현 | 10 items, competency radar, weakness-based review. |
+| Investigation | 검증 | The scenario can be solved from the evidence alone (test). Case board: briefing, evidence board linked to real evidence, citation chips per question. 1 scenario. Accepted answers no longer exposed by the content API (tested). |
+| Assessment | 구현 | Grading of every item is tested; no engine is involved. 10 items, competency radar, weakness-based review. |
 
 ## v0.3.1 (2026-12-22): fixed and still open
 Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT):
@@ -67,30 +67,39 @@ Real devices (`/dev/...`) are copied from the Easy Center only; the expert scree
 **Not verified: physical disks (never tested)**, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the
 memory sample.
 
-Still open (recorded, not changed in v0.3.1 or v0.3.2):
+## v0.4.0 (2026-12-25): one code base for Linux and Windows
+Merges v0.3.2 (`main`) and the Windows edition (`feature/windows-edition`). Which fix is where and which test keeps it:
+`docs/MERGE_0.4.0.md`. Full test run: Windows 11 378 passed, Ubuntu 22.04 (kernel 6.8) 360 passed plus the
+loop device tests as root, no failures (`docs/TEST_REPORT.md`). Not run on Ubuntu 24.04 since the merge. Left to do: `docs/NEXT_0.4.0.md`
+(Windows package). DFC itself has no licence yet.
+- Windows edition ("DFC 루페 0.4.0 (Windows)"): **real disks are switched off** (source protection not verified on real devices), not code-signed.
+  Volatility 3 is not in its package; each user reads the licence and fetches it with `dfc.cmd volatility`.
+- From the Windows branch, for both systems: caps and time-zone assumptions are shown; long tables are drawn as they are scrolled;
+  long Korean file names are recovered; Easy partition path and Visual Lab TRIM rewind fixed; exported Visual Lab images grade as the
+  simulation shows; deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.
+
+Still open:
 - Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
-- Temporary copies (browser databases, documents) go to the system temp folder without a check of its disk.
+- Temporary copies (browser databases, documents) go to the system temp folder without a check of its disk when DFC is started with
+  `run.sh` (`serve`). `dfc app`, the way DFC starts on Windows, keeps them in the data folder.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
-- Caps of the analyses (metadata, logs, journal, EVTX) are not shown (Windows/Linux/browser).
-- A cut-off PCAP fails the whole network analysis (the reason is shown). One very long Korean file name fails a whole recovery.
-- Memory IOC list is capped at 50 without saying so; Firefox downloads are not parsed.
-- Linux logs without a time zone and dpkg times are not marked as assumed (same family as the FAT local-time item).
-- Easy "USB structure" wizard shows wrong states on the partition path; Visual Lab TRIM rewind exports a different image.
+- A cut-off PCAP fails the whole network analysis (the reason is shown).
+- Firefox downloads are not parsed.
 - Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
-- Large tables are not virtualized.
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
-Not verified: physical devices (never touched), install on a clean Ubuntu 24.04 machine (tests ran on 24.04 in a cloud container), images ≥ 10 GB of real data, Safari and screen readers.
+Not verified: physical devices (never touched), install on a clean Ubuntu 24.04 machine (tests ran on 24.04 in a cloud container), images ≥ 10 GB of
+real data, Safari and screen readers. Windows 10 and any PC other than the ones in `docs/windows/VERIFICATION.md`.
 
 ## Next (priority order)
-This list is DFC's NEXT (there is no separate NEXT.md); `docs/ROADMAP.md` is the same plan for readers.
-0. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
-1. Visible caps in artifact jobs; time-zone assumption chips (Linux, dpkg, FAT); Easy wizard and Visual Lab export states
-   (fixed on `feature/windows-edition`). Then an install check on a clean Ubuntu 24.04 machine.
+`docs/ROADMAP.md` is the same plan for readers.
+0. Add the Windows package to the v0.4.0 release: `docs/NEXT_0.4.0.md`. The owner decides on a licence.
+1. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
 2. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
    ext4 inode/extent, GPT, carving).
 3. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
 4. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
-5. Playwright E2E in CI; large-image performance test (≥10 GB sparse image) incl. block map.
+5. The browser test in CI (it exists as `tests/test_ui.py`); ≥10 GB images with real data (a mostly empty 12 GB image works, see TEST_REPORT).
+6. Resume an interrupted E01 acquisition (today it must be started again under another name).

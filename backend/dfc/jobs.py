@@ -36,6 +36,7 @@ class Ctx:
     def __init__(self, job_id):
         self.id = job_id
         self._last = 0.0
+        self._stop = _stops.get(job_id) or threading.Event()
         self.stopped = False  # True only once the kind itself saw the stop request
 
     def progress(self, p, msg=None):
@@ -46,7 +47,7 @@ class Ctx:
                   (round(p, 4), msg, now, self.id))
 
     def should_stop(self):
-        if _stops[self.id].is_set():
+        if self._stop.is_set():
             self.stopped = True
         return self.stopped
 
@@ -76,11 +77,22 @@ def submit(kind_name, params, case_id=None, reuse=False):
 
 
 def _start(jid):
-    _stops[jid] = threading.Event()
+    with _submit_lock:
+        _stops[jid] = threading.Event()
     threading.Thread(target=_run, args=(jid,), daemon=True, name=f"dfc-job-{jid}").start()
 
 
 def _run(jid):
+    stop = _stops[jid]
+    try:
+        _work(jid)
+    finally:  # an event is an operating-system handle on Windows; the job may already have been resumed with a new one
+        with _submit_lock:
+            if _stops.get(jid) is stop:
+                del _stops[jid]
+
+
+def _work(jid):
     job = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
     ctx = Ctx(jid)
     try:
@@ -146,12 +158,27 @@ def recover_after_restart():
 
 
 def gaps(result):
-    """What a finished job could not read, as text. A result with gaps is never shown as plain 'done'."""
+    """What a finished job could not read or left out, as text. A result with gaps is never shown as plain 'done'."""
     if not isinstance(result, dict):
         return []
     parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
     parts += [p["windows"] for p in parts if isinstance(p.get("windows"), dict)]  # v0.3.1 kept its errors there
-    return [*(result.get("limits") or []), *(x for p in parts for k in ("errors", "limits") for x in p.get(k) or [])]
+    out = [*(result.get("limits") or []), *(x for p in parts for k in ("errors", "limits") for x in p.get(k) or [])]
+    if (result.get("bad_bytes") or 0) > (result.get("unread_end") or 0):  # a copy; when only the end is missing, that is among its limits
+        n, places = result["bad_bytes"], len(result.get("bad_sectors") or [])
+        out.append(f"읽지 못해 0으로 채운 곳 {places:,}군데, {n:,}바이트 / {places:,} areas, {n:,} bytes, could not be read and are zeros in the copy")
+    memory = result.get("memory")
+    if isinstance(memory, dict):
+        out += [f"{plugin}: {why}" for plugin, why in (memory.get("errors") or {}).items()]
+    return out
+
+
+def assumptions(result):
+    """What had to be assumed to state a time in UTC (FAT and syslog carry no time zone)."""
+    if not isinstance(result, dict):
+        return []
+    parts = [p for p in result.get("partitions") or [] if isinstance(p, dict)]
+    return [*(result.get("assumptions") or []), *(a for p in parts for a in (p.get("linux") or {}).get("assumptions") or [])]
 
 
 def get(jid):
@@ -161,7 +188,7 @@ def get(jid):
         for k in ("params", "result", "provenance"):
             j[k] = json.loads(j[k]) if j[k] else None
         j["cancellable"] = cancellable(j["kind"], j["params"] or {})
-        j["gaps"] = len(gaps(j["result"]))
+        j["gaps"], j["assumptions"] = len(gaps(j["result"])), assumptions(j["result"])
     return j
 
 

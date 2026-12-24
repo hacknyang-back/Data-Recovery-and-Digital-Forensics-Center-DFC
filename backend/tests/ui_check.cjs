@@ -1,0 +1,268 @@
+// Drives the built screens in Chromium. Called by test_ui.py: node ui_check.cjs <url> <setup.json>. Prints one JSON object.
+const { chromium } = require("playwright");
+const [url, setupFile] = process.argv.slice(2);
+const S = JSON.parse(require("fs").readFileSync(setupFile, "utf8"));
+const out = { problems: [], pages: 0, facts: {} };
+const bad = (where, what) => out.problems.push(`${where}: ${what}`);
+const check = (where, ok, what) => { if (!ok) bad(where, what); };
+
+async function open(browser, state = {}, extra = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, locale: "ko-KR", acceptDownloads: true, ...extra });
+  await ctx.addInitScript((s) => { if (!sessionStorage.getItem("set")) { sessionStorage.setItem("set", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem("dfc." + k, v); } },
+    Object.fromEntries(Object.entries(state).map(([k, v]) => [k, String(v)])));
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(12000);
+  page.at = "start";
+  page.on("pageerror", (e) => bad(page.at, `script error: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") bad(page.at, `console: ${m.text()}`); });
+  page.on("response", (r) => { if (r.status() >= 400 && !page.expectError) bad(page.at, `${r.status()} ${r.url()}`); });
+  let busy = 0, last = Date.now();
+  page.on("request", () => { busy++; last = Date.now(); });
+  for (const e of ["requestfinished", "requestfailed"]) page.on(e, () => { busy--; last = Date.now(); });
+  const quiet = async () => { const end = Date.now() + 12000; while ((busy > 0 || Date.now() - last < 120) && Date.now() < end) await page.waitForTimeout(30); return busy <= 0; };
+  page.go = async (hash, name) => {
+    page.at = name ?? hash;
+    await page.evaluate((h) => { location.hash = h; }, hash);
+    await page.waitForSelector("main h1, main h2", { timeout: 15000 });
+    check(page.at, await quiet(), "still loading after 12 s");
+  };
+  await page.goto(url);
+  await page.waitForSelector(".shell");
+  return page;
+}
+
+// Every screen, in both languages and all four colour modes, with a real disk image and a PCAP
+async function sweep(browser, [design, theme, lang]) {
+  const page = await open(browser, { design, theme, lang, case: S.case, ev: S.disk, learn: "true" });
+  for (const a of S.areas) {
+    if (a === "network") await page.evaluate((v) => localStorage.setItem("dfc.ev", v), String(S.pcap));
+    const name = `${a} ${design}/${theme}/${lang}`;
+    if (a === "network") await page.reload();
+    await page.go(S.href[a], name);
+    const r = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, text: document.querySelector("main").innerText.trim().length,
+      head: document.querySelector("main h1, main h2").innerText, lang: document.documentElement.lang, d: { ...document.documentElement.dataset }, win: !!document.querySelector(".win"),
+      nameless: [...document.querySelectorAll("button, a[href], input, textarea, select")].filter((e) => e.offsetParent && !(e.innerText?.trim() || e.ariaLabel || e.title || e.placeholder || e.labels?.length || e.querySelector("title"))).map((e) => e.outerHTML.slice(0, 120)) }));
+    check(name, r.over <= 1, `${r.over}px wider than the window`);
+    check(name, r.text > 40 && r.head, "empty screen");
+    check(name, r.lang === lang && r.d.theme === theme && r.d.design === design, `wrong mode ${JSON.stringify([r.lang, r.d])}`);
+    check(name, r.win === S.win, `Windows badge: ${r.win}`);
+    check(name, !r.nameless.length, `controls without a name: ${r.nameless.slice(0, 3)}`);
+    if (lang === "en") check(name, !/[가-힣]/.test(r.head.replace("화면 시험", "")), `Korean heading: ${r.head}`);
+    out.pages++;
+    if (a === "network") { await page.evaluate((v) => localStorage.setItem("dfc.ev", v), String(S.disk)); await page.reload(); }
+  }
+  await page.context().close();
+}
+
+const FLOWS = {
+  async "case workspace"(b) {
+    const p = await open(b);
+    await p.go("/cases");
+    await p.getByLabel("새 사건 이름").fill("화면에서 만든 사건");
+    await p.getByRole("button", { name: "사건 만들기" }).click();
+    await p.getByLabel("증거 경로").fill(S.file);
+    await p.getByRole("button", { name: "등록" }).click();
+    await p.getByText(`SHA-256 ${S.fileSha}`).waitFor();
+    p.expectError = true;  // a path that does not exist: said next to the field, nothing breaks
+    const before = out.problems.length;
+    await p.getByLabel("증거 경로").fill("/no/such/file.dd");
+    await p.getByRole("button", { name: "등록" }).click();
+    await p.locator(".err").waitFor();
+    out.problems.splice(before);  // the browser logs the 404 itself
+    p.expectError = false;
+    await p.getByRole("tab", { name: /메모·결론/ }).click();
+    await p.getByLabel("메모", { exact: true }).fill("HOLIDAY.JPG 확인");
+    await p.getByRole("button", { name: "메모 추가" }).click();
+    await p.locator("main").getByText("HOLIDAY.JPG 확인").waitFor();
+    await p.getByLabel("사건 검색").fill("holiday");
+    await p.getByRole("button", { name: "검색", exact: true }).click();
+    await p.getByText(/검색 결과 [1-9]/).waitFor();
+    const text = await p.locator("main table").first().innerText();
+    check(p.at, /HOLIDAY\.JPG/.test(text) && /note/.test(text) && /삭제됨/.test(text), `search result: ${text.slice(0, 200)}`);
+    await p.getByRole("tab", { name: /감사 기록/ }).click();
+    await p.getByText("evidence.add").first().waitFor();
+    await p.reload();
+    await p.locator("header").getByText("화면에서 만든 사건").waitFor();  // still selected after a reload
+  },
+  async media(b) {
+    const p = await open(b, { case: S.case, ev: S.disk });
+    await p.go("/pro/media");
+    const pics = p.locator("main button img");
+    await pics.first().waitFor();
+    const n = await pics.count();
+    for (let i = 0; i < n; i++) await pics.nth(i).scrollIntoViewIfNeeded();
+    await p.waitForFunction(() => [...document.querySelectorAll("main button img")].every((x) => x.complete));
+    const width = await pics.evaluateAll((l) => l.map((x) => x.naturalWidth));
+    check(p.at, n === S.pictures, `${n} pictures on the screen, ${S.pictures} in the results`);
+    check(p.at, width.every((w) => w > 0), `not drawn: ${width}`);
+    await pics.first().click();
+    await p.getByText(`1/${n}`).waitFor();
+    await p.keyboard.press("ArrowRight");
+    await p.getByText(`2/${n}`).waitFor();
+    const [d] = await Promise.all([p.waitForEvent("download"), p.locator(".overlay a[download]").click()]);
+    const sha = require("crypto").createHash("sha256").update(require("fs").readFileSync(await d.path())).digest("hex");
+    check(p.at, (await p.locator(".overlay").innerText()).includes(sha), "the downloaded picture is not the one described");
+    await p.getByLabel("close").click();
+    await p.getByRole("radio", { name: "카빙" }).click();
+    await p.waitForFunction((k) => document.querySelectorAll("main button img").length === k, S.carved);
+  },
+  async timeline(b) {
+    const p = await open(b, { case: S.case, ev: S.disk });
+    await p.go("/pro/timeline");
+    const box = p.getByLabel("설명 검색");
+    await box.fill("HOLIDAY");
+    await p.waitForFunction(() => { const r = [...document.querySelectorAll("main .vrow")]; return r.length && r.every((x) => /HOLIDAY/i.test(x.innerText)); });
+    await box.fill("no such event");
+    await p.waitForTimeout(600);
+    check(p.at, await box.isVisible(), "the search box is gone after an empty result");
+    await box.fill("");
+    const [d] = await Promise.all([p.waitForEvent("download"), p.getByRole("link", { name: "CSV" }).click()]);
+    const lines = require("fs").readFileSync(await d.path(), "utf8").trim().split("\n").length - 1;
+    check(p.at, lines === S.events, `${lines} lines in the CSV, ${S.events} events`);
+  },
+  async reports(b) {
+    const p = await open(b, { case: S.case });
+    await p.go("/pro/reports");
+    await p.frameLocator("iframe[title=report]").getByText("사건 보고서 / Case Report").waitFor();
+    const r = await p.context().newPage();
+    await r.goto(`${url}/api/cases/${S.case}/report.html`);
+    const pdf = await r.pdf({ format: "A4" });
+    check(p.at, pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 20000, `PDF of ${pdf.length} bytes`);
+    check(p.at, await r.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the report is wider than the page");
+  },
+  async "language, theme, palette, Learn Mode"(b) {
+    const p = await open(b, { theme: "light", case: S.case, ev: S.disk });
+    await p.go("/pro/deleted");
+    const learn = () => p.locator("main .learn").count();
+    check(p.at, (await learn()) === 0, "explanations shown although Learn Mode is off");
+    await p.locator("header button[aria-pressed]").first().click();
+    check(p.at, (await learn()) > 0, "Learn Mode shows nothing");
+    await p.getByRole("button", { name: "EN", exact: true }).click();
+    await p.getByRole("button", { name: "Toggle theme" }).click();
+    await p.getByRole("radio", { name: "Ember" }).click();
+    await p.reload();
+    const d = await p.evaluate(() => [document.documentElement.lang, document.documentElement.dataset.theme, document.documentElement.dataset.design]);
+    check(p.at, d.join() === "en,dark,ember", `not kept after a reload: ${d}`);
+    await p.keyboard.press("Control+k");
+    await p.keyboard.type("Hex");
+    await p.keyboard.press("Enter");
+    await p.waitForFunction(() => location.hash === "#/pro/hex");
+    await p.keyboard.press("/");
+    await p.locator(".palette").waitFor();
+    await p.keyboard.press("Escape");
+    check(p.at, !(await p.locator(".palette").count()), "Escape does not close the palette");
+  },
+  async "easy: deleted photos"(b) {
+    const p = await open(b);
+    await p.go("/edu/easy/e-undelete-photos");
+    await p.getByRole("button", { name: "연습용 USB 이미지로 해 보기" }).click();
+    const next = () => p.getByRole("button", { name: /다음/ }).last().click();
+    await p.getByText("추천 순서").waitFor(); await next();
+    await p.getByText("지워진 사진").waitFor(); await next();
+    await p.locator("main table tbody tr").first().waitFor(); await next();
+    await p.getByRole("button", { name: /장 되살리기/ }).click();
+    await p.getByText(/완료/).first().waitFor(); await next();
+    await p.locator("main img").first().waitFor();
+    await p.waitForFunction(() => [...document.querySelectorAll("main .panel img")].every((x) => x.complete && x.naturalWidth > 0));
+    out.facts.easy = await p.locator("main .panel img").count();
+    check(p.at, out.facts.easy > 0, "no recovered picture at the end");
+  },
+  // The copy is what the next steps work on, but not one with a warning: evidence is never written to again, so registering it would
+  // end the chance to continue it when the source is connected anew.
+  async "easy: copy of a USB stick"(b) {
+    for (const doubtful of [false, true]) {
+      const p = await open(b);
+      if (doubtful) await p.route(/\/api\/jobs\/\d+$/, async (route) => {
+        const r = await route.fetch(), j = await r.json();
+        if (j.kind === "image" && j.result) { j.result.source_match = false; j.result.limits = ["the hash differs"]; j.gaps = 1; }
+        await route.fulfill({ response: r, json: j });
+      });
+      await p.go("/edu/easy/e-dead-usb", `easy copy, doubtful: ${doubtful}`);
+      await p.getByRole("button", { name: "연습용 USB 이미지로 해 보기" }).click();
+      await p.getByText("추천 순서").waitFor();
+      await p.getByRole("button", { name: /다음/ }).last().click();
+      const evidence = () => p.evaluate(async () => { const c = localStorage.getItem("dfc.case"), r = await (await fetch(`/api/cases/${c}`)).json(); return [r.evidence.length, localStorage.getItem("dfc.ev")]; });
+      const [n, ev] = await evidence();
+      await p.getByRole("button", { name: "복제본 만들기" }).click();
+      await p.getByText(doubtful ? "확인이 필요한 복제본이라" : "다음 단계부터는 이 복제본으로").waitFor();
+      await p.waitForTimeout(700);
+      const [m, now] = await evidence();
+      check(p.at, doubtful ? m === n && now === ev : m === n + 1 && now !== ev, `evidence ${n} -> ${m}, in use ${ev} -> ${now}`);
+      if (doubtful) check(p.at, await p.getByRole("button", { name: "새 파일로 처음부터 복제" }).isVisible(), "no way to copy anew");
+      await p.context().close();
+    }
+  },
+  async investigation(b) {
+    const p = await open(b);
+    await p.go("/edu/investigation");
+    await p.getByRole("button", { name: /사건 맡기/ }).click();
+    await p.getByRole("link", { name: "사건 작업공간에서 조사" }).waitFor();
+    for (const [i, a] of ["DESIGN.PDF", "files.exfil-drop.example", "/upload/design.zip", "삭제"].entries()) {
+      await p.getByLabel(`Q${i + 1}`, { exact: true }).fill(a);
+      if (i < 3) await p.locator("main").getByRole("button", { name: "ev-usb" }).nth(i).click();
+    }
+    await p.getByRole("button", { name: "결론 제출" }).click();
+    await p.getByText("88점").waitFor();  // three with evidence, one without: 3.5 of 4
+  },
+  async assessment(b) {
+    const p = await open(b);
+    await p.go("/edu/assessment");
+    await p.locator("main input[type=radio]").first().waitFor();
+    for (const name of await p.locator("main input[type=radio]").evaluateAll((l) => [...new Set(l.map((x) => x.name))])) await p.locator(`main input[name="${name}"]`).first().check();
+    await p.getByRole("button", { name: "채점" }).click();
+    await p.getByText("영역별 역량").waitFor();
+    const links = p.getByText("약점 기반 추천").locator("xpath=../../..").locator("a");
+    await links.first().waitFor().catch(() => {});  // the page asks for them only after the grading
+    check(p.at, (await links.count()) > 0, "nothing recommended after wrong answers");
+  },
+  async learning(b) {
+    const p = await open(b);
+    const ids = await p.evaluate(async () => (await (await fetch("/api/edu/content?kind=concepts")).json()).map((x) => x.id));
+    for (const id of ids) {
+      await p.go(`/edu/learn/${id}`, id);
+      const n = await p.evaluate(() => document.querySelector("main").innerText.length);
+      check(id, n > 200, `only ${n} characters`);
+    }
+    out.facts.concepts = ids.length;
+    check("learn", JSON.parse(await p.evaluate(() => localStorage.getItem("dfc.seen"))).length === ids.length, "read lessons are not remembered");
+  },
+  // The Windows package comes without Volatility 3: its own part says so, the rest of the memory screen stays
+  async "memory without Volatility 3"(b) {
+    const p = await open(b);
+    await p.route(/\/api\/system$/, async (route) => {
+      const r = await route.fetch(), j = await r.json();
+      Object.assign(j.engines.find((e) => e.id === "volatility3"), { available: false, separate: true, install: "dfc.cmd volatility" });
+      await route.fulfill({ response: r, json: j });
+    });
+    await p.reload();
+    await p.go("/pro/memory");
+    await p.getByText("프로세스 분석: 준비 안 됨").waitFor();
+    await p.getByText("dfc.cmd volatility").waitFor();
+    await p.go("/engines");
+    const chips = await p.locator("main table .chip.warn").allInnerTexts();
+    check(p.at, chips.filter((x) => x.includes("준비 안 됨")).length === 1, `not set up: ${chips}`);
+    check(p.at, (await p.locator("main table .chip.ok").count()) > 5, "the other engines are not shown as available");
+    if (S.win) check(p.at, /^DFC 루페 [\d.]+ \(Windows\)$/.test(await p.locator(".brand .win").getAttribute("title")), "name of the edition");
+  },
+  async "small window"(b) {
+    const p = await open(b, { case: S.case, ev: S.disk }, { viewport: { width: 390, height: 800 } });
+    for (const h of ["/", "/pro/case", "/edu/easy"]) {
+      await p.go(h, `390 px ${h}`);
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      check(p.at, over <= 1, `${over}px wider than the window`);
+    }
+    await p.getByRole("button", { name: "메뉴" }).click();
+    await p.getByRole("link", { name: "디스크 탐색기" }).first().click();
+    await p.waitForFunction(() => location.hash === "#/pro/disk");
+  },
+};
+
+(async () => {
+  const browser = await chromium.launch();
+  const only = process.env.DFC_UI_ONLY;  // name of one flow, while working on it
+  const jobs = only ? [] : [["classic", "light", "ko"], ["classic", "dark", "en"], ["ember", "light", "en"], ["ember", "dark", "ko"]].map((m) => () => sweep(browser, m));
+  for (const [name, f] of Object.entries(FLOWS)) if (!only || name === only) jobs.push(() => f(browser).catch((e) => bad(name, String(e.message).split("\n").slice(0, 3).join(" "))));
+  await Promise.all([0, 1, 2, 3].map(async () => { while (jobs.length) await jobs.shift()().catch((e) => bad("sweep", String(e.message).split("\n")[0])); }));
+  await browser.close();
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });

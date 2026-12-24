@@ -15,6 +15,15 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return r.headers.get("content-type")?.includes("json") ? r.json() : (r.text() as any);
 }
 
+/* The page header and the page itself often ask for the same thing in the same moment: one request answers both.
+   Only calls of the same tick share it, so a refresh after a change always reads anew. */
+const sameTick = new Map<string, Promise<any>>();
+function get<T>(path: string): Promise<T> {
+  let p = sameTick.get(path);
+  if (!p) { p = api<T>(path); sameTick.set(path, p); setTimeout(() => sameTick.delete(path)); }
+  return p;
+}
+
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +35,7 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
     const my = ++seq.current;  // drop responses of superseded requests (fast evidence switching)
     setLoading(true); setError(null);
     // a failed read never leaves another path's (e.g. another evidence's) answer on screen; a failed refresh of the same path keeps it beside the error
-    api<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
+    get<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
       (e) => { if (my === seq.current) { if (okPath.current !== path) setData(null); setError(String(e.message)); } })
       .finally(() => my === seq.current && setLoading(false));
   }, [path, ...deps]);
@@ -141,7 +150,8 @@ export function useCase() {
   const st = useSt();
   const c = useApi<any>(st.caseId ? `/api/cases/${st.caseId}` : null, [st.caseId, st.bump]);
   const ev = c.data?.evidence?.find((e: any) => e.id === st.evId) ?? null;
-  return { c: c.data, ev, reload: c.reload, loading: c.loading };
+  // pending: a case is chosen but has not arrived yet, which is not the same as "no case chosen"
+  return { c: c.data, ev, reload: c.reload, loading: c.loading, pending: !!st.caseId && !c.data && !c.error };
 }
 
 /** Learn Mode note: appears only when the learner turns Learn Mode on. */
@@ -181,11 +191,19 @@ export const STATUS_NAMES: Record<string, [string, string]> = {
   cancelled: ["취소됨", "cancelled"], interrupted: ["중단됨 · 재개 가능", "interrupted · resumable"],
 };
 
-/** Label and chip colour of a job. "Done" is never said without the items that could not be read. */
+/** Label and chip colour of a job. "Done" is never said without the items that are missing from the result. */
 export function jobState(job: any): { label: [string, string]; tone: string } {
   const label = STATUS_NAMES[job.status] ?? [job.status, job.status];
   if (job.status === "done" && job.gaps) return { label: [`완료 · 빠진 항목 ${job.gaps}`, `done · ${job.gaps} not covered`], tone: "warn" };
   return { label, tone: job.status === "done" ? "ok" : job.status === "failed" ? "bad" : job.status === "running" ? "amber" : "" };
+}
+
+/** What had to be assumed to show times in UTC (FAT and syslog record no time zone). */
+export function Assumptions({ items }: { items: { ko: string; en: string }[] }) {
+  const { t, tt } = useT();
+  const seen = new Map(items.map((x) => [x.en, x]));
+  if (!seen.size) return null;
+  return <div className="stack" style={{ gap: 6 }}>{[...seen.values()].map((x) => <p key={x.en} className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="info" />{t("시각 가정", "Time assumption")}</span> {tt(x)}</p>)}</div>;
 }
 
 /** Compact inline job status (the dock shows the same job globally). */
@@ -228,11 +246,12 @@ export function CopyNotes({ r }: { r: any }) {
  * starting again would only show that one once more. */
 export function CopyAnew({ job, submit }: { job: any; submit: (kind: string, params: any) => void }) {
   const { t } = useT();
-  const r = job?.status === "done" ? job.result : null, doubtful = r?.source_match === false || (r?.partly_compared && r.source_match == null);
-  if (!doubtful && !(job?.status === "failed" && job.message?.startsWith("NameTaken"))) return null;
+  const r = job?.status === "done" ? job.result : null, doubtful = r?.source_match === false || (r?.partly_compared && r.source_match == null), holes = !doubtful && r?.bad_bytes > 0;
+  if (!doubtful && !holes && !(job?.status === "failed" && job.message?.startsWith("NameTaken"))) return null;
   return <p className="row small">
     <button className="btn ghost small" onClick={() => submit("image", { ...job.params, fresh: true })}><Icon name="imaging" />{t("새 파일로 처음부터 복제", "Copy anew to a new file")}</button>
-    <span className="muted">{t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>;
+    <span className="muted">{holes ? t("연결이 잠깐 끊겨서 못 읽은 곳일 수도 있어요. 고장 나는 디스크는 읽을수록 나빠질 수 있으니 연결 문제가 의심될 때만 하세요. 이전 복제본은 그대로 둡니다.", "A loose connection can cause unread areas too. A failing disk gets worse with every read, so do this only if you suspect the connection. The older copy stays as it is.")
+      : t("지금 연결된 원본이 맞는지 먼저 확인하세요. 이전 복제본은 그대로 둡니다.", "First make sure that the right source is connected. The older copy stays as it is.")}</span></p>;
 }
 
 export function Prov({ p, label }: { p: any; label?: string }) {
@@ -256,6 +275,22 @@ export function Md({ src }: { src: string }) {
 }
 
 /** Engine availability (from /api/system), for engine pickers. */
+/** Same product on both systems; only a few hints (paths, device rules) differ. */
+export function usePlatform() {
+  const { data } = useApi<any>("/api/system");
+  return { timezone: data?.timezone as string | undefined, win: data?.platform === "windows", edition: data?.edition as string | null, devices: data?.real_devices as { enabled: boolean; reason: { ko: string; en: string } | null } | undefined };
+}
+
+const host = (window as any).chrome?.webview;  // only inside the DFC desktop window (Windows)
+export const canPickFile = !!host;
+/** Native "open file" dialog of the desktop window. Returns the chosen path, or null when cancelled. */
+export function pickFile(): Promise<string | null> {
+  return new Promise((done) => {
+    const f = (e: any) => { if (e.data?.type !== "picked") return; host.removeEventListener("message", f); done(e.data.path ?? null); };
+    host.addEventListener("message", f); host.postMessage({ type: "pick-file" });
+  });
+}
+
 export function useEngines() {
   const { data, error } = useApi<any>("/api/system");
   return { list: (data?.engines ?? []) as any[], has: (id: string) => (data?.engines ?? []).some((e: any) => e.id === id && e.available), sys: data, error };

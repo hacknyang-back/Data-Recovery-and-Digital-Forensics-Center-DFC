@@ -83,7 +83,7 @@ def evtx(path, limit=50_000):
 
     import Evtx.Evtx as E
     ns = "{http://schemas.microsoft.com/win/2004/08/events/event}"
-    out, ids, errors, lost = [], Counter(), 0, 0
+    out, ids, errors, cut, lost = [], Counter(), 0, False, 0
 
     def records(log):
         """Chunk by chunk, because a damaged one just ends early: its header says how many records it should hold."""
@@ -105,6 +105,7 @@ def evtx(path, limit=50_000):
     with E.Evtx(str(path)) as log:
         for i, rec in enumerate(records(log)):
             if i >= limit:
+                cut = True
                 break
             try:
                 root = ET.fromstring(rec.xml())
@@ -125,7 +126,8 @@ def evtx(path, limit=50_000):
                         "logon_type": data.get("LogonType"), "ip": data.get("IpAddress"),
                         "process": data.get("NewProcessName") or data.get("ImagePath") or data.get("ServiceName"),
                         "data": data})
-    return {"records": out, "count": len(out), "by_event_id": ids.most_common(), "parse_errors": errors, "lost_chunks": lost}
+    return {"records": out, "count": len(out), "by_event_id": ids.most_common(), "parse_errors": errors, "cut": cut,
+            "lost_chunks": lost}
 
 
 def _iso(s):

@@ -1,5 +1,6 @@
-"""Linux behaviour that protects the original: which disk a path is on, read-only engines, links, real loop devices."""
+"""Linux behaviour behind the shared code: which disk a path is on, read-only engines, file names, lab tools, loop devices."""
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -10,8 +11,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, engines, imaging, jobs, labfactory, safety, services
+from dfc import api, config, disk, engines, imaging, jobs, labfactory, safety, services
 from dfc.engines import adapters
+from dfc.labfactory import multifs
+
+if os.name == "nt":
+    pytest.skip("Linux behaviour", allow_module_level=True)
 
 c = TestClient(api.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
 READONLY = Path(engines.__file__).with_name("readonly.py")
@@ -195,7 +200,39 @@ def test_testdisk_opens_the_evidence_read_only(tmp_path):
     assert (sha(img), img.stat().st_mtime_ns) == before
 
 
-# ---------------- links ----------------
+# ---------------- names and links ----------------
+@pytest.mark.parametrize("name", ["가" * 150 + ".hwp", "사건/" * 60 + "보고서.docx", "a" * 300 + ".pdf", "나" * 200, "." * 300 + "x"])
+def test_long_names_fit_the_file_system_and_keep_their_extension(tmp_path, name):
+    p = safety.safe_join(tmp_path, name)
+    p.with_name(p.name + ".part").write_bytes(b"x")  # derived evidence is written under this name first
+    p.write_bytes(b"x")
+    assert p.parent == tmp_path and (p.suffix == Path(name).suffix or "." not in name.strip("."))
+
+
+def test_short_names_are_not_changed(tmp_path):
+    for name in ("보고서 (최종).hwp", "a" * 196 + ".pdf", "가" * 78 + ".txt"):
+        assert safety.safe_join(tmp_path, name).name == name
+
+
+def test_recovery_of_a_long_korean_name(tmp_path):
+    """One such name used to end the whole job with 'File name too long'."""
+    img, m = labfactory.build(labfactory.load_recipe("lab-ntfs-basic"), tmp_path)
+    im = disk.open_image(img)
+    off = next(f["offset"] for f in disk.filesystems(im)["filesystems"] if f["fs"])
+    d = next(x for x in disk.deleted_with_recoverability(im, off) if x["grade"] == "A")
+    walk = disk.walk
+
+    def renamed(fs, *a, **k):
+        for p, f in walk(fs, *a, **k):
+            yield ("/" + "증거물" * 40 + ".jpg" if f.info.meta and f.info.meta.addr == d["inode"] else p), f
+    disk.walk = renamed
+    try:
+        r = disk.recover(im, off, [d["inode"]], tmp_path / "out", img)
+    finally:
+        disk.walk = walk
+    assert r[0]["out"].endswith(".jpg") and sha(r[0]["out"]) == r[0]["sha256"]
+
+
 def test_evidence_replaced_by_a_link_is_not_followed(tmp_path):
     img, other = tmp_path / "ev.dd", tmp_path / "other.dd"
     img.write_bytes(b"\1" * 4096)
@@ -207,6 +244,48 @@ def test_evidence_replaced_by_a_link_is_not_followed(tmp_path):
     img.symlink_to(other)
     j = jobs.wait(c.post("/api/jobs", json={"kind": "carve", "case_id": cid, "params": {"evidence_id": r["id"]}}).json()["id"])
     assert j["status"] == "failed" and "link" in j["message"]
+
+
+def test_case_data_and_the_key_are_private(tmp_path):
+    """`dfc app` protects the API with a key; on a shared computer the file that holds it must not be readable by others."""
+    env = {**os.environ, "DFC_DATA_DIR": str(tmp_path / "d"), "PYTHONPATH": str(config.ROOT / "backend")}
+    old = os.umask(0o022)
+    try:
+        p = subprocess.Popen([sys.executable, "-m", "dfc", "app", "--port", "8801", "--parent-pipe"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+    finally:
+        os.umask(old)
+    try:
+        assert json.loads(p.stdout.readline())["event"] == "ready"
+        for f in ("runtime.json", "dfc.sqlite3", "logs/dfc.log", "cases"):
+            assert (tmp_path / "d" / f).stat().st_mode & 0o077 == 0, f
+        p.stdin.close()
+        assert p.wait(20) == 0
+    finally:
+        p.poll() is None and p.kill()
+
+
+# ---------------- lab images ----------------
+@pytest.mark.skipif(not shutil.which("sgdisk"), reason="sgdisk not installed")
+@pytest.mark.parametrize("fs, code", [("fat32", "0700"), ("ext4", "8300")])
+def test_our_partition_table_is_what_sgdisk_writes(tmp_path, fs, code):
+    a, b = tmp_path / "a.img", tmp_path / "b.img"
+    for p in (a, b):
+        with open(p, "wb") as f:
+            f.truncate(8 << 20)
+    disk_id, part_id, last = "11111111-2222-4333-8444-555555555555", "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE", 2048 + 8192 - 1
+    subprocess.run(["sgdisk", "-U", disk_id, "-n", f"1:2048:{last}", "-t", f"1:{code}", "-u", f"1:{part_id}", "-c", "1:DFC-LAB", str(a)],
+                   check=True, capture_output=True)
+    multifs.write_gpt(str(b), disk_id, multifs.GPT_GUID[fs], part_id, 2048, 8192, "DFC-LAB")
+    x, y = a.read_bytes(), b.read_bytes()
+    assert x[512:] == y[512:]  # both headers and tables with their checksums
+    assert x[450] == y[450] == 0xEE and x[454:512] == y[454:512]  # the protective MBR differs only in the old CHS address
+
+
+def test_a_missing_lab_tool_is_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(engines, "which", lambda name: None)
+    with pytest.raises(multifs.ToolError, match="mkntfs.*ADMIN_INSTALL"):
+        labfactory.build(labfactory.load_recipe("lab-ntfs-basic"), tmp_path)
 
 
 # ---------------- a real block device: a read-only loop device over a lab image ----------------
@@ -389,12 +468,15 @@ def test_what_linux_has_in_memory(tmp_path):
 @pytest.mark.parametrize("source", ["an image file on it", "the disk", "the disk, mounted"])
 def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, source, ends):
     """Linux keeps what it has read. Places that were read before "answered" after the disk had been pulled out, so the rest was
-    marked as bad and the copy was called finished."""
+    marked as bad and the copy was called finished.
+
+    "hangs": the image behind the loop device is cut off while the device keeps its size. Up to some kernel after 6.8 a loop device
+    then answers with zeros and no error, as no real disk does, unless it reads its image with direct I/O; hence that option."""
     stick, at, out = tmp_path / "stick.img", tmp_path / "usb", tmp_path / "o.dd"
     with open(stick, "wb") as f:
         f.truncate(40 << 20)
     made("mkfs.ext4", "-q", str(stick))
-    dev = attach(undo, stick)
+    dev = attach(undo, *([] if ends == "disappears" else ["--direct-io=on"]), stick)
     mount(undo, dev, at)
     (at / "case.dd").write_bytes(os.urandom(24 << 20))
     made("umount", str(at))
@@ -409,6 +491,8 @@ def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, sou
         os.truncate(stick, 0)
         if ends == "disappears":
             made("losetup", "-c", dev)
+        elif not subprocess.run(["dd", f"if={dev}", "of=/dev/null", "iflag=direct", "bs=4096", "count=1"], capture_output=True).returncode:
+            pytest.skip("a loop device cannot play a dead disk here: it answers without an error")
 
     class Pulled(imaging.FileReader):
         gone = False

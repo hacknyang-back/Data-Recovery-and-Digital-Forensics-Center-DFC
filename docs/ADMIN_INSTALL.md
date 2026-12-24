@@ -39,7 +39,7 @@ export DFC_PYTHON="$("$HOME/.local/share/dfc/bootstrap/bin/uv" python find --man
 
 ## 선택 엔진 및 전체 실습
 
-Ubuntu 패키지 목록을 갱신한 뒤 다음 패키지를 설치하면 NTFS·FAT32·ext4 실습, 블록 맵, 네트워크 분석, 외부 복구·이미징 도구를 사용할 수 있습니다. TShark 설치 중 패킷 캡처 권한을 묻는 경우, 저장된 PCAP 분석만 필요하면 비관리자 캡처 권한을 줄 필요가 없습니다.
+Ubuntu 24.04에서는 아래 순서대로 새로 설치해 전체 시험까지 확인했습니다(2026-12-23). Ubuntu 패키지 목록을 갱신한 뒤 다음 패키지를 설치하면 NTFS·FAT32·ext4 실습, 블록 맵, 네트워크 분석, 외부 복구·이미징 도구를 사용할 수 있습니다. TShark 설치 중 패킷 캡처 권한을 묻는 경우, 저장된 PCAP 분석만 필요하면 비관리자 캡처 권한을 줄 필요가 없습니다.
 
 ```bash
 sudo apt-get install -y mtools gdisk ntfs-3g e2fsprogs libfaketime sleuthkit tshark \
@@ -48,5 +48,7 @@ sudo apt-get install -y mtools gdisk ntfs-3g e2fsprogs libfaketime sleuthkit tsh
 ```
 
 Ubuntu 22.04에서는 `./scripts/fetch-tools.sh`로 일부 선택 엔진을 `./tools/root`에 풀어 쓸 수도 있습니다. 이 방법에는 최신 APT 패키지 목록이 필요합니다. v0.3.1부터 TShark와 그 라이브러리도 함께 받습니다. TShark는 libpcap, GLib, GnuTLS 같은 시스템 라이브러리를 그대로 쓰는데, 최소 설치 이미지에서는 `sudo apt-get install -y libbrotli1 libpcap0.8 libglib2.0-0 libxml2`가 필요할 수 있습니다. 실습 이미지를 만드는 `gdisk`, `ntfs-3g`, `e2fsprogs`는 시스템 패키지로 준비하세요. DFC는 `tools/root` 아래 엔진을 먼저 찾습니다. Plaso와 bulk_extractor는 별도 의존성이며 기본 설치와 검수에 필요하지 않습니다.
+
+`scripts/test.sh`의 브라우저 시험은 Playwright와 Chromium이 있을 때만 돌고, 없으면 건너뜁니다. DFC를 쓰는 데는 필요하지 않습니다.
 
 실행 후 **엔진 상태**에서 기능별 설치 여부를 확인하세요. 다른 HackNyang 제품의 가상환경과 서비스는 그대로 두고, DFC 실행 포트와 데이터 경로가 겹치면 `DFC_PORT`와 `DFC_DATA_DIR`를 지정하세요.

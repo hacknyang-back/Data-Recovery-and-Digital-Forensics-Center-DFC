@@ -1,0 +1,3 @@
+# The same bytes on Linux and Windows, whatever core.autocrlf says on the PC that clones: a build script or a patch
+# with CRLF breaks in bash (packaging/windows/build-engines.sh runs in Cygwin on Windows).
+* text=auto eol=lf

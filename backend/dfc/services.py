@@ -4,12 +4,13 @@ import itertools
 import json
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
-from . import carve, config, db, disk, engines, imaging, jobs, labfactory, safety
+from . import carve, config, db, disk, engines, imaging, jobs, labfactory, safety, winplat
 from .engines import adapters
 
 
@@ -31,7 +32,7 @@ def case_dir(cid):
 
 # ---------------- evidence ----------------
 def add_evidence(case_id, path, label=None):
-    p = Path(path).resolve()
+    p = safety.source_path(path)
     if not p.exists():
         raise FileNotFoundError(p)
     is_dev = safety.is_block_device(p)
@@ -201,7 +202,7 @@ _being_written, _writing_lock = set(), threading.Lock()
 
 
 def _writing(dest, engine):
-    return str((dest.with_suffix(".E01") if engine == "e01" else dest).resolve())
+    return os.path.normcase((dest.with_suffix(".E01") if engine == "e01" else dest).resolve())
 
 
 def _copy_to(dest, engine, e, params, ctx):
@@ -220,6 +221,10 @@ def _copy_to(dest, engine, e, params, ctx):
 
 def _copy_with(dest, engine, e, params, ctx):
     dest = safety.check_output_file(dest, e["path"])
+    if not e["is_device"] and disk.is_container(e["path"]):
+        # Copied byte for byte it is a container under the name of a raw image, without its .E02: "same hash", and nothing opens it.
+        raise safety.SafetyError("E01은 이미 복제본이라 다시 복제하지 않습니다. 이 증거로 바로 분석하세요 / "
+                                 "an E01 is a copy already and is not copied again: analyse this evidence as it is")
     dest.parent.mkdir(parents=True, exist_ok=True)
     if engine == "e01":
         ctx.progress(0.05, "ewfacquire running (E01, deflate, MD5+SHA-1 embedded)")
@@ -246,12 +251,12 @@ def _copy_with(dest, engine, e, params, ctx):
         h = disk.hash_file(dest)
         st = {"size": os.path.getsize(dest), "map": rmap, "partly_compared": adapters.partly_compared(dest)}
         res = {"status": "done", "sha256": h["sha256"], "map_file": mapf, **imaging.summary(st)}
-        return {**res, "dest": str(dest), **_against_registered(res, e)}, \
+        return {**res, "dest": winplat.strip_extended(str(dest)), **_against_registered(res, e)}, \
             engines.provenance("ddrescue", " && ".join(" ".join(c) for c in cmds) or f"finished before: {dest}", e["sha256"])
     if not params.get("simulate_lab"):
         reader = imaging.FileReader(e["path"])
     else:  # lab images may carry simulated bad sectors from their manifest
-        m = json.loads(Path(e["path"]).with_suffix("").with_suffix(".manifest.json").read_text()) \
+        m = json.loads(Path(e["path"]).with_suffix("").with_suffix(".manifest.json").read_text(encoding="utf-8")) \
             if Path(e["path"]).suffix == ".img" else {}
         reader = imaging.SimulatedBadReader(e["path"], m.get("bad_sectors", []))
     try:
@@ -259,7 +264,7 @@ def _copy_with(dest, engine, e, params, ctx):
                             should_stop=ctx.should_stop)
     finally:
         reader.close()
-    return {**res, "dest": str(dest), **_against_registered(res, e)}, {"engine": "DFC imager (ddrescue-style)", "version": config.VERSION,
+    return {**res, "dest": winplat.strip_extended(str(dest)), **_against_registered(res, e)}, {"engine": "DFC imager (ddrescue-style)", "version": config.VERSION,
                  "command": f"image {e['path']} -> {dest} (map {dest}.map.json)", "input_sha256": e["sha256"]}
 
 
@@ -339,12 +344,12 @@ def lab_image(recipe_id):
 
 def lab_manifest(recipe_id):
     lab_image(recipe_id)
-    return json.loads((config.DATA_DIR / "labs" / f"{recipe_id}.manifest.json").read_text())
+    return json.loads((config.DATA_DIR / "labs" / f"{recipe_id}.manifest.json").read_text(encoding="utf-8"))
 
 
 def disk_free():
-    st = os.statvfs(config.DATA_DIR)
-    return {"free": st.f_bavail * st.f_frsize, "total": st.f_blocks * st.f_frsize}
+    u = shutil.disk_usage(config.DATA_DIR)  # "free" is what this user may still write (quotas, reserved blocks)
+    return {"free": u.free, "total": u.total}
 
 
 def start_scenario(sid):
@@ -457,6 +462,20 @@ def walk_noted(fs, errors, limits):
         errors.append(f"폴더 목록 / folder tree: {x}")
 
 
+def pc_zone():
+    """This PC's time zone as an offset (Windows' own zone names are localized)."""
+    z = time.strftime("%z")
+    return f"UTC{z[:3]}:{z[3:5]}" if len(z) >= 5 else "UTC"
+
+
+def fat_time_note(label):
+    """FAT stores bare local time. The Sleuth Kit converts it with the zone of the PC that runs the analysis."""
+    z = pc_zone()
+    return {"ko": f"{label}: FAT에는 시간대가 기록되지 않습니다. 이 PC의 시간대({z}) 시각으로 보고 UTC로 바꿨습니다. 기록한 기기의 시간대가 다르면 그만큼 어긋납니다",
+            "en": f"{label}: FAT records no time zone. Times were read as this PC's zone ({z}) and converted to UTC; they are off by "
+                  "the difference if the recording device used another zone"}
+
+
 @jobs.kind("artifacts")
 def _artifacts(params, ctx):
     from .artifacts import browser, linux, memory, windows
@@ -466,7 +485,8 @@ def _artifacts(params, ctx):
     if kind == "evtx":
         r = windows.evtx(e["path"])
         res["evtx"] = r
-        res["limits"] = \
+        res["limits"] = [f"처음 {r['count'] + r['parse_errors']:,}개 레코드까지만 읽었습니다 / only the first {r['count'] + r['parse_errors']:,} "
+                         "records were read"] * r["cut"] + \
             [f"읽지 못한 레코드 {r['parse_errors']:,}개 / {r['parse_errors']:,} unreadable records"] * bool(r["parse_errors"]) + \
             [f"로그 파일이 잘렸거나 손상되어 64 KB 묶음 {r['lost_chunks']:,}개를 읽지 못했습니다 / the log file is cut off or damaged: "
              f"{r['lost_chunks']:,} blocks of 64 KB could not be read"] * bool(r["lost_chunks"])
@@ -477,21 +497,34 @@ def _artifacts(params, ctx):
         res["registry"] = windows.registry(e["path"])
         prov = engines.provenance("regipy", f"regipy run_relevant_plugins {e['path']}", e["sha256"])
     elif kind == "memory":
-        r = memory.analyze(e["path"], params.get("os", "windows"), params.get("plugins"),
-                           progress=lambda p, m: ctx.progress(0.8 * p, m))
+        if engines.detect("volatility3")["available"]:
+            r = memory.analyze(e["path"], params.get("os", "windows"), params.get("plugins"),
+                               progress=lambda p, m: ctx.progress(0.8 * p, m))
+        else:
+            r = memory.without_volatility()
+            r["provenance"]["input_sha256"] = e["sha256"]
+            res["limits"] = [f"프로세스 분석은 {r['missing']}가 준비되지 않아 하지 않았습니다. 받는 방법: {r['install']} / "
+                             f"processes were not analysed, {r['missing']} is not set up. How to get it: {r['install']}"]
         ctx.progress(0.8, "IOC scan")
         r["ioc"] = memory.ioc_scan(e["path"], progress=lambda p: ctx.progress(0.8 + 0.2 * p, "IOC scan"))
         res["memory"] = r
         for p in r["results"].get("windows.pslist", []):
             if p.get("CreateTime"):
                 import datetime as dt
-                ev.append((dt.datetime.fromisoformat(p["CreateTime"]).timestamp(), "memory", "process.start",
+                at = dt.datetime.fromisoformat(p["CreateTime"])  # Volatility reports UTC; never read it as this PC's local time
+                ev.append(((at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp(), "memory", "process.start",
                            f"{p['ImageFileName']} pid={p['PID']} ppid={p['PPID']} {p.get('Args') or ''}", src))
         prov = r.pop("provenance")
     elif kind == "journal":
         from pathlib import Path as _P
         ents = linux.journal_entries(_P(e["path"]).read_bytes())
         res["journal"] = ents[:20000]
+        res["limits"] = []
+        if len(ents) >= 100_000:
+            res["limits"].append("저널은 처음 100,000개까지만 읽습니다 / only the first 100,000 journal entries were read")
+        if len(ents) > 20000:
+            res["limits"] += [f"저널 {len(ents):,}개 중 처음 20,000개만 표에 표시(타임라인에는 모두) / table shows the first 20,000 of "
+                             f"{len(ents):,} journal entries, the timeline has all of them"]
         ev += [(x["ts"], "linux", "journal", f"{x['fields'].get('SYSLOG_IDENTIFIER', '')}: "
                 f"{x['fields'].get('MESSAGE', '')}"[:300], src) for x in ents]
         prov = {"engine": "DFC journal parser", "version": config.VERSION, "command": "parse journal objects",
@@ -521,7 +554,7 @@ def _artifacts(params, ctx):
             errors, limits = Notes(), Notes()
             part = {"fs": f["fs"], "offset": off, "errors": errors, "limits": limits}
             if "EXT" in f["fs"]:
-                L = attempt(errors, "Linux", lambda: linux.analyze(img, off, params.get("year"), errors))
+                L = attempt(errors, "Linux", lambda: linux.analyze(img, off, params.get("year"), errors, limits))
                 if L:
                     part["linux"] = L
                     ev += [(a["ts"], "linux", a["type"], a["raw"][:300], src) for a in L["auth"]]
@@ -569,7 +602,7 @@ def _artifacts(params, ctx):
             for b in part["browser"]:
                 ev += [(v["ts"], "browser", "visit", f"{v['browser']} {v['url']}", src) for v in b["visits"]]
                 ev += [(d["ts"], "browser", "download", f"{d['url']} → {d['target']}", src) for d in b["downloads"]]
-            part["metadata"] = attempt(errors, "Metadata", lambda: browser.scan_metadata(img, off, errors=errors)) or []
+            part["metadata"] = attempt(errors, "Metadata", lambda: browser.scan_metadata(img, off, errors=errors, limits=limits)) or []
             errors.close()
             limits.close()
             res.setdefault("partitions", []).append(part)

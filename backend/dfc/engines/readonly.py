@@ -1,7 +1,7 @@
 """Run one command that may write only inside one folder:  python readonly.py <folder> <command> [arguments]
 
-TestDisk asks for write access to the evidence even when it only analyses. With this the kernel (Landlock, Linux 5.13+, no
-privileges needed) refuses, and TestDisk goes on read-only.
+Linux counterpart of winplat.deny_writes(), which does the same on Windows. TestDisk asks for write access to the evidence even when it only analyses;
+with this the kernel (Landlock, Linux 5.13+, no privileges needed) refuses, and TestDisk goes on read-only.
 A separate process because the rules cannot be lifted again and DFC runs several threads. Standard library only.
 """
 import ctypes

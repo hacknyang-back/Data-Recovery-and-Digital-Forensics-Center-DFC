@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { area } from "../areas";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, CopyAnew, CopyNotes, fmtBytes, fmtTs, JobBar, Learn, useApi, useCase, useEngines, useSubmit, useT } from "../lib";
+import { api, Assumptions, CopyAnew, CopyNotes, fmtBytes, fmtTs, JobBar, Learn, useApi, useCase, useEngines, usePlatform, useSubmit, useT } from "../lib";
 import { Drawer, Empty, Grade, GRADE_TEXT, KV, Lens, NeedEvidence, Page, Panel, Seg, Split, Stat, useDebounced, VTable } from "../ui";
 import { BlockMap, HexView, MapLegend, PartitionBar, RecoverMeter, SectorMap, useBlockMap, ZoomToggle } from "../viz";
 
@@ -29,6 +29,14 @@ const fileUrl = (p: string) => `/api/files?path=${encodeURIComponent(p)}`;
 const IMG = /\.(jpe?g|png|gif|bmp|webp)$/i;
 
 /* ============================================================== Disk Explorer */
+/** FAT keeps bare local time: the same card read on a PC in another zone shows other times. */
+function FatTimeNote({ fs }: { fs?: string | null }) {
+  const { timezone } = usePlatform();
+  if (!fs?.includes("FAT") || !timezone) return null;
+  return <Assumptions items={[{ ko: `FAT에는 시간대가 기록되지 않습니다. 이 PC의 시간대(${timezone}) 시각으로 보고 UTC로 바꿨습니다. 기록한 기기의 시간대가 다르면 그만큼 어긋납니다.`,
+    en: `FAT records no time zone. Times were read as this PC's zone (${timezone}) and converted to UTC; they are off by the difference if the recording device used another zone.` }]} />;
+}
+
 export function DiskPage() {
   const { t, tt } = useT();
   const { fs, offsets, off, setOff, evId } = useFs();
@@ -59,6 +67,7 @@ export function DiskPage() {
       {d && !d.pcap && <div className="stack">
         <Learn link="c-filesystems">{t("파일시스템은 디스크를 같은 크기의 블록(클러스터)으로 나누고, 어느 블록이 어느 파일의 것인지 메타데이터에 기록합니다. 삭제하면 기록만 '비어 있음'으로 바뀌고, 데이터는 다른 파일이 그 블록을 쓸 때까지 남습니다.",
           "A file system splits the disk into equal blocks (clusters) and records which blocks belong to which file. Deleting only marks the record as free; the data stays until another file reuses those blocks.")}</Learn>
+        <FatTimeNote fs={fsInfo?.fs} />
         <Lens title={t("디스크 렌즈", "Disk lens")} sub={`${d.volume.scheme ?? t("파티션 테이블 없음", "no partition table")} · ${fmtBytes(d.size)} · ${d.volume.partitions.length} ${t("영역", "regions")}`}
           right={<FsPick offsets={offsets} off={off} setOff={setOff} />}>
           <PartitionBar size={d.size} parts={d.volume.partitions} bs={d.volume.block_size} current={off} onPick={setOff} />
@@ -162,6 +171,7 @@ export function DeletedPage() {
         <div className="row"><FsPick offsets={offsets} off={off} setOff={setOff} /><span className="spacer" />
           {del.loading && <span className="muted small"><Cat mood="scan" size={26} /> {t("메타데이터와 블록 상태 대조 중…", "Matching metadata to block state…")}</span>}</div>
         {del.error && <p className="err">{del.error}</p>}
+        <FatTimeNote fs={offsets.find((f: any) => f.offset === off)?.fs} />
         {del.data && <>
           <div className="grid4">{["A", "B", "C", "D"].map((g) => {
             const on = gf.includes(g);
@@ -416,7 +426,7 @@ export function ImagingPage() {
     e01: ["E01 (ewfacquire)", "E01 (ewfacquire)", "EnCase 6 형식, deflate 압축, MD5·SHA-1 내장 → ewfverify로 검증", "EnCase 6 format, deflate, embedded MD5+SHA-1 → verified with ewfverify"],
   };
   return (
-    <Page id="imaging" actions={evId && <button className="btn" disabled={job?.status === "running" || (engine !== "dfc" && !has(engine === "e01" ? "ewf_tools" : "ddrescue"))}
+    <Page id="imaging" actions={evId && <button className="btn" disabled={job?.status === "running" || ev?.kind === "e01" || (engine !== "dfc" && !has(engine === "e01" ? "ewf_tools" : "ddrescue"))}
       onClick={() => submit("image", { evidence_id: evId, simulate_lab: engine === "dfc" && sim, engine: engine === "dfc" ? undefined : engine })}><Icon name="imaging" />{t("이미징 시작", "Start imaging")}</button>}>
       <NeedEvidence accepts={area("imaging")!.accepts} />
       {evId && <div className="stack">
@@ -433,6 +443,7 @@ export function ImagingPage() {
             {t("실습 이미지에 정의된 불량 섹터를 흉내 내기", "Simulate the lab image's defined bad sectors")} <span className="chip sim">{t("시뮬레이션", "simulation")}</span></label>}
           <p className="muted small" style={{ margin: "10px 0 0" }}><Icon name="lock" size={13} /> {t("출력은 사건 폴더의 images/ 아래에 만들어지며, 원본과 같은 장치에는 쓰지 않습니다.", "Output goes to the case folder's images/, never onto the source device.")}</p>
         </Panel>
+        {ev?.kind === "e01" && <p className="muted" style={{ margin: 0 }}>{t("E01은 이미 복제본이라 다시 복제하지 않습니다. 이 증거로 바로 분석하세요.", "An E01 is a copy already and is not copied again. Analyse this evidence as it is.")}</p>}
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
         <CopyAnew job={job} submit={submit} />

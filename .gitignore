@@ -25,3 +25,4 @@ tools/
 *.mem
 *.e01
 *.log
+dist-windows/

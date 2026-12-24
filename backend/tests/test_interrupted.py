@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -11,12 +12,29 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, config, datasets, db, disk, engines, imaging, jobs, labfactory, safety, services
+from dfc import api, config, datasets, db, disk, engines, imaging, jobs, labfactory, safety, services, winplat
 from dfc.artifacts import windows
 from dfc.engines import adapters
 
 c = TestClient(api.app, base_url="http://127.0.0.1", raise_server_exceptions=False)
 ddrescue = pytest.mark.skipif(not engines.detect("ddrescue")["available"], reason="ddrescue not installed")
+open_files = pytest.mark.skipif(not (winplat.IS_WINDOWS or os.path.exists("/proc/self/fd")), reason="cannot look up open files here")
+
+
+def file_of(fd):
+    """Path behind an open file descriptor, None when there is none."""
+    try:
+        if not winplat.IS_WINDOWS:
+            return os.readlink(f"/proc/self/fd/{fd}")
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        import ctypes
+        import msvcrt
+        name = ctypes.create_unicode_buffer(32768)
+        ctypes.windll.kernel32.GetFinalPathNameByHandleW(ctypes.c_void_p(msvcrt.get_osfhandle(fd)), name, len(name), 0)
+        return winplat.strip_extended(name.value)
+    except OSError:
+        return None
 
 
 def sha(p):
@@ -121,7 +139,7 @@ def test_what_older_versions_left_is_not_replaced(src, in_case, tmp_path):
 def test_one_engine_does_not_replace_the_copy_of_the_other(src, in_case):
     out = in_case / "copy.dd"
     out.write_bytes(b"by ddrescue")
-    (in_case / "copy.dd.ddrescue.map").write_text("0x0 +\n")
+    (in_case / "copy.dd.ddrescue.map").write_text("0x0 +\n", encoding="utf-8")
     with pytest.raises(safety.SafetyError):
         imaging.image(imaging.FileReader(src), out, src)
     assert out.read_bytes() == b"by ddrescue"
@@ -133,7 +151,7 @@ def test_a_case_from_v031_that_was_copied_with_ddrescue(src):
     old = config.DATA_DIR / "cases" / str(cid) / "images" / f"ev{eid}.dd"
     old.parent.mkdir(parents=True, exist_ok=True)
     old.write_bytes(src.read_bytes())
-    old.with_name(old.name + ".ddrescue.map").write_text("0x0 +\n0x0 0x61A80 +\n")
+    old.with_name(old.name + ".ddrescue.map").write_text("0x0 +\n0x0 0x61A80 +\n", encoding="utf-8")
     j = run("image", cid, eid)
     assert j["status"] == "done", j
     assert j["result"]["sha256"] == sha(src) and j["result"]["dest"] != str(old) and old.read_bytes() == src.read_bytes()
@@ -194,7 +212,9 @@ def test_a_map_that_says_more_than_the_image_holds_is_not_believed(src, tmp_path
 
 def test_a_file_that_was_exchanged_is_noticed_even_with_the_same_time(src, tmp_path):
     out, n, when = tmp_path / "o.dd", iter(range(3)), src.stat().st_mtime_ns
-    assert imaging.image(imaging.FileReader(src), out, src, should_stop=lambda: next(n, None) is None)["status"] == "paused"
+    reader = imaging.FileReader(src)
+    assert imaging.image(reader, out, src, should_stop=lambda: next(n, None) is None)["status"] == "paused"
+    reader.close()  # Windows does not delete an open file
     src.unlink()
     src.write_bytes(os.urandom(400_000))
     os.utime(src, ns=(when, when))
@@ -206,6 +226,7 @@ class PowerCut(BaseException):
     pass
 
 
+@open_files
 @pytest.mark.parametrize("cut", [1, 3, 5])
 def test_after_a_power_cut_nothing_is_missing(src, tmp_path, monkeypatch, cut):
     """The map reached the disk before the image did: the missing part stayed zero in a copy reported as complete.
@@ -215,8 +236,8 @@ def test_after_a_power_cut_nothing_is_missing(src, tmp_path, monkeypatch, cut):
 
     def synced(fd):
         fsync(fd)
-        p = os.readlink(f"/proc/self/fd/{fd}")
-        if os.path.isfile(p):
+        p = file_of(fd)
+        if p and os.path.isfile(p):
             on_disk[p] = open(p, "rb").read()
 
     class Pulled(imaging.FileReader):
@@ -252,26 +273,28 @@ class Losing:
     of it and says nothing, and a file that is opened afterwards never hears of it."""
 
     def __init__(self, monkeypatch):
-        self.listening, real_run, real_fsync = None, adapters.run, os.fsync
+        self.listening, real_run, real_fsync = None, adapters.run_on, os.fsync
 
         def files():
-            return {fd: os.readlink(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{fd}")}
+            fds = range(3, 1024) if winplat.IS_WINDOWS else map(int, os.listdir("/proc/self/fd"))
+            return {fd: p for fd in fds if (p := file_of(fd))}
 
-        def run(cmd, **kw):
+        def run_on(src, cmd, **kw):
             before = files()
-            r = real_run(cmd, **kw)
+            r = real_run(src, cmd, **kw)
             self.listening = before
             return r
 
         def fsync(fd):
-            if self.listening and str(self.out) == self.listening.get(str(fd)):
+            if self.listening and str(self.out) == self.listening.get(fd):
                 raise OSError(5, "I/O error")
             real_fsync(fd)
-        monkeypatch.setattr(adapters, "run", run)
+        monkeypatch.setattr(adapters, "run_on", run_on)
         monkeypatch.setattr(os, "fsync", fsync)
 
 
 @ddrescue
+@open_files
 def test_ddrescue_output_that_is_lost_later_ends_the_job(src, tmp_path, monkeypatch):
     disk_ = Losing(monkeypatch)
     disk_.out = out = tmp_path / "o.dd"
@@ -303,10 +326,11 @@ def test_a_disk_that_failed_and_is_read_only_now_says_what_happened(src, tmp_pat
 
 
 @ddrescue
+@open_files
 def test_a_finished_ddrescue_copy_survives_a_power_cut(src, tmp_path, monkeypatch):
     """Map and note were still in memory only: empty after a power cut, and the good copy was made all over again."""
     synced, fsync = set(), os.fsync
-    monkeypatch.setattr(os, "fsync", lambda fd: (fsync(fd), synced.add(os.readlink(f"/proc/self/fd/{fd}"))))
+    monkeypatch.setattr(os, "fsync", lambda fd: (fsync(fd), synced.add(file_of(fd))))
     adapters.ddrescue_image(src, tmp_path / "o.dd")
     assert {str(tmp_path / f"o.dd{x}") for x in ("", ".ddrescue.map", ".source.json")} <= synced
 
@@ -565,6 +589,7 @@ def test_comparing_a_copy_of_v031_shows_progress(tmp_path):
 
 
 @ddrescue
+@pytest.mark.skipif(not safety.REAL_DEVICES, reason="devices are refused here")
 def test_an_interrupted_ddrescue_copy_of_a_device_is_continued(src, tmp_path, monkeypatch):
     """ddrescue lets the copy grow as it writes: a file shorter than the disk is not a copy of another disk."""
     monkeypatch.setattr(safety, "is_block_device", lambda p: str(p) == str(src))
@@ -587,8 +612,12 @@ def test_an_interrupted_ddrescue_copy_of_a_device_is_continued(src, tmp_path, mo
 def test_ddrescue_is_not_left_waiting_for_an_answer(src, tmp_path, monkeypatch):
     """When the map cannot be written (full disk) ddrescue asks what to do and reads the answer from standard input. Without one
     it asked again and again, for up to a day."""
-    asks = tmp_path / "ddrescue"
-    asks.write_text('#!/bin/sh\nread a; [ "$a" = q ] && { echo "Error writing mapfile" >&2; exit 1; }; sleep 60\n')
+    if winplat.IS_WINDOWS:
+        asks = tmp_path / "ddrescue.cmd"
+        asks.write_text('@echo off\nset /p a=\nif "%a%"=="q" (echo Error writing mapfile>&2 & exit /b 1)\nping -n 60 127.0.0.1 >nul\n')
+    else:
+        asks = tmp_path / "ddrescue"
+        asks.write_text('#!/bin/sh\nread a; [ "$a" = q ] && { echo "Error writing mapfile" >&2; exit 1; }; sleep 60\n')
     asks.chmod(0o755)
     monkeypatch.setattr(adapters, "require", lambda name: {"path": str(asks)})
     with pytest.raises(RuntimeError, match="Error writing mapfile"):
@@ -600,11 +629,11 @@ def test_a_ddrescue_copy_is_as_long_as_the_disk(src, tmp_path, monkeypatch):
     """Unreadable sectors at the very end: ddrescue ends the file before them, and the image was smaller than the disk."""
     out = tmp_path / "o.dd"
 
-    def run(cmd, **kw):
+    def run_on(_, cmd, **kw):
         out.write_bytes(src.read_bytes()[:399_360])
         (tmp_path / "o.dd.ddrescue.map").write_text("0x61800 +\n0x0 0x61800 +\n0x61800 0x280 -\n")
         return subprocess.CompletedProcess(cmd, 0, "", "")
-    monkeypatch.setattr(adapters, "run", run)
+    monkeypatch.setattr(adapters, "run_on", run_on)
     rows, _, _ = adapters.ddrescue_image(src, out)
     assert rows[-1] == [399_360, 400_000, "B"] and out.read_bytes() == src.read_bytes()[:399_360] + bytes(640)
 
@@ -639,6 +668,7 @@ def test_an_e01_is_compared_with_the_registered_hash_too(src):
     assert j["status"] == "done" and j["gaps"] == 1 and "registered" in j["result"]["limits"][0]
 
 
+@pytest.mark.skipif(not safety.REAL_DEVICES, reason="devices are refused here")
 def test_a_copy_continued_on_a_disk_with_bad_sectors_says_what_was_compared(src, monkeypatch):
     """Without a hash to compare, a clone that took the place of the disk would go unnoticed: say so."""
     cid, eid = add(src)
@@ -903,7 +933,7 @@ def test_a_damaged_block_map_cache_is_computed_again(lab, tmp_path):
     cache = [f for f in (config.DATA_DIR / "cache").glob("blockmap-*.json") if json.loads(f.read_text(encoding="utf-8")) == good]
     assert cache
     for f in cache:
-        f.write_text(f.read_text(encoding="utf-8")[:50])
+        f.write_text(f.read_text(encoding="utf-8")[:50], encoding="utf-8")
     assert c.get(url).json() == good
 
 

@@ -22,6 +22,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -.01em; }
 .side .brand svg { width: 40px; height: 36px; flex: none; }
 .side .brand b { display: block; font-size: 15px; letter-spacing: -.01em; }
 .side .brand b em { font-style: normal; color: var(--nav-brand); }
+.side .brand .win { margin-left: 6px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 9.5px; font-weight: 700; font-style: normal; line-height: 1.3; letter-spacing: .06em; vertical-align: 2px; color: var(--nav-brand); }
 .side .brand small { display: block; font-size: 10.5px; color: var(--nav-dim); line-height: 1.3; }
 .side .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 12px 10px; }
 .side .tile { background: var(--nav-2); border: 1px solid var(--nav-line); border-radius: var(--r); padding: 8px 10px; text-decoration: none;
@@ -194,7 +195,7 @@ button.chip.on { box-shadow: inset 0 0 0 2px currentColor; }
 .bar.ok > i { background: var(--ok); } .bar.bad > i { background: var(--danger); }
 
 /* tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; } /* y: the 1px underline overlap must not raise a scrollbar */
 .tabs button { border: 0; background: transparent; padding: 8px 12px; cursor: pointer; color: var(--text-3); border-bottom: 2px solid transparent;
   margin-bottom: -1px; display: flex; gap: 6px; align-items: center; white-space: nowrap; font-weight: 550; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--amber); }

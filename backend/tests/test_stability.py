@@ -1,5 +1,6 @@
 """Regression tests for the 2026-12 stability review: honest job/integrity state and clear input errors."""
 import os
+import shutil
 import sqlite3
 import threading
 import time
@@ -66,6 +67,34 @@ def test_stop_is_refused_for_a_job_that_cannot_stop():
         assert jobs.wait(jid)["status"] == "done"
     finally:
         jobs.KINDS.pop("_slow")
+
+
+def test_finished_jobs_leave_no_stop_signal_behind_and_resumed_ones_can_still_be_stopped():
+    """Each signal is an operating-system handle on Windows: one per job, kept for ever, adds up in a long session."""
+    def until_stopped(params, ctx):
+        while not ctx.should_stop():
+            time.sleep(0.005)
+        return {}, {}
+    jobs.KINDS["_loop"], jobs.CANCELLABLE["_loop"] = until_stopped, True
+    before = set(jobs._stops)
+    try:
+        jid = jobs.submit("_loop", {})
+        for _ in range(20):  # resumed the moment it stopped: the old run must not take the new run's signal away
+            while jobs.get(jid)["status"] != "running":
+                time.sleep(0.005)
+            assert jobs.cancel(jid)
+            while jobs.get(jid)["status"] != "cancelled":
+                time.sleep(0.001)
+            jobs.resume(jid)
+        while jobs.get(jid)["status"] != "running":
+            time.sleep(0.005)
+        assert jobs.cancel(jid) and jobs.wait(jid)["status"] == "cancelled"
+    finally:
+        del jobs.KINDS["_loop"], jobs.CANCELLABLE["_loop"]
+    end = time.time() + 5
+    while set(jobs._stops) - before and time.time() < end:
+        time.sleep(0.02)
+    assert not set(jobs._stops) - before
 
 
 def test_a_job_that_cannot_store_its_end_is_not_shown_as_running(monkeypatch):
@@ -154,7 +183,8 @@ def test_bad_evidence_paths_get_a_clear_error(make, code, tmp_path):
         p.write_bytes(b"\0" * 512)
         os.chmod(p, 0)
         if os.access(p, os.R_OK):
-            pytest.skip("running as root: permissions are not enforced")
+            pytest.skip("Windows has no chmod 000; test_windows.py covers a locked, unreadable file instead" if os.name == "nt"
+                        else "running as root: permissions are not enforced")
     r = c.post(f"/api/cases/{_case()}/evidence", json={"path": str(p)})
     assert r.status_code == code and r.json()["detail"]
     os.chmod(p, 0o700) if p.exists() else None
@@ -186,7 +216,7 @@ def test_network_engine_runs_with_the_dfc_tool_environment(monkeypatch):
 def test_testdisk_cross_check_works_on_a_long_evidence_path(tmp_path):
     from dfc import labfactory
     from dfc.engines import adapters
-    d = tmp_path / ("case-folder-" * 12)
+    d = tmp_path / ("case-folder-" * (5 if os.name == "nt" else 12))  # Windows: past 260 characters is in test_windows.py
     d.mkdir()
     path, _ = labfactory.build(labfactory.load_recipe("lab-fat-partition"), d)
     assert len(str(path)) > 130
@@ -272,13 +302,17 @@ def test_memory_hidden_check_is_skipped_when_a_list_was_not_run(monkeypatch):
 
 
 def test_testdisk_reads_an_e01_through_the_short_link(tmp_path):
+    from dfc import datasets
     from dfc.engines import adapters
-    src = config.ROOT / "data" / "datasets" / "plaso-image.E01"
+    src = datasets.path("plaso-image.E01")
     if not src.exists() or not adapters.detect("testdisk")["available"]:
         pytest.skip("needs TestDisk and the Plaso E01 sample")
-    d = tmp_path / ("case-folder-" * 12)
+    d = tmp_path / ("case-folder-" * (5 if os.name == "nt" else 12))  # Windows: past 260 characters is in test_windows.py
     d.mkdir()
-    (d / src.name).symlink_to(src)
+    if os.name == "nt":  # symlinks need a privilege on Windows; the point here is the long path, not the link
+        shutil.copyfile(src, d / src.name)
+    else:
+        (d / src.name).symlink_to(src)
     try:
         adapters.testdisk_analyze(d / src.name)
     except RuntimeError as e:  # the user-level TestDisk build has no libewf: it must still see EWF through the link and say so

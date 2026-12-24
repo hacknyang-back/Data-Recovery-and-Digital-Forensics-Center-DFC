@@ -12,6 +12,8 @@ import random
 import struct
 import tempfile
 import time
+import uuid
+import zlib
 from pathlib import Path
 
 import pytsk3
@@ -22,22 +24,53 @@ from .ntfsdel import Ntfs
 
 SECTOR = 512
 PART_LBA = 2048
-FT = engines.TOOLS / "usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1"
+# scripts/fetch-tools.sh, or the libfaketime package of the system (docs/ADMIN_INSTALL.md)
+FT = next((p for p in (engines.TOOLS / "usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1",
+                       *sorted(Path("/usr/lib").glob("*/faketime/libfaketime.so.1"))) if p.exists()), None)
 MBR_TYPE = {"fat32": 0x0C, "ntfs": 0x07, "ext4": 0x83}
-GPT_TYPE = {"fat32": "0700", "ntfs": "0700", "ext4": "8300"}
+_BASIC_DATA = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+GPT_GUID = {"fat32": _BASIC_DATA, "ntfs": _BASIC_DATA, "ext4": "0FC63DAF-8483-4772-8E79-3D69D8477DE4"}
 
 
 class ToolError(RuntimeError):
     pass
 
 
+def _run_windows(args, ts):
+    """Same programs as on Linux, built for Windows by packaging/windows. No libfaketime there: mtools, e2fsprogs and
+    our patched ntfsprogs take the frozen clock from SOURCE_DATE_EPOCH."""
+    name, rest, cwd = args[0], [str(a) for a in args[1:]], None
+    if name in ("mformat", "mcopy", "mdel", "mmd"):
+        # mtools reads "C:" as a DOS drive and a backslash as an escape: use names relative to the image's folder
+        cwd = os.path.dirname(rest[rest.index("-i") + 1])
+        rest = [os.path.relpath(a, cwd).replace("\\", "/") if os.path.isabs(a) and os.path.exists(a) else a for a in rest]
+        exe, rest = "mtools", ["-c", name, *rest]
+    elif name == "mkfs.ext4":
+        exe, rest = name, ["-t", "ext4", *rest]
+    else:
+        exe = name
+    path = engines.which(exe)
+    if not path:
+        raise ToolError(f"엔진 없음: {name} — 설치: {engines.WIN_HINT} / {name} is missing")
+    return engines.run([path, *rest], timeout=120, cwd=cwd, env={
+        "MTOOLS_SKIP_CHECK": "1", "TZ": "UTC", "SOURCE_DATE_EPOCH": str(int(ts)), "E2FSPROGS_FAKE_TIME": str(int(ts))})
+
+
 def _run(args, ts):
+    if engines.IS_WINDOWS:
+        r = _run_windows(args, ts)
+        noise = [l for l in r.stderr.splitlines() if l.strip() and not l.startswith("debugfs ")]
+        if r.returncode != 0 or (args[0] == "debugfs" and noise):
+            raise ToolError(f"{' '.join(map(str, args))}: {r.stderr.strip()[:300]}")
+        return r.stdout
+    if not engines.which(args[0]):
+        raise ToolError(f"엔진 없음: {args[0]} — 설치: docs/ADMIN_INSTALL.md / {args[0]} is missing, see docs/ADMIN_INSTALL.md")
     env = engines.tool_env()
     env.update(MTOOLS_SKIP_CHECK="1", TZ="UTC", E2FSPROGS_FAKE_TIME=str(int(ts)))
-    if FT.exists():
+    if FT:
         env.update(LD_PRELOAD=str(FT), FAKETIME=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(ts)))
     import subprocess
-    r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=120)
+    r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=120, stdin=subprocess.DEVNULL)
     noise = [l for l in r.stderr.splitlines() if l.strip() and not l.startswith("debugfs ")]
     if r.returncode != 0 or (args[0] == "debugfs" and noise):
         raise ToolError(f"{' '.join(map(str, args))}: {r.stderr.strip()[:300]}")
@@ -87,7 +120,8 @@ class Builder:
                     raise NotImplementedError("ntfs labs: root directory only")
                 _run(["ntfscp", "-f", self.part, src, f"/{path}"], self.ts)
             else:
-                _run(["debugfs", "-w", "-R", f"write {src} /{path}", self.part], self.ts)
+                quoted = f'"{src}"' if " " in src else src  # debugfs splits its command at blanks
+                _run(["debugfs", "-w", "-R", f"write {quoted} /{path}", self.part], self.ts)
         finally:
             os.unlink(src)
 
@@ -127,6 +161,27 @@ class Builder:
         return f.info.meta.addr, ranges
 
 
+def write_gpt(path, disk_guid, type_guid, part_guid, start, sectors, name):
+    """One-partition GUID partition table: protective MBR, primary and backup header + entry array (UEFI 2.x §5)."""
+    total = os.path.getsize(path) // SECTOR
+    entry = uuid.UUID(type_guid).bytes_le + uuid.UUID(part_guid).bytes_le + struct.pack(
+        "<QQQ", start, start + sectors - 1, 0) + name.encode("utf-16-le").ljust(72, b"\0")
+    table = entry.ljust(128 * 128, b"\0")
+
+    def header(here, other, table_lba):
+        h = struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, 0, 0, here, other, 34, total - 34,
+                        uuid.UUID(disk_guid).bytes_le, table_lba, 128, 128, zlib.crc32(table))
+        return (h[:16] + struct.pack("<I", zlib.crc32(h)) + h[20:]).ljust(SECTOR, b"\0")
+
+    mbr = bytearray(SECTOR)
+    struct.pack_into("<B3sB3sII", mbr, 446, 0, b"\0\x02\0", 0xEE, b"\xff\xff\xff", 1, min(total - 1, 0xFFFFFFFF))
+    mbr[510:512] = b"\x55\xaa"
+    with open(path, "r+b") as f:
+        f.write(bytes(mbr) + header(1, total - 1, 2) + table)
+        f.seek((total - 33) * SECTOR)
+        f.write(table + header(total - 1, 1, total - 33))
+
+
 def build_disk(part_path, disk_path, fs, table, rng):
     psize = os.path.getsize(part_path)
     tail = 34 * SECTOR if table == "gpt" else 0
@@ -145,8 +200,8 @@ def build_disk(part_path, disk_path, fs, table, rng):
             d.write(mbr)
     else:
         g = lambda: "%08X-%04X-%04X-%04X-%012X" % tuple(rng.getrandbits(b) for b in (32, 16, 16, 16, 48))
-        _run(["sgdisk", "-U", g(), "-n", f"1:{PART_LBA}:{PART_LBA + psize // SECTOR - 1}", "-t", f"1:{GPT_TYPE[fs]}",
-              "-u", f"1:{g()}", "-c", "1:DFC-LAB", disk_path], 0)
+        # byte for byte what sgdisk writes (tested), so labs need neither gdisk on Linux nor an unofficial build on Windows
+        write_gpt(disk_path, g(), GPT_GUID[fs], g(), PART_LBA, psize // SECTOR, "DFC-LAB")
 
 
 def build(recipe, gens, out_dir):

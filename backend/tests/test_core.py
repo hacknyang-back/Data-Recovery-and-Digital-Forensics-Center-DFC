@@ -1,6 +1,8 @@
 import hashlib
+import io
 import json
 import os
+import random
 
 import pytest
 
@@ -119,12 +121,18 @@ def test_imaging_refuses_evidence_and_linked_outputs(tmp_path):
     src = tmp_path / "evidence.img"
     original = b"synthetic evidence"
     src.write_bytes(original)
+    def link(p):  # Windows accounts without the symlink privilege: a hard link must be refused just the same
+        try:
+            p.symlink_to(src)
+        except OSError:
+            assert os.name == "nt"
+            os.link(src, p)
     symlink = tmp_path / "symlink.dd"
-    symlink.symlink_to(src)
+    link(symlink)
     hardlink = tmp_path / "hardlink.dd"
     os.link(src, hardlink)
     map_target = tmp_path / "image.dd.map.json"
-    map_target.symlink_to(src)
+    link(map_target)
     for output in (src, symlink, hardlink, tmp_path / "image.dd"):
         with pytest.raises(safety.SafetyError):
             imaging.image(imaging.SimulatedBadReader(src, []), output, src)
@@ -177,3 +185,13 @@ def test_partition_scan_finds_real_ext_layouts(tmp_path, args):
     img[start + 1024:start + 2048] = bytes(1024)
     found = carve.scan_partitions(read, len(img))
     assert [(c["offset"], c["sectors"]) for c in found] == [(start, size // 512)] and "백업" in found[0]["evidence"][0]
+
+
+def test_exact_size_pictures_are_real_pictures():
+    """The Visual Lab export asks for an exact size; the smallest and the exactly fitting ones must still be pictures."""
+    from PIL import Image
+    from dfc.labfactory import artgen
+    for size in [*range(1100, 1420), 1949, 2095, 2358, 9000, 70000, 200000]:
+        data = artgen.named({"path": "A.JPG", "size": size}, random.Random(size))
+        assert len(data) == size
+        Image.open(io.BytesIO(data)).load()

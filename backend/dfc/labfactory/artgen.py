@@ -2,8 +2,10 @@
 import io
 import os
 import sqlite3
+import struct
 import tempfile
 import zipfile
+import zlib
 
 CHROME_EPOCH = 11644473600  # seconds between 1601-01-01 and 1970-01-01
 
@@ -133,8 +135,43 @@ def recycle_i(op, rng):
                           op.get("version", 2))
 
 
+def named(op, rng):
+    """Exactly `size` bytes that really are what the 8.3 name says, so an exported simulation is graded like the real thing."""
+    size, ext = op["size"], op["path"].rsplit(".", 1)[-1].upper()
+    if ext in ("JPG", "JPEG"):
+        from PIL import Image
+        side = int((size / 1.2) ** 0.5)
+        while True:  # noise compresses unpredictably: shrink until it fits, then pad with comment segments
+            mode, side = ("RGB", side) if side >= 24 else ("L", 8)
+            buf = io.BytesIO()
+            Image.frombytes(mode, (side, side), rng.randbytes(side * side * len(mode))).save(buf, "JPEG", quality=85)
+            jpeg, room = buf.getvalue(), size - len(buf.getvalue())
+            if room == 0 or room >= 4 or side == 8:
+                break
+            side = side * 4 // 5
+        if room == 0 or room >= 4:  # anything smaller than the smallest JPEG gets plain bytes below
+            pad = b""
+            while room:
+                n = room if room <= 65537 else min(65537, room - 4)
+                pad += b"\xff\xfe" + struct.pack(">H", n - 2) + bytes(n - 4)
+                room -= n
+            return jpeg[:2] + pad + jpeg[2:]
+    if ext == "PNG" and size >= 100:
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+        head = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0\x80"))
+        return head + chunk(b"tEXt", b"Comment\0" + b"." * (size - len(head) - 32)) + chunk(b"IEND", b"")
+    if ext == "TXT":
+        return (b"DFC Visual Lab " * (size // 15 + 1))[:size]
+    head = {"PDF": b"%PDF-1.4\n%", "GIF": b"GIF89a", "BMP": b"BM", "ZIP": b"PK\x03\x04"}.get(ext, b"")
+    tail = b"\n%%EOF\n" if ext == "PDF" else b""
+    if size < len(head) + len(tail):
+        return rng.randbytes(size)
+    return head + rng.randbytes(size - len(head) - len(tail)) + tail
+
+
 ARTIFACT_GENS = {"chrome_history": chrome_history, "firefox_places": firefox_places, "jpeg_gps": jpeg_gps,
-                 "docx": docx, "recycle_i": recycle_i}
+                 "docx": docx, "recycle_i": recycle_i, "named": named}
 
 
 def make_data(op, rng, gens):

@@ -1,7 +1,8 @@
-"""A data folder of v0.3.1 under v0.3.2: copies that were begun there are continued when they are right, never destroyed when not."""
+"""A data folder of v0.3.1 in this version: copies that were begun there are continued when they are right, never destroyed when not."""
 import hashlib
 import json
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -103,7 +104,7 @@ def test_a_file_that_both_engines_wrote_to_is_left_alone(case):
     cid, eid, src, old = case
     old_dfc_copy(old, b"\1" * SIZE, 3, [[0, SIZE, "+"]])
     old.with_name(old.name + ".ddrescue.map").write_text(f"0x0 +\n0x0 {SIZE:#x} +\n")
-    names = {copy(cid, eid, e)["dest"].rsplit("/", 1)[1] for e in (None, "ddrescue")}
+    names = {Path(copy(cid, eid, e)["dest"]).name for e in (None, "ddrescue")}
     assert names == {f"ev{eid}.dfc.dd", f"ev{eid}.ddrescue.dd"} and old.read_bytes() == b"\1" * SIZE
     assert all(sha(old.with_name(n)) == sha(src) for n in names)
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, fmtBytes, fmtTs, JOB_NAMES, JobBar, jobState, Learn, Prov, useApi, useCase, useJob, useSt, useT } from "../lib";
+import { api, canPickFile, fmtBytes, fmtTs, JOB_NAMES, JobBar, jobState, Learn, pickFile, Prov, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
 import { Empty, KV, Lens, Page, Panel, Stat, Tabs } from "../ui";
 
 const KIND_ICON: Record<string, string> = { raw: "disk", e01: "disk", pcap: "network", memory: "memory", evtx: "windows", registry: "windows", lnk: "windows", prefetch: "windows", journal: "linux", sqlite: "browser" };
@@ -58,6 +58,7 @@ export function CasesPage() {
 /* ============================================================== Case Workspace */
 export function CasePage() {
   const { t, tt } = useT();
+  const { win, devices } = usePlatform();
   const st = useSt();
   const { c, reload } = useCase();
   const [path, setPath] = useState("");
@@ -99,7 +100,7 @@ export function CasePage() {
             <span className="muted small">#{e.id} · {e.kind} · {fmtBytes(e.size)}{e.is_device ? ` · ${t("실제 장치(읽기 전용)", "device (read-only)")}` : ""}</span>
             <span className="mono small muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>SHA-256 {e.sha256 ?? "…"}</span>
             <div className="row" style={{ gap: 6 }}>{(OPEN_IN[e.kind] ?? []).map((a, i) => <a key={a} className={`btn small ${i ? "ghost" : ""}`} href={`#/pro/${a}`} onClick={() => st.setEvId(e.id)}>{t(...AREA_NAME[a])}</a>)}
-              <a className="btn small ghost" href="#/pro/evidence" onClick={() => st.setEvId(e.id)}><Icon name="evidence" /></a></div>
+              <a className="btn small ghost" href="#/pro/evidence" title={t("증거 센터에서 보기", "Show in Evidence Center")} aria-label={t("증거 센터에서 보기", "Show in Evidence Center")} onClick={() => st.setEvId(e.id)}><Icon name="evidence" /></a></div>
           </div>)}
         </div>
         <Panel title={t("증거 등록", "Add evidence")} icon="plus">
@@ -107,10 +108,13 @@ export function CasePage() {
             e.preventDefault(); setErr("");
             try { await api(`/api/cases/${c.id}/evidence`, { body: { path } }); setPath(""); setTimeout(reload, 300); } catch (x: any) { setErr(x.message); }
           }}>
-            <input className="in mono" style={{ flex: 1 }} aria-label={t("증거 경로", "evidence path")} placeholder={t("이미지·E01·PCAP·메모리·EVTX 경로 또는 장치 (예: /data/usb.dd, /dev/sdb)", "Path to an image, E01, PCAP, memory dump, EVTX, or a device")} value={path} onChange={(e) => setPath(e.target.value)} />
+            <input className="in mono" style={{ flex: 1 }} aria-label={t("증거 경로", "evidence path")} placeholder={win ? t("이미지·E01·PCAP·메모리·EVTX 파일 경로 (예: D:\\evidence\\usb.dd)", "Path to an image, E01, PCAP, memory dump or EVTX file (e.g. D:\\evidence\\usb.dd)")
+              : t("이미지·E01·PCAP·메모리·EVTX 경로 또는 장치 (예: /data/usb.dd, /dev/sdb)", "Path to an image, E01, PCAP, memory dump, EVTX, or a device")} value={path} onChange={(e) => setPath(e.target.value)} />
+            {canPickFile && <button type="button" className="btn ghost" onClick={async () => { const p = await pickFile(); if (p) setPath(p); }}><Icon name="file" />{t("파일 찾기", "Browse")}</button>}
             <button className="btn"><Icon name="plus" />{t("등록", "Add")}</button>
           </form>
-          <p className="muted small" style={{ margin: "8px 0 0" }}><Icon name="lock" size={13} /> {t("장치는 읽기 전용으로만 열립니다. 등록 즉시 해시를 계산하고 연속성 기록이 시작됩니다.", "Devices are opened read-only. Hashing and the custody record start on registration.")}</p>
+          <p className="muted small" style={{ margin: "8px 0 0" }}><Icon name="lock" size={13} /> {devices?.reason ? <>{t("증거 파일은 읽기 전용으로만 열립니다. 등록 즉시 해시를 계산하고 연속성 기록이 시작됩니다.", "Evidence files are opened read-only. Hashing and the custody record start on registration.")}<br />{tt(devices.reason)}</>
+            : t("장치는 읽기 전용으로만 열립니다. 등록 즉시 해시를 계산하고 연속성 기록이 시작됩니다.", "Devices are opened read-only. Hashing and the custody record start on registration.")}</p>
           {err && <p className="err">{err}</p>}
         </Panel>
       </div>}
@@ -210,8 +214,9 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
 /* ============================================================== Reports */
 export function ReportsPage() {
   const { t } = useT();
-  const { c } = useCase();
+  const { c, pending } = useCase();
   const [k, setK] = useState(0);
+  if (pending) return <Page id="reports">{null}</Page>;
   if (!c) return <Page id="reports"><Panel><Empty title={t("사건을 먼저 여세요", "Open a case first")} action={<a className="btn" href="#/cases">{t("사건 목록", "Cases")}</a>} /></Panel></Page>;
   const withProv = c.jobs.filter((j: any) => j.provenance);
   return (
@@ -230,6 +235,7 @@ export function ReportsPage() {
         </Panel>
         <Panel title={t("출처 기록 (재현용)", "Provenance (for reproduction)")} icon="terminal" sub={t(`작업 ${withProv.length}개`, `${withProv.length} jobs`)}>
           <p className="muted small" style={{ marginTop: 0 }}>{t("보고서의 모든 결과에는 엔진·버전·명령·입력 해시가 붙습니다. 같은 명령을 다시 실행하면 같은 결과가 나와야 합니다.", "Every result in the report carries engine, version, command and input hash. Re-running the command should give the same result.")}</p>
+          {withProv.length > 20 && <p className="muted small">{t("최근 20개만 보입니다. 전체는 보고서에 있습니다.", "The latest 20 are shown; the report has all of them.")}</p>}
           {withProv.slice(0, 20).map((j: any) => <Prov key={j.id} p={j.provenance} label={`#${j.id} ${t(...(JOB_NAMES[j.kind] ?? [j.kind, j.kind]))} — ${j.provenance.engine ?? ""}`} />)}
         </Panel>
       </div>

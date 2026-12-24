@@ -55,7 +55,12 @@ DATASETS = {
 
 def root():
     # shared read-only reference data, independent of the (per-instance) DFC_DATA_DIR
-    return Path(os.environ.get("DFC_DATASETS_DIR", config.ROOT / "data" / "datasets"))
+    if env := os.environ.get("DFC_DATASETS_DIR"):
+        return Path(env)
+    shared = config.ROOT / "data" / "datasets"
+    if config.WINDOWS and not shared.exists():  # packaged build: downloads belong in the data folder, not the program's
+        return config.DATA_DIR / "datasets"
+    return shared
 
 
 def path(name):
@@ -97,7 +102,8 @@ def fetch(name):
         tmp.unlink()
     else:
         tmp.rename(dst)
-    (root() / f"{name}.SOURCE.txt").write_text(f"{src}\n{home}\nlicense: {lic}\nurl: {url}\nsha256: {sha}\n")
+    (root() / f"{name}.SOURCE.txt").write_text(f"{src}\n{home}\nlicense: {lic}\nurl: {url}\nsha256: {sha}\n",
+                                                encoding="utf-8")
     return dst
 
 
