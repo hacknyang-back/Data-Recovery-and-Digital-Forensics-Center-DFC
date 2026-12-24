@@ -9,6 +9,9 @@ param([switch]$Sources, [switch]$SkipUi)
 foreach ($n in 'dfc-tools\mkntfs.exe', 'dfc-tools\ewfacquire.exe', 'testdisk\photorec_win.exe', 'exiftool\exiftool.exe', 'sleuthkit\bin\fls.exe', 'wireshark\tshark.exe') {
     if (-not (Test-Path (Join-Path $Win $n))) { throw "tools\win\$n is missing. Run scripts\windows\fetch-tools.ps1 -Build first." }
 }
+Set-DfcEnvironment (Join-Path ([IO.Path]::GetTempPath()) 'dfc-build')
+$pkg = Join-Path $Root 'packaging\windows\package.py'
+if ($Sources) { & $VenvPython $pkg --check-sources; Assert-Native 'looking for the engine sources' }  # before the long part
 $null = Get-Pinned $Pins.vcredist
 if (-not (Test-Path (Join-Path $Dev 'webview2\lib'))) {
     Copy-Item (Get-Pinned $Pins.webview2) (Join-Path $Dl 'webview2.zip')
@@ -20,8 +23,6 @@ if (-not $SkipUi) {
     Push-Location (Join-Path $Root 'frontend')
     try { & npm.cmd run build; Assert-Native 'UI build' } finally { Pop-Location }
 }
-Set-DfcEnvironment (Join-Path ([IO.Path]::GetTempPath()) 'dfc-build')
-$pkg = Join-Path $Root 'packaging\windows\package.py'
 & $VenvPython $pkg; Assert-Native 'packaging'
 if ($Sources) { & $VenvPython $pkg --sources; Assert-Native 'collecting engine sources' }
 Get-Content (Join-Path $Root 'dist-windows\SHA256SUMS.txt')

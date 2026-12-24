@@ -2,7 +2,8 @@
 Run through scripts/windows/build.ps1 (it prepares Python, the UI, the engines and WebView2 first).
 
   package.py            the program
-  package.py --sources  an archive with the source code of the copyleft engines, to publish next to the program"""
+  package.py --sources  an archive with the source code of the copyleft engines, to publish next to the program
+  package.py --check-sources  only look whether --sources can find the source of every Cygwin package"""
 import argparse
 import bz2
 import gzip
@@ -294,15 +295,32 @@ def build():
 def cygwin_sources():
     """(url, sha512) of the source package of every Cygwin package whose files are shipped."""
     owners = {l.split(maxsplit=1)[1] for l in (WIN / "dfc-tools" / "cygwin-packages.txt").read_text().splitlines() if " " in l}
-    ini = (DL / "setup.ini").read_text(encoding="utf-8", errors="replace")
-    out = {}
-    for full in owners:
-        name, version = re.match(r"(.+?)-(\d.*)$", full).groups()
-        block = re.search(rf"^@ {re.escape(name)}\n(.*?)(?=^@ |\Z)", ini, re.S | re.M).group(1)
-        part = next(b for b in re.split(r"^\[.*\]$", block, flags=re.M) if f"version: {version}" in b)
-        path, _, sha = re.search(r"^source: (\S+) (\d+) (\w+)", part, re.M).groups()
-        out[path] = (CYGWIN_MIRROR + path, sha)
-    return sorted(out.values())
+    # Cygwin's setup program leaves the package list it installed from here, in a folder named after the mirror. A newer list
+    # may no longer have the installed versions, so it is never downloaded again.
+    lists = sorted((DL / "cygpkgs").glob("*/x86_64/setup.ini"))
+    problem = f"no setup.ini in {DL / 'cygpkgs'}"
+    for p in lists:
+        ini = p.read_text(encoding="utf-8", errors="replace")
+        found = {full: cygwin_source(ini, full) for full in owners}
+        if all(found.values()):
+            return sorted((CYGWIN_MIRROR + path, sha) for path, sha in set(found.values()))
+        problem = f"{p} does not list " + ", ".join(sorted(full for full, s in found.items() if not s))
+    sys.exit(f"""The source code of the Cygwin packages cannot be found: {problem}
+The package list has to be the one the engines were installed from. To get both again (about 30 minutes):
+  1. delete the folders tools\\dev\\cygwin and tools\\win\\dfc-tools
+  2. run scripts\\windows\\fetch-tools.ps1 -Build
+  3. run scripts\\windows\\build.ps1 -Sources (the program ZIP must be built again too: it contains these engines)""")
+
+
+def cygwin_source(ini, full):
+    """(path, sha512) of the source package of one installed package, None when the list does not have that version."""
+    name, version = re.match(r"(.+?)-(\d.*)$", full).groups()
+    block = re.search(rf"^@ {re.escape(name)}\n(.*?)(?=^@ |\Z)", ini, re.S | re.M)
+    for part in re.split(r"^\[.*\]$", block.group(1), flags=re.M) if block else ():
+        if re.search(rf"^version: {re.escape(version)}$", part, re.M):
+            m = re.search(r"^source: (\S+) \d+ (\w+)", part, re.M)
+            return m and m.groups()
+    return None
 
 
 def wheel_sources():
@@ -352,6 +370,11 @@ def sources():
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--sources", action="store_true")
-    sources() if a.parse_args().sources else build()
+    a.add_argument("--check-sources", action="store_true")
+    a = a.parse_args()
+    if a.check_sources:
+        print(f"sources of the Cygwin packages: {len(cygwin_sources())} found")
+        sys.exit()
+    sources() if a.sources else build()
     zips = sorted(OUT.glob(f"{NAME}*.zip"))
     (OUT / "SHA256SUMS.txt").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in zips), encoding="ascii", newline="\n")
