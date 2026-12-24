@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기 렌즈를 든 회색 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
-    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.3.2"><img src="https://img.shields.io/badge/release-v0.3.2-F2B233" alt="릴리스 v0.3.2"></a>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-F2B233" alt="릴리스 v0.4.0"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
     <img src="https://img.shields.io/badge/FastAPI-React_%2B_Vite-009688?logo=fastapi&logoColor=white" alt="FastAPI와 React + Vite">
@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
-  <p><a href="#무엇을-하나요">소개</a> · <a href="#v032에서-바뀐-것">v0.3.2</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
+  <p><a href="#무엇을-하나요">소개</a> · <a href="#v040-두-판을-하나로">v0.4.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
 
 ## 무엇을 하나요
@@ -39,12 +39,14 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
   </tr>
 </table>
 
-## v0.4.0 후보: 두 판을 하나로
+## v0.4.0: 두 판을 하나로
 
-> [!NOTE]
-> **아직 배포하지 않았습니다.** 내려받을 수 있는 최신 버전은 v0.3.2(Ubuntu)입니다.
+> [!IMPORTANT]
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일을 먼저 올렸고, Windows ZIP은 같은 릴리스에 곧 더합니다.
 
-따로 고쳐 온 Ubuntu판 v0.3.2와 Windows 개발판을 하나의 코드로 합치고 있습니다. 합치면서 한쪽에만 있던 수정을 모두 대조했습니다. [무엇이 어디에 있는지](docs/MERGE_0.4.0.md) · [갈라진 두 판을 합칠 때 배운 것](docs/LESSONS_v0.4.0.md) · [남은 일](docs/NEXT_0.4.0.md)
+따로 고쳐 온 Ubuntu판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다. v0.3.1과 v0.3.2의 사건과 진행 기록을 그대로 엽니다. 긴 한글 파일 이름 복구, 상한과 시간대 가정의 표시, 큰 사건의 속도처럼 Windows판에서 고친 것이 Ubuntu판에도 들어왔습니다([CHANGELOG](CHANGELOG.md)). 합치면서 한쪽에만 있던 수정을 모두 대조했습니다. [무엇이 어디에 있는지](docs/MERGE_0.4.0.md) · [갈라진 두 판을 합칠 때 배운 것](docs/LESSONS_v0.4.0.md) · [남은 일](docs/NEXT_0.4.0.md)
+
+**라이선스.** DFC 자체의 라이선스는 아직 정하지 않았습니다. 저장소에 LICENSE 파일이 없으므로 고치거나 다시 나눠도 된다는 허락은 아직 없는 상태입니다. 함께 쓰는 엔진의 라이선스는 [여기](docs/ENGINES.md)에 있습니다.
 
 ## v0.3.2에서 바뀐 것
 
@@ -142,7 +144,7 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone --branch v0.3.2 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+git clone --branch v0.4.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
 cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
@@ -173,7 +175,7 @@ git checkout <새 버전 태그>
 
 ## Windows판
 
-> 내려받을 수 있는 배포본은 아직 없고, 소스에서 직접 만들 수 있습니다.
+> ZIP은 아직 올리지 않았습니다. v0.4.0 릴리스에 곧 더합니다. 그 전에는 소스에서 직접 만들 수 있습니다. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
 
 같은 저장소에서 Windows 10/11 x64용 포터블판을 개발하고 있습니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
 
@@ -193,7 +195,15 @@ git checkout <새 버전 태그>
 
 ## 검증 결과와 한계
 
-v0.3.2 검증(2026-12-23, 클라우드 컨테이너). 자세한 내용과 v0.3.1의 결과는 [테스트 보고서](docs/TEST_REPORT.md)에 있습니다.
+v0.4.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)에 있습니다.
+
+| 검사 | 결과 |
+| --- | --- |
+| 전체 시험, Ubuntu 22.04(커널 6.8) | pytest **360 통과, 실패 0**, 99 건너뜀(79개는 Windows 전용, 19개는 root로 따로 돌려 통과, 1개는 도구 없음), 타입 검사와 복구 정확도 통과 |
+| 루프 장치 시험, root | **74 통과, 실패 0**. 처음에는 6개가 실패했고, 시험이 고장 난 디스크를 흉내 내는 방법이 이 커널에서 듣지 않던 것을 고침 |
+| 전체 시험, Windows 11 | **378 통과, 실패 0**, 7 건너뜀 |
+
+합친 코드는 Ubuntu 24.04에서 돌려 보지 않았습니다. 아래는 합치기 전 v0.3.2의 검증(2026-12-23, 클라우드 컨테이너)입니다.
 
 | 검사 | 결과 |
 | --- | --- |
@@ -203,7 +213,7 @@ v0.3.2 검증(2026-12-23, 클라우드 컨테이너). 자세한 내용과 v0.3.1
 | 업데이트 | v0.3.1에서 올리기와 v0.3.1로 되돌리기에서 사건, 메모, 타임라인, 증거 해시가 그대로 |
 | 독립 재검토 | 네 번. 앞의 세 번에서 나온 문제를 고쳤고, 네 번째에서 릴리스를 막는 문제 없음 |
 
-**확인하지 않은 것.** 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(컨테이너의 커널은 6.18), 메모리 표본, 실제 데이터 10 GB 이상 이미지, Safari와 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
+**확인하지 않은 것.** 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(6.8과 6.18에서만 확인), 실제 데이터 10 GB 이상 이미지, Safari와 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
 
 ## 개발 진행도와 로드맵
 
@@ -215,7 +225,7 @@ v0.3.2 검증(2026-12-23, 클라우드 컨테이너). 자세한 내용과 v0.3.1
 | 교육 센터 6개 | 3 (Practice, Easy, Investigation) | 2 (Learning, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
 
 다음 순서(확정된 일정은 아닙니다). 전체 계획은 [로드맵](docs/ROADMAP.md)에, 지금까지 한 일은 [개발 기록](docs/DEVLOG.md)에 있습니다.
-1. 합친 v0.4.0 후보를 Linux에서 시험하고 두 판을 함께 배포([할 일](docs/NEXT_0.4.0.md))
+1. v0.4.0 릴리스에 Windows ZIP 더하기, DFC의 라이선스 정하기([할 일](docs/NEXT_0.4.0.md))
 2. 실제 물리 디스크와 USB, 실제 LVM·LUKS·RAID에서 복제와 원본 보호 확인
 3. 알고 있는 결함: NTFS 파티션이 두 개인 이미지의 같은 이름 파일, 잘린 PCAP
 4. 깨끗한 Ubuntu 24.04 설치 확인, 10 GB 이상 이미지 성능 시험

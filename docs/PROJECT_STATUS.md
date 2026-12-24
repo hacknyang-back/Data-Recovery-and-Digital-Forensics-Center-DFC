@@ -1,4 +1,4 @@
-# Project status — 2026-12-24 (v0.4.0 candidate, not released)
+# Project status — 2026-12-25 (v0.4.0)
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -67,10 +67,11 @@ Real devices (`/dev/...`) are copied from the Easy Center only; the expert scree
 **Not verified: physical disks (never tested)**, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the
 memory sample.
 
-## v0.4.0 candidate (2026-12-24): one code base for Linux and Windows
+## v0.4.0 (2026-12-25): one code base for Linux and Windows
 Merges v0.3.2 (`main`) and the Windows edition (`feature/windows-edition`). Which fix is where and which test keeps it:
-`docs/MERGE_0.4.0.md`. What is left before a release: `docs/NEXT_0.4.0.md`. The merged code passed on Windows 11 only; **on Linux it
-has not been run yet**, the numbers in TEST_REPORT for Linux belong to the two branches before the merge.
+`docs/MERGE_0.4.0.md`. Full test run: Windows 11 378 passed, Ubuntu 22.04 (kernel 6.8) 360 passed plus the
+loop device tests as root, no failures (`docs/TEST_REPORT.md`). Not run on Ubuntu 24.04 since the merge. Left to do: `docs/NEXT_0.4.0.md`
+(Windows package). DFC itself has no licence yet.
 - Windows edition ("DFC 루페 0.4.0 (Windows)"): **real disks are switched off** (source protection not verified on real devices), not code-signed.
   Volatility 3 is not in its package; each user reads the licence and fetches it with `dfc.cmd volatility`.
 - From the Windows branch, for both systems: caps and time-zone assumptions are shown; long tables are drawn as they are scrolled;
@@ -93,7 +94,7 @@ real data, Safari and screen readers. Windows 10 and any PC other than the ones 
 
 ## Next (priority order)
 `docs/ROADMAP.md` is the same plan for readers.
-0. Finish v0.4.0: `docs/NEXT_0.4.0.md` (full test on Linux, then the owner merges and publishes).
+0. Add the Windows package to the v0.4.0 release: `docs/NEXT_0.4.0.md`. The owner decides on a licence.
 1. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
 2. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,

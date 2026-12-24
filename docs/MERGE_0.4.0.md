@@ -4,7 +4,7 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 
 - 코드는 `파일.함수`로 적었습니다. `imaging._answers`는 `backend/dfc/imaging.py`의 `_answers`입니다. 시험은 `backend/tests/`에 있습니다.
 - 여기 적은 함수와 시험이 실제로 있는지는 `test_the_merge_table_names_real_code_and_tests`가 확인합니다. 이름을 바꾸거나 지우면 실패합니다.
-- **L** 표시는 Linux에서만 도는 시험입니다(Windows에서 꺼 둔 실제 장치 경로의 시험 포함). 합친 코드에서는 **아직 돌리지 않았습니다**([할 일](NEXT_0.4.0.md)).
+- **L** 표시는 Linux에서만 도는 시험입니다(Windows에서 꺼 둔 실제 장치 경로의 시험 포함). 합친 코드로 Ubuntu 22.04에서 돌려 모두 통과했습니다(2026-12-25, root가 필요한 것은 root로. [결과](TEST_REPORT.md)).
 
 ## 합치면서 살리거나 고친 것
 
