@@ -203,3 +203,4 @@ def test_a_copy_with_holes_is_not_just_done():
     r = {"status": "done", "bad_bytes": 2048, "bad_sectors": [[7, 3], [90, 1]], "limits": []}
     assert "2 areas, 2,048 bytes" in jobs.gaps(r)[0] and jobs.gaps({**r, "bad_bytes": 0, "bad_sectors": []}) == []
     assert jobs.gaps({**r, "unread_end": 2048, "limits": ["the end is missing"]}) == ["the end is missing"]
+    assert len(jobs.gaps({**r, "unread_end": 1536, "limits": ["the end is missing"]})) == 2

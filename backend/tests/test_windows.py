@@ -614,6 +614,10 @@ def test_the_hash_of_a_copy_is_read_from_the_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(winplat, "forget", lambda p: (seen.append(Path(p).name), real(p)))
     imaging.image(imaging.FileReader(src), tmp_path / "a.dd", src)
     assert seen[-1] == "a.dd"
+    seen.clear()
+    imaging._compare(imaging.FileReader(src), tmp_path / "a.dd", [(0, 4096)], lambda part: None)
+    imaging.to_disk(tmp_path / "a.dd")
+    assert seen == ["a.dd"] * 2
     if engines.detect("ddrescue")["available"]:
         adapters.ddrescue_image(src, tmp_path / "b.dd")
         assert "b.dd" in seen
@@ -654,10 +658,58 @@ def test_a_part_that_another_program_has_locked_is_no_bad_sector(tmp_path):
         other.seek(200_000)
         msvcrt.locking(other.fileno(), msvcrt.LK_NBLCK, 1000)
         reader = imaging.FileReader(src)
-        with pytest.raises(PermissionError):
+        with pytest.raises(PermissionError, match="has locked"):
             imaging.image(reader, out, src)
         reader.close()
         other.seek(200_000)
         msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1000)
     r = imaging.image(imaging.FileReader(src), out, src)
     assert r["bad_bytes"] == 0 and r["sha256"] == hashlib.sha256(src.read_bytes()).hexdigest()
+
+
+@windows_only
+@pytest.mark.parametrize("error", [23, 27, 30, 1117], ids=["CRC", "sector not found", "read fault", "I/O device"])
+def test_a_bad_sector_is_skipped_whatever_python_calls_the_error(tmp_path, monkeypatch, error):
+    """Windows' C library makes "permission denied" of a bad sector (error 23, 27, 30): the copy must go on behind it."""
+    src, real_read = tmp_path / "src.img", winplat.read_from_disk
+    src.write_bytes(os.urandom(300_000))
+    bad = range(100_352, 100_352 + 1024)
+
+    def fail():
+        raise ctypes.WinError(error) if error > 1000 else PermissionError(13, "Permission denied")
+
+    class Damaged(imaging.FileReader):
+        def pread(self, off, n):
+            return fail() if off < bad.stop and off + n > bad.start else super().pread(off, n)
+
+    def from_disk(fd, at, n):
+        if at < bad.stop and at + n > bad.start:
+            raise ctypes.WinError(error)
+        return real_read(fd, at, n)
+    monkeypatch.setattr(winplat, "read_from_disk", from_disk)
+    r = imaging.image(Damaged(src), tmp_path / "o.dd", src)
+    assert r["status"] == "done" and r["bad_bytes"] == 1024 and r["bad_sectors"] == [[196, 2]]
+
+
+@windows_only
+def test_a_progress_map_that_is_open_elsewhere_is_never_half_written(tmp_path, monkeypatch):
+    src, out = tmp_path / "src.img", tmp_path / "o.dd"
+    src.write_bytes(os.urandom(300_000))
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(imaging, "SAVE_EVERY", 0)
+
+    class Watched(imaging.FileReader):
+        viewer = None
+
+        def pread(self, off, n):
+            if off >= 131_072 and not self.viewer:
+                self.viewer = open(tmp_path / "o.dd.map.json", "rb")  # without the right to replace it
+            return super().pread(off, n)
+    reader = Watched(src)
+    with pytest.raises(PermissionError):
+        imaging.image(reader, out, src)
+    kept = reader.viewer.read()
+    reader.viewer.close()
+    assert (tmp_path / "o.dd.map.json").read_bytes() == kept and __import__("json").loads(kept)["map"]
+    r = imaging.image(imaging.FileReader(src), out, src)
+    assert r["sha256"] == hashlib.sha256(src.read_bytes()).hexdigest()

@@ -14,6 +14,7 @@ import sys
 from contextlib import contextmanager
 
 IS_WINDOWS = sys.platform == "win32"
+ERROR_LOCK_VIOLATION = 33
 
 # DOS device names are devices in every folder, with any extension, in any letter case ("nul.txt", "Com1 .log").
 _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",

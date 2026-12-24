@@ -151,6 +151,18 @@ def _read(reader, off, n):
     return data
 
 
+def _locked(reader, off, n):
+    """Whether Windows refuses this part because another program has locked it. The error that Python reports cannot tell: it is
+    "permission denied" for a bad sector (CRC) as well."""
+    if not winplat.IS_WINDOWS or not hasattr(reader, "fileno"):
+        return False
+    try:
+        winplat.read_from_disk(reader.fileno(), off, n)
+    except OSError as x:
+        return x.winerror == winplat.ERROR_LOCK_VIOLATION
+    return False
+
+
 def _serial(path):
     """Serial number of the disk behind a Linux device as udev recorded it, None when unknown. Nothing is read from the disk."""
     try:
@@ -320,20 +332,17 @@ def _save_map(mpath, state, source_path):
         discard(part)
         raise
     try:
-        for wait in (0.05, 0.2, 0.5, 0):
+        for wait in (0.05, 0.2, 0.5, 1, 2, 0):
             try:
                 os.replace(part, mpath)
                 break
             except PermissionError:  # Windows: another program is looking at the old map, mostly for a moment (virus scanner)
-                if not wait:
+                if not wait or not winplat.IS_WINDOWS:
                     raise
                 time.sleep(wait)
-    except PermissionError:
-        with open(mpath, "w", encoding="utf-8") as f:
-            json.dump(state, f)
-            f.flush()
-            sync(f)
+    except OSError:  # the old map stays: it says less than was copied, never more. Writing into it could leave half a map
         discard(part)
+        raise
     names_to_disk(mpath.parent)
 
 
@@ -482,10 +491,11 @@ def _copy(reader, dest, mpath, state, source_path, block, progress, should_stop)
             """Only a failed read says something about the source. A failed write (disk full) ends the job."""
             try:
                 data = _read(reader, off, n)
-            except PermissionError:  # another program has locked this part: nothing is wrong with the disk, and it is asked again next time
-                save()
-                raise
-            except OSError:
+            except OSError as x:
+                if _locked(reader, off, n):  # nothing is wrong with the disk, and this part is asked for again next time
+                    save()
+                    raise PermissionError(x.errno, "다른 프로그램이 원본의 일부를 잠그고 있습니다. 그 프로그램을 닫고 다시 시작하면 이어서 복제합니다 / "
+                                          "another program has locked a part of the source: close it and start again to go on") from x
                 mark(off, off + n, failed)
                 doubtful.append((off, off + n, "?" if failed == "-" else "-"))
                 if time.monotonic() - asked > 1:

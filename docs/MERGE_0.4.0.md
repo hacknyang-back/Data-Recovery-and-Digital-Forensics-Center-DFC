@@ -4,7 +4,7 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 
 - 코드는 `파일.함수`로 적었습니다. `imaging._answers`는 `backend/dfc/imaging.py`의 `_answers`입니다. 시험은 `backend/tests/`에 있습니다.
 - 여기 적은 함수와 시험이 실제로 있는지는 `test_the_merge_table_names_real_code_and_tests`가 확인합니다. 이름을 바꾸거나 지우면 실패합니다.
-- **L** 표시는 Linux에서만 도는 시험입니다. 합친 코드에서는 **아직 돌리지 않았습니다**([할 일](NEXT_0.4.0.md)).
+- **L** 표시는 Linux에서만 도는 시험입니다(Windows에서 꺼 둔 실제 장치 경로의 시험 포함). 합친 코드에서는 **아직 돌리지 않았습니다**([할 일](NEXT_0.4.0.md)).
 
 ## 합치면서 살리거나 고친 것
 
@@ -18,6 +18,26 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 | 줄바꿈 | `.gitattributes`가 없어, Windows의 기본 git 설정으로 받으면 셸 스크립트와 패치의 줄바꿈이 바뀌어 엔진 빌드가 깨짐 | 모든 PC에서 LF | 없음(엔진 빌드로 확인) |
 | 버전 번호 | 다섯 파일에 따로 적혀 있고 Windows판은 0.3.1에 머물러 있었음 | 모두 0.4.0 | `test_the_version_is_the_same_everywhere` |
 
+## 합친 코드를 독립 검토해 고친 것
+
+서로의 결론을 모르는 검토자(AI 서브 에이전트) 둘이 합친 코드를 처음부터 보았습니다. 하나는 ‘빠지거나 약해진 수정이 있는가’, 다른 하나는 ‘증거나 결과를 망칠 길이 있는가’를 물었습니다. 병합에서 빠진 수정은 더 나오지 않았고, 아래 문제가 나왔습니다.
+
+| 심각도 | 이런 상황에서 | 이렇게 잘못됐습니다 | 어디에 있었나 | 지금 | 시험 |
+| --- | --- | --- | --- | --- | --- |
+| 치명 | Windows에서 `disk{1}.img`나 `usb[1].img`를 ddrescue, E01, TestDisk로 다룰 때 | Cygwin 엔진이 `{1}`과 `[1]`을 무늬로 풀어 옆의 `disk1.img`를 열었습니다. 다른 디스크를 복제하거나, 저장 위치 옆의 증거를 덮어쓸 수 있었습니다. | Windows판 | 모든 엔진에 `CYGWIN=noglob`(`engines.tool_env`) | `test_an_engine_opens_the_file_that_was_named_and_not_its_neighbour` |
+| 높음 | E01 증거를 다시 복제할 때 | 컨테이너의 바이트만 옮긴 `.dd`가 ‘원본과 해시 일치’가 됐지만 아무것도 열 수 없고, 나뉜 E01은 `.E02`부터 빠졌습니다. | 양쪽 | 이유를 말하고 복제하지 않음(`services._copy_with`) | `test_an_e01_is_not_copied_as_if_it_were_a_disk` |
+| 높음 | Windows에서 원본에 불량 섹터가 있을 때 | 불량 섹터에서 복제가 멈춰 그 뒤를 얻을 수 없었습니다. | **첫 검토의 지적(아래 ‘잠긴 원본’)을 고치다가 만든 문제.** 두 번째 검토가 찾음 | 잠긴 것과 불량을 Windows의 오류 번호로 구분(`imaging._locked`) | `test_a_bad_sector_is_skipped_whatever_python_calls_the_error` |
+| 중간 | 원본의 일부를 다른 프로그램이 잠그고 있을 때 | 잠긴 곳을 불량 섹터로 적고 끝냈습니다. | 양쪽 | 멈추고 알림. 다시 시작하면 이어서 함 | `test_a_part_that_another_program_has_locked_is_no_bad_sector` |
+| 중간 | 저장할 진행 기록과 같은 이름의 파일이 증거로 등록돼 있을 때(API) | 그 증거를 진행 기록으로 덮어썼습니다. | 양쪽 | 거부(`imaging.image`) | `test_evidence_with_the_name_of_a_progress_map_is_kept` |
+| 중간 | 진행 기록을 다른 프로그램이 열고 있고 디스크가 가득 찼을 때 | 기록 위에 바로 덮어쓰다가 반쪽만 남을 수 있었습니다(B4, B7이 약해진 곳). | Windows판 | 옛 기록을 그대로 두고 멈춤(`imaging._save_map`) | `test_a_progress_map_that_is_open_elsewhere_is_never_half_written` |
+| 중간 | 못 읽은 곳이 있는 복제본 | 상태가 그냥 ‘완료’로 보이고, 새로 복제할 단추가 없었습니다. | 양쪽 | ‘빠진 항목’으로 세고(`jobs.gaps`) 단추를 보임 | `test_a_copy_with_holes_is_not_just_done` |
+| 낮음 | 원본 확인을 파일 경로로 다시 열어서 할 때 | 뽑혔다가 다시 연결된 디스크를 원래 열어 둔 것으로 볼 수 있었습니다. | 합치면서 새로 만든 코드 | 이미 열어 둔 파일에 물음(`winplat.read_from_disk`) | `test_reading_from_the_disk_gives_exactly_what_was_asked_for` |
+| 낮음 | Easy 마법사에서 복제가 끝나기 전에 ‘다음’을 누를 때 | 말없이 원본으로 작업했습니다. | Windows판 | 끝날 때까지 ‘다음’을 누를 수 없음 | 없음 |
+
+검토는 이 표의 잘못도 찾았습니다. 한쪽에서만 도는 시험을 양쪽이라고 적은 곳이 있었습니다. `test_the_merge_table_names_real_code_and_tests`는 이름이 있는지만 볼 뿐, 그 시험이 정말 그 수정을 지키는지는 알지 못합니다.
+
+지키는 시험이 없는 보호도 알아 두세요. 폴더의 `fsync`(`imaging.names_to_disk`)를 지워도 실패하는 시험이 없습니다. main도 같습니다.
+
 ## 0.3.2에서 고친 것
 
 ### 원본 보호
@@ -26,7 +46,7 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 | --- | --- | --- | --- |
 | A1, R5, S4 같은 디스크에 저장 거부 | `safety.check_output_dir`, `safety._disks_of_file`, `safety._mount_of` | 실제 장치를 열기 전에 거부(`safety.require_device_access`). 켜더라도 두 디스크를 확실히 알 때만 허용: `safety._refuse_same_windows_disk` | L `test_disks_below_lvm_btrfs_and_loop_are_found`, `test_a_btrfs_image_that_lies_on_btrfs`, `test_results_never_go_to_the_disk_they_come_from`, `test_the_mount_that_holds_a_path`, `test_the_mount_table_names_this_folder`, `test_nothing_is_written_to_a_mounted_file_system_of_the_source`, `test_a_copy_onto_btrfs_that_holds_a_mounted_btrfs_image`; Windows `test_device_output_needs_two_known_and_different_disks`, `test_real_devices_are_refused_with_the_reason_before_anything_opens_them` |
 | A2 다른 증거, 데이터베이스, 남의 파일을 덮어쓰지 않음 | `safety.refuse_protected`, `safety.check_output_file`, `imaging.refuse_foreign_output`, `imaging.keep_evidence` | 같음. 정션, 대체 스트림, 장치 이름도 거부 | `test_an_image_job_never_overwrites_other_evidence_or_foreign_files`, `test_recovery_and_carving_do_not_replace_existing_files`, `test_recovered_file_that_became_evidence_is_protected_inside_the_case_folder`, `test_a_finished_copy_can_be_evidence_and_the_job_run_again`, `test_a_stopped_copy_that_became_evidence_is_kept`, `test_a_finished_ddrescue_copy_can_be_evidence`, `test_outputs_that_would_reach_the_evidence_are_refused` |
-| A3 TestDisk는 증거를 쓰기로 열 수 없음 | `readonly.confine`, `engines.writes_only_in` (Landlock) | `winplat.deny_writes`: 쓰기 공유를 막은 채로 엔진을 돌림 | L `test_a_confined_engine_can_only_write_in_its_own_folder`, `test_testdisk_opens_the_evidence_read_only`, `test_without_landlock_the_command_still_runs`; 양쪽 `test_testdisk_cannot_get_write_access_to_the_evidence`, `test_deny_writes_holds_and_lets_go` |
+| A3 TestDisk는 증거를 쓰기로 열 수 없음 | `readonly.confine`, `engines.writes_only_in` (Landlock) | `winplat.deny_writes`: 쓰기 공유를 막은 채로 엔진을 돌림 | L `test_a_confined_engine_can_only_write_in_its_own_folder`, `test_testdisk_opens_the_evidence_read_only`, `test_without_landlock_the_command_still_runs`; Windows `test_testdisk_cannot_get_write_access_to_the_evidence`, `test_deny_writes_holds_and_lets_go` |
 | A4 증거 자리에 놓인 링크를 따라가지 않음 | `safety.unchanged_link` | 같음(정션 포함) | L `test_evidence_replaced_by_a_link_is_not_followed`; `test_evidence_swapped_for_a_link_is_not_followed` |
 | A5 분석이 꺼낸 파일도 같은 규칙 | `services.derive_evidence` | 같음 | `test_files_taken_out_of_an_image_obey_the_same_rule` |
 | A6, R4 마운트한 증거 이미지 안에 저장하지 않음 | `safety.check_output_dir`, `safety._file_id` | 시험은 Linux에만 있음 | L `test_a_mounted_evidence_image_is_not_written_to`, `test_results_never_go_into_another_mounted_evidence_image` |
@@ -37,7 +57,7 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 | --- | --- | --- |
 | B1 덜 읽힌 곳을 정상으로 적지 않음 | `imaging._read` | `test_a_short_read_is_not_taken_for_a_complete_one` |
 | B2, R2, R3 다른 원본을 이어 쓰지 않음 | `imaging.check_same_source`, `imaging._is_other_disk`, `imaging._compare`, `imaging.source_id`; Windows의 변경 시각은 `winplat.change_time` | `test_a_copy_is_only_continued_from_its_own_source`, `test_ddrescue_only_continues_its_own_copy`, `test_another_disk_is_noticed_whatever_the_dock_says`, `test_another_serial_number_asks_for_a_full_comparison`, `test_a_clone_with_a_few_other_files_is_another_disk`, `test_a_file_that_was_exchanged_is_noticed_even_with_the_same_time`, `test_the_same_data_so_far_is_the_same_copy`, `test_a_place_that_failed_since_does_not_end_the_copy` |
-| B2, S8 끝난 복제본의 해시를 등록한 해시와 비교, 일부만 비교했으면 알림 | `services._against_registered` | `test_a_finished_copy_is_compared_with_the_registered_hash`, `test_a_copy_continued_on_a_disk_with_bad_sectors_says_what_was_compared`, `test_a_hash_that_was_finished_during_the_copy_is_compared`, `test_a_copy_with_gaps_has_no_hash_to_compare` |
+| B2, S8 끝난 복제본의 해시를 등록한 해시와 비교, 일부만 비교했으면 알림 | `services._against_registered` | `test_a_finished_copy_is_compared_with_the_registered_hash`, L `test_a_copy_continued_on_a_disk_with_bad_sectors_says_what_was_compared`; `test_a_hash_that_was_finished_during_the_copy_is_compared`, `test_a_copy_with_gaps_has_no_hash_to_compare` |
 | S7, T2 약해진 디스크에서도 이어 하기 | `imaging._samples`, `imaging._same` | `test_a_ddrescue_copy_is_continued_on_a_disk_that_got_worse`, `test_a_disk_whose_start_has_died_since`, `test_comparing_gives_up_on_a_disk_that_fails_everywhere` |
 | B3 복제본이 지워졌으면 처음부터 | `imaging.image`, `adapters.ddrescue_image` | `test_a_copy_is_only_continued_from_its_own_source`, `test_ddrescue_only_continues_its_own_copy` |
 | B4 저장 디스크가 가득 차면 실패, 불량으로 적지 않음 | `imaging._copy`, `imaging._save_map` | `test_a_full_disk_is_not_recorded_as_bad_sectors`, `test_a_disk_that_was_full_from_the_start` |
@@ -51,10 +71,10 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 | B12 ddrescue 복제본의 길이 | `adapters.ddrescue_image` | `test_a_ddrescue_copy_is_as_long_as_the_disk` |
 | B13, S2, T1 뽑힌 원본을 불량으로 적지 않음 | `imaging._answers`, `imaging._in_memory`, `imaging.unread_end`; Windows는 `winplat.read_from_disk` | `test_a_disk_that_was_unplugged_is_not_full_of_bad_sectors`, `test_an_unplugged_disk_is_noticed_in_the_second_pass_too`, `test_a_copy_without_the_end_of_the_disk_says_so_and_goes_on`, `test_the_part_at_the_end_that_was_not_read`, `test_a_source_that_is_gone_goes_on_answering_from_memory`(양쪽에 하나씩); L `test_what_linux_has_in_memory` |
 | B14, S3 한 파일에 한 작업만 | `services._writing`, `imaging.Busy` | `test_two_jobs_do_not_write_to_one_file`, `test_an_e01_can_be_made_during_a_copy` |
-| B15, S5, T3, T4, T5 ‘새 파일로 처음부터 복제’ | `services._image`, `services._copies`, `services._copy_names`; 화면은 `Recovery.tsx`와 `Edu.tsx`의 `CopyAnew` | `test_a_changed_source_can_be_copied_anew`, `test_the_copy_of_the_right_disk_is_found_again`, `test_deleting_an_older_copy_changes_nothing`, `test_new_file_pressed_twice_makes_one_file`, `test_a_file_name_of_your_own_and_a_new_file_exclude_each_other`, `test_screens_in_a_browser` |
+| B15, S5, T3, T4, T5 ‘새 파일로 처음부터 복제’ | `services._image`, `services._copies`, `services._copy_names`; 화면은 `Recovery.tsx`와 `Edu.tsx`의 `CopyAnew` | `test_a_changed_source_can_be_copied_anew`, `test_the_copy_of_the_right_disk_is_found_again`, `test_deleting_an_older_copy_changes_nothing`, `test_new_file_pressed_twice_makes_one_file`, `test_a_file_name_of_your_own_and_a_new_file_exclude_each_other`; 단추는 Easy 화면만 `test_screens_in_a_browser`가 누름. 이미징 화면의 단추는 시험이 없음(코드는 main과 같음) |
 | 네 번째 재검토 1: 해시가 다르거나 일부만 비교한 복제본에도 새로 복제하는 단추 | `services._against_registered`, `Recovery.tsx`, `Edu.tsx` | `test_a_finished_copy_is_compared_with_the_registered_hash`, `test_screens_in_a_browser` |
 | 네 번째 재검토 2: 등록한 뒤 바뀐 증거의 E01 | `services._against_registered`, `services._copy_with` | `test_an_e01_is_compared_with_the_registered_hash_too` |
-| 장치를 ddrescue로 복제하다 끊긴 경우 | `imaging.check_same_source` | `test_an_interrupted_ddrescue_copy_of_a_device_is_continued` |
+| 장치를 ddrescue로 복제하다 끊긴 경우 | `imaging.check_same_source` | L `test_an_interrupted_ddrescue_copy_of_a_device_is_continued` |
 
 ### 손상된 파일
 

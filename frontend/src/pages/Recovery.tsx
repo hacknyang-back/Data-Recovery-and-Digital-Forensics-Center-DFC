@@ -426,7 +426,7 @@ export function ImagingPage() {
     e01: ["E01 (ewfacquire)", "E01 (ewfacquire)", "EnCase 6 형식, deflate 압축, MD5·SHA-1 내장 → ewfverify로 검증", "EnCase 6 format, deflate, embedded MD5+SHA-1 → verified with ewfverify"],
   };
   return (
-    <Page id="imaging" actions={evId && <button className="btn" disabled={job?.status === "running" || (engine !== "dfc" && !has(engine === "e01" ? "ewf_tools" : "ddrescue"))}
+    <Page id="imaging" actions={evId && <button className="btn" disabled={job?.status === "running" || ev?.kind === "e01" || (engine !== "dfc" && !has(engine === "e01" ? "ewf_tools" : "ddrescue"))}
       onClick={() => submit("image", { evidence_id: evId, simulate_lab: engine === "dfc" && sim, engine: engine === "dfc" ? undefined : engine })}><Icon name="imaging" />{t("이미징 시작", "Start imaging")}</button>}>
       <NeedEvidence accepts={area("imaging")!.accepts} />
       {evId && <div className="stack">
@@ -443,6 +443,7 @@ export function ImagingPage() {
             {t("실습 이미지에 정의된 불량 섹터를 흉내 내기", "Simulate the lab image's defined bad sectors")} <span className="chip sim">{t("시뮬레이션", "simulation")}</span></label>}
           <p className="muted small" style={{ margin: "10px 0 0" }}><Icon name="lock" size={13} /> {t("출력은 사건 폴더의 images/ 아래에 만들어지며, 원본과 같은 장치에는 쓰지 않습니다.", "Output goes to the case folder's images/, never onto the source device.")}</p>
         </Panel>
+        {ev?.kind === "e01" && <p className="muted" style={{ margin: 0 }}>{t("E01은 이미 복제본이라 다시 복제하지 않습니다. 이 증거로 바로 분석하세요.", "An E01 is a copy already and is not copied again. Analyse this evidence as it is.")}</p>}
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
         <CopyAnew job={job} submit={submit} />
