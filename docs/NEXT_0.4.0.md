@@ -23,13 +23,13 @@ cd backend && sudo ../.venv/bin/python -m pytest -q tests/test_linux.py
 
 | 검사 | 기대값 | 근거 |
 | --- | --- | --- |
-| pytest | **실패 0.** 공개 표본과 Playwright까지 있으면 통과 340, 건너뜀 77 안팎 | 합치기 전 Windows 브랜치가 Linux에서 334 통과, 73 건너뜀. 합치며 더한 시험 10개 가운데 6개는 Linux에서도 돌고 4개는 Windows 전용 |
+| pytest | **실패 0.** 공개 표본과 Playwright까지 있으면 통과 345, 건너뜀 89 안팎 | 합치기 전 Windows 브랜치가 Linux에서 334 통과, 73 건너뜀. 그 뒤에 더한 시험 27개 가운데 11개는 Linux에서도 돌고 16개는 Windows 전용 |
 | 타입 검사(`tsc`), 정확도(`dfc accuracy`) | 통과. 정확도 표는 [TEST_REPORT](TEST_REPORT.md)와 같음 | |
 | root로 `test_linux.py` | 74 통과 | 합치기 전과 같은 파일 |
 
 통과한 수가 적으면 `-rs`를 붙여 건너뛴 까닭을 봅니다. 표본, 엔진, 브라우저가 없으면 건너뛰는 시험이 늘어납니다. 실패가 있으면 병합하지 않습니다.
 
-**특히 볼 것.** 이번에 바뀐 `imaging.py`의 `forget_closed`와 `_answers`는 Windows에서만 새 길로 갑니다. Linux에서 `test_a_source_that_is_gone_goes_on_answering_from_memory`와 `test_an_output_disk_that_loses_data_later`(둘 다 root)가 통과하면 예전 길이 그대로라는 뜻입니다.
+**특히 볼 것.** 이번에 바뀐 `imaging.py`의 `forget_closed`와 `_answers`는 Windows에서만 새 길로 갑니다. `_save_map`은 이제 두 운영체제 모두 옛 기록 위에 바로 쓰지 않습니다. Linux에서 `test_a_source_that_is_gone_goes_on_answering_from_memory`와 `test_an_output_disk_that_loses_data_later`(둘 다 root)가 통과하면 예전 길이 그대로라는 뜻입니다.
 
 ## 2. 병합과 발행
 

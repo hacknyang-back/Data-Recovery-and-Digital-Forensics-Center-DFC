@@ -2,9 +2,9 @@
 
 ## 지금 상태
 
-- 브랜치: `feature/windows-edition` (태그 `v0.3.1`에서 시작). GitHub에 올렸고 `main`에는 합치지 않았다.
-- 지금까지 한 일: [작업 정리](WORKLOG-2026-12-23.md)
-- 결과물: `dist-windows\` (git에 올라가지 않는다)
+- 2026-12-24에 Linux판 v0.3.2와 합쳤다. 이제 두 운영체제가 `integration/0.4.0`의 **한 코드**를 쓴다. `main` 병합과 배포는 하지 않았다.
+- 무엇을 어떻게 합쳤는지는 [대조표](../MERGE_0.4.0.md), 배포까지 남은 일은 [NEXT_0.4.0](../NEXT_0.4.0.md)에 있다.
+- 합치기 전까지 한 일: [작업 정리](WORKLOG-2026-12-23.md). 결과물: `dist-windows\` (git에 올라가지 않는다)
 - 무엇이 되고 무엇이 안 되는지는 [VERIFICATION](VERIFICATION.md)에 있다.
 
 ## 다시 시작하기
@@ -29,18 +29,15 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\run.ps1
 main 병합, 태그와 릴리스, 기존 Ubuntu 배포본 교체. 저장소를 새로 만들지 않고 이 저장소 하나에서 두 운영체제를
 유지하기로 정했다(2026-12-22).
 
-## v0.3.2 후보 재검토에서 나온 문제 (2026-12-23, 고침)
+## 실제 장치 기능을 켜기 전에
 
-v0.3.2 후보(`hotfix/0.3.2`)를 네 번 독립 재검토해 나온 문제를 그 브랜치와 이 브랜치에서 같은 방법으로 고쳤다. 목록과 상황은 그 브랜치의
-`docs/DEFECTS_v0.3.2.md`(R1–R6, S1–S8, T1–T5와 네 번째 재검토의 2건)에 있다. 고친 코드는 Windows에서도 전체 시험을 통과했다(327 통과, 실패 0).
-네 번째 재검토에서는 릴리스를 막는 문제가 나오지 않았다. 원본이 뽑힌 것을 알아채는 부분은 Linux의 기능(`posix_fadvise`, `preadv2`)을
-쓰므로, Windows에서 실제 장치 기능을 켜기 전에 복제 도중 USB를 뽑는 경우를 확인해야 한다.
+원본이 뽑힌 것을 알아채는 부분은 Windows에서도 메모리가 아니라 디스크에 묻도록 바꿨다(`winplat.read_from_disk`). 이미지 파일로만 확인했으므로, 복제 도중
+USB를 뽑는 경우를 시험용 디스크로 확인한 다음에 켠다.
 
 ## 다음 순서
 
-1. Linux에서 `scripts/test.sh`를 한 번 더 돌린다. Windows 재시험에서 `imaging.py`의 원본 확인과 시험 코드(`test_interrupted.py`, `test_areas.py`,
-   `ui_check.cjs`)를 고쳤다.
-2. 결과가 같으면 승인을 받아 `main`에 합치고, 하나의 버전에서 Ubuntu판과 Windows판을 함께 낸다.
+1. Linux에서 전체 시험을 돌린다([NEXT_0.4.0](../NEXT_0.4.0.md) 1절).
+2. 결과가 같으면 소유자가 `main`에 합치고, 하나의 버전에서 Ubuntu판과 Windows판을 함께 낸다.
 3. 그 뒤는 [ROADMAP](ROADMAP.md) 순서를 따른다.
 
 ## 집 PC에서만 할 수 있는 일
