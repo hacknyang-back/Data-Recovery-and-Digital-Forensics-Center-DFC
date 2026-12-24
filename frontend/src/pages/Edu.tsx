@@ -175,9 +175,12 @@ function Wizard({ w }: { w: any }) {
   const run = async (kind: string, params: any) => { setErr(""); try { const id = (await api("/api/jobs", { body: { kind, params, case_id: st.caseId } })).id; setJid(id); st.track(id); } catch (e: any) { setErr(e.message); } };
   useEffect(() => setJid(null), [i]);
   useEffect(() => setPick(0), [ev]);
-  // "work on the copy": once the copy is complete it becomes the evidence in use for the following steps
+  // "work on the copy": once the copy is complete it becomes the evidence in use for the following steps. Not one that has a warning
+  // (another hash, compared in part, the end missing): registered evidence is never written to again, so the copy could not be
+  // continued any more when the source is connected anew.
+  const usable = (j: any) => j?.kind === "image" && j.status === "done" && !!j.result?.dest && !(j.result.limits ?? []).length;
   useEffect(() => {
-    if (w.scan === "none" || job?.kind !== "image" || job.status !== "done" || !job.result?.dest || job.params?.evidence_id !== ev || copied.current.has(job.id)) return;
+    if (w.scan === "none" || !usable(job) || job.params?.evidence_id !== ev || copied.current.has(job.id)) return;
     copied.current.add(job.id);
     api(`/api/cases/${job.case_id}/evidence`, { body: { path: job.result.dest, label: t("복제본", "copy") + ` · ${job.result.dest.split(/[\\/]/).pop()}` } })
       .then((r) => { st.setEvId(r.id); st.refresh(); }, (e) => setErr(e.message));
@@ -221,7 +224,8 @@ function Wizard({ w }: { w: any }) {
             {step === "image" && <><button className="btn" onClick={() => run("image", { evidence_id: ev, simulate_lab: cur?.kind === "training" })}><Icon name="imaging" />{t("복제본 만들기", "Make the copy")}</button><JobBar job={job} /><CopyAnew job={job} submit={run} />
               {job?.status === "done" && <CopyNotes r={job.result} />}
               {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{job.result.bad_bytes ? t(`복제 완료 · 읽지 못한 곳 ${fmtBytes(job.result.bad_bytes)}`, `Copy done · ${fmtBytes(job.result.bad_bytes)} unreadable`) : t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}
-              {job?.status === "done" && w.scan !== "none" && <p className="muted small">{t("다음 단계부터는 이 복제본으로 작업해요.", "The next steps work on this copy.")}</p>}</>}
+              {job?.status === "done" && w.scan !== "none" && <p className="muted small">{usable(job) ? t("다음 단계부터는 이 복제본으로 작업해요.", "The next steps work on this copy.")
+                : t("확인이 필요한 복제본이라 다음 단계에 쓰지 않아요. 지금 넘어가면 원본을 읽기 전용으로 살펴봐요.", "This copy has to be checked first, so the next steps do not use it. Going on now reads the original, read-only.")}</p>}</>}
             {step === "scan" && w.scan === "deleted" && <p style={{ margin: 0, fontSize: 16 }}>{del.loading ? t("찾는 중…", "Scanning…") : <>{t("지워진 사진", "Deleted pictures found")}: <b style={{ fontSize: 22 }}>{photos.length}</b></>}</p>}
             {step === "scan" && w.scan === "deleted" && del.error && <p className="err">{del.error}</p>}
             {step === "scan" && lost && <><button className="btn" onClick={() => run("partition_scan", { evidence_id: ev })}><Icon name="search" />{t("사라진 파티션 찾기", "Find lost partitions")}</button><JobBar job={job} />

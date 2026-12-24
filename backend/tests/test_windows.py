@@ -551,3 +551,66 @@ def test_save_failure_is_reported_and_leaves_evidence_alone(lab, tmp_path, monke
     monkeypatch.undo()
     assert j["status"] == "failed" and "No space" in j["message"]
     assert hashlib.sha256(src.read_bytes()).hexdigest() == m["image_sha256"]
+
+
+# ---------------- what Windows still has in memory ----------------
+@windows_only
+def test_reading_from_the_disk_gives_exactly_what_was_asked_for(tmp_path):
+    p, data = tmp_path / "증거 e.img", os.urandom(100_123)
+    p.write_bytes(data)
+    with open(p, "rb") as beside:  # the imager has the source open the normal way at the same time
+        beside.read(10)
+        for at, n in ((0, 512), (511, 2), (4095, 4098), (99_840, 512), (100_000, 512), (200_000, 512)):
+            assert winplat.read_from_disk(p, at, n) == data[at:at + n]
+    winplat.forget(p)
+    winplat.forget(tmp_path / "missing")
+    assert p.read_bytes() == data
+    with pytest.raises(OSError):
+        winplat.read_from_disk(tmp_path / "missing", 0, 512)
+
+
+@windows_only
+@pytest.mark.parametrize("answer, ends", [("gone", "stopped"), ("cannot be asked", "done")])
+def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, monkeypatch, answer, ends):
+    """An image file on a USB disk that is pulled out: Windows can still have in memory what was read before. That looked like a disk
+    that is there, and the rest was marked as bad sectors of a finished copy. (test_linux.py does this with a real loop device.)"""
+    src = tmp_path / "src.img"
+    src.write_bytes(os.urandom(3 << 20))
+    real, gone = winplat.read_from_disk, threading.Event()
+
+    def from_disk(path, at, n):
+        if gone.is_set():
+            if answer == "gone":
+                raise OSError(5, "device not connected")
+            return None
+        return real(path, at, n)
+    monkeypatch.setattr(winplat, "read_from_disk", from_disk)
+
+    class Pulled(imaging.FileReader):
+        def pread(self, off, n):
+            if off + n > 1 << 20:  # never read before: only the disk could tell
+                gone.set()
+                raise OSError(5, "device not connected")
+            return super().pread(off, n)  # from memory
+    out = tmp_path / "o.dd"
+    if ends == "done":  # nobody can tell: as before, and the missing end is reported
+        assert imaging.image(Pulled(src), out, src)["unread_end"] == 2 << 20
+        return
+    with pytest.raises(OSError, match="no longer answers"):
+        imaging.image(Pulled(src), out, src)
+    gone.clear()
+    r = imaging.image(imaging.FileReader(src), out, src)
+    assert r["bad_bytes"] == 0 and r["sha256"] == hashlib.sha256(src.read_bytes()).hexdigest()
+
+
+@windows_only
+def test_the_hash_of_a_copy_is_read_from_the_disk(tmp_path, monkeypatch):
+    """Not from memory, where the data is fine even when the output disk lost it."""
+    src, seen, real = tmp_path / "src.img", [], winplat.forget
+    src.write_bytes(os.urandom(200_000))
+    monkeypatch.setattr(winplat, "forget", lambda p: (seen.append(Path(p).name), real(p)))
+    imaging.image(imaging.FileReader(src), tmp_path / "a.dd", src)
+    assert seen[-1] == "a.dd"
+    if engines.detect("ddrescue")["available"]:
+        adapters.ddrescue_image(src, tmp_path / "b.dd")
+        assert "b.dd" in seen

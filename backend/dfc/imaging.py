@@ -59,9 +59,16 @@ class _Stopped(Exception):
 
 
 def forget(f):
-    """Let the next reads of an open file come from the disk instead of from memory, where data can look fine that the disk lost."""
+    """Let the next reads of an open file come from the disk instead of from memory, where data can look fine that the disk lost.
+    Windows can only do that with a closed file: forget_closed()."""
     if hasattr(os, "posix_fadvise"):
         os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def forget_closed(path):
+    """The same for a file that is about to be opened (Linux: forget() after opening does it)."""
+    if winplat.IS_WINDOWS:
+        winplat.forget(path)
 
 
 def sync(f):
@@ -78,6 +85,7 @@ def to_disk(path):
     with open(path, "r+b") as f:
         sync(f)
         forget(f)
+    forget_closed(path)
 
 
 def discard(path):
@@ -105,7 +113,7 @@ class FileReader:
     def __init__(self, path):
         safety.unchanged_link(path)
         # never anything but read-only on the source; O_BINARY because Windows would translate line ends otherwise
-        self.fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        self.path, self.fd = path, os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
         self.size = os.lseek(self.fd, 0, os.SEEK_END)
 
     def pread(self, off, n):
@@ -210,6 +218,7 @@ def _compare(reader, dest, ranges, tick, known=False):
     did before (`known`)."""
     done, total, answered, failed, told = 0, sum(b - a for a, b in ranges) or 1, 0, 0, False
     pieces = ((at, min(b, at + (1 << 20))) for a, b in ranges for at in range(a, b, 1 << 20))
+    forget_closed(dest)
     with open(dest, "rb") as f:
         forget(f)
         for a, b in pieces:
@@ -233,6 +242,7 @@ def _compare(reader, dest, ranges, tick, known=False):
 
 def _has_gaps(reader, dest, rows, tick):
     """A copy of v0.3.1's own imager, compared as a whole. What cannot be read now counts too: it reported such gaps as read."""
+    forget_closed(dest)
     with open(dest, "rb") as f:
         forget(f)
         for a, b, s in rows:
@@ -362,6 +372,7 @@ def image(reader, dest, source_path, block=64 * 1024, progress=None, should_stop
         if not done:
             return {"status": "paused", **summary(state)}
     h = hashlib.sha256()
+    forget_closed(dest)
     with open(dest, "rb") as f:
         forget(f)
         while b := f.read(4 << 20):
@@ -411,6 +422,9 @@ def _answers(reader, places):
         from_memory = _in_memory(reader, at)
         try:
             data = reader.pread(at, SECTOR)
+            if data and winplat.IS_WINDOWS and hasattr(reader, "path"):  # there the answer may come from memory without a sign of it
+                asked = winplat.read_from_disk(reader.path, at, SECTOR)
+                data = data if asked is None else asked
         except OSError:
             data = b""
         if data and not from_memory:

@@ -1,6 +1,7 @@
 """One damaged file must not cost the user the rest of the analysis, and what is missing must be said."""
 import struct
 
+import pytest
 from fastapi.testclient import TestClient
 
 from dfc import api, disk, jobs, labfactory, services
@@ -119,6 +120,18 @@ def test_limits_are_reported_and_an_exact_fit_is_not(tmp_path, monkeypatch):
     assert exact == [] and total > 5
     monkeypatch.setattr(disk.walk, "__defaults__", (5, None))
     assert len(disk.list_files(im, off, limits=notes)) <= 5 and len(notes) == 1
+
+
+@pytest.mark.parametrize("kind", ["timeline", "artifacts"])
+def test_a_failed_run_keeps_the_events_of_the_last_good_one(tmp_path, kind):
+    cid, eid, img = _case_with(tmp_path, "lab-windows-user")
+    run = lambda: jobs.wait(c.post("/api/jobs", json={"kind": kind, "case_id": cid, "params": {"evidence_id": eid}}).json()["id"])
+    assert run()["status"] == "done"
+    before = c.get(f"/api/cases/{cid}/timeline").json()
+    import gc
+    gc.collect()  # Windows does not rename an open file: the image object of the job must be gone
+    img.rename(tmp_path / "unplugged.img")
+    assert before and run()["status"] == "failed" and c.get(f"/api/cases/{cid}/timeline").json() == before
 
 
 def test_our_own_failure_ends_the_job_instead_of_becoming_a_note(tmp_path, monkeypatch):

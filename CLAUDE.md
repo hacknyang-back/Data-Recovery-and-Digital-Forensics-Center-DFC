@@ -1,6 +1,7 @@
 # DFC — context for Claude Code sessions
 
-Read first: `docs/PROJECT_STATUS.md` (what is done / next), `docs/ARCHITECTURE.md` (ADRs). Requirements source of truth:
+Read first: `docs/PROJECT_STATUS.md` (what is done / next), `docs/ARCHITECTURE.md` (ADRs). For readers: `docs/ROADMAP.md`,
+`docs/DEVLOG.md` (keep both up to date per release), `docs/LESSONS_v0.3.2.md` (the 31 defects explained for students). Requirements source of truth:
 `docs/REQUIREMENTS.md` (verbatim master prompt; never edit — record changes in CHANGELOG/ADR).
 
 ## Non-negotiable protection rules (master prompt §2)

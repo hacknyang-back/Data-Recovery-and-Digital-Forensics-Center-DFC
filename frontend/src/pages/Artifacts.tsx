@@ -19,7 +19,7 @@ type A = ReturnType<typeof useArtifacts>;
 function RunBar({ a, label, note }: { a: A; label: string; note?: ReactNode }) {
   const { t } = useT();
   if (!a.evId) return null;
-  const errors: string[] = (a.data?.partitions ?? []).flatMap((p: any) => p.errors ?? []);
+  const errors: string[] = (a.data?.partitions ?? []).flatMap((p: any) => [...(p.errors ?? []), ...(p.windows?.errors ?? [])]);  // v0.3.1 kept some there
   const limits: string[] = [...(a.data?.limits ?? []), ...(a.data?.partitions ?? []).flatMap((p: any) => p.limits ?? [])];
   return <>
     <Panel>
@@ -35,7 +35,7 @@ function RunBar({ a, label, note }: { a: A; label: string; note?: ReactNode }) {
     {errors.length > 0 && <Panel title={t(`읽지 못한 항목 ${errors.length}개`, `${errors.length} items could not be read`)} icon="alert">
       <p className="muted small">{t("아래 항목은 결과에 들어 있지 않습니다. 나머지는 정상적으로 분석했습니다.", "These are missing from the results below; everything else was analyzed.")}</p>
       <div className="scroll" style={{ maxHeight: 160 }}>{errors.map((e, i) => <div key={i} className="mono small" style={{ overflowWrap: "anywhere" }}>{e}</div>)}</div></Panel>}
-    {limits.map((x) => <p key={x} className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="info" />{t("상한", "Limit")}</span> {x}</p>)}
+    {limits.map((x) => <p key={x} className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="info" />{t("빠진 부분", "Not covered")}</span> {x}</p>)}
     {!a.loading && !a.data && a.job?.status !== "running" && <Panel><Empty mood="idle" title={t("아직 분석 결과가 없습니다", "No results yet")}>{t("위 버튼으로 실제 엔진 분석을 실행하세요. 결과는 사건에 저장되고 타임라인에 이벤트가 쌓입니다.", "Run the real-engine analysis above. Results are stored in the case and events go to the timeline.")}</Empty></Panel>}
   </>;
 }

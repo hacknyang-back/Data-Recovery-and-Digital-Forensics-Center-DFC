@@ -163,6 +163,7 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
             os.truncate(dest, reader.size)
             imaging.sync(image)
         imaging.forget(image)
+    imaging.forget_closed(dest)
     imaging.to_disk(mapf)
     imaging.names_to_disk(dest.parent)
     return parse_ddrescue_map(mapf.read_text(encoding="utf-8")), cmds, str(mapf)

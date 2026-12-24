@@ -1,4 +1,4 @@
-# Project status — 2026-12-22 (v0.3.1)
+# Project status — 2026-12-24 (v0.4.0 candidate, not released)
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -58,36 +58,46 @@ Fixed in v0.3.1 (each has a regression test or a browser check, see TEST_REPORT)
   SQLite no longer stops the browser screen; empty timeline search keeps the search box; failed loads show an error.
 - Engines page fits 1280 px; one shared job poller, paused in hidden tabs; HSF 1.0.0 tokens and four modes.
 
-Still open (recorded, not changed in v0.3.1):
+## v0.3.2 (2026-12-23): Linux fixes
+31 defects that v0.3.1 already had, in three groups: original protection, disk imaging, damaged files. Each one with its situation,
+severity and how it was checked: `docs/DEFECTS_v0.3.2.md`; explained for students: `docs/LESSONS_v0.3.2.md`. Update test from a real
+v0.3.1 install: TEST_REPORT. Three independent reviews found problems (R1-R6, S1-S8, T1-T5 in that file), all fixed; a fourth one
+found nothing that blocks a release. History: `docs/DEVLOG.md`. Plan: `docs/ROADMAP.md`.
+Real devices (`/dev/...`) are copied from the Easy Center only; the expert screens refuse them (same in v0.3.1).
+**Not verified: physical disks (never tested)**, real LVM/LUKS/RAID (simulated device data only), the 5.15 kernel of Ubuntu 22.04, the
+memory sample.
+
+## v0.4.0 candidate (2026-12-24): one code base for Linux and Windows
+Merges v0.3.2 (`main`) and the Windows edition (`feature/windows-edition`). Which fix is where and which test keeps it:
+`docs/MERGE_0.4.0.md`. What is left before a release: `docs/NEXT_0.4.0.md`. The merged code passed on Windows 11 only; **on Linux it
+has not been run yet**, the numbers in TEST_REPORT for Linux belong to the two branches before the merge.
+- Windows is a development build: **real disks are switched off** (source protection not verified on real devices), not code-signed.
+- From the Windows branch, for both systems: caps and time-zone assumptions are shown; long tables are drawn as they are scrolled;
+  long Korean file names are recovered; Easy partition path and Visual Lab TRIM rewind fixed; exported Visual Lab images grade as the
+  simulation shows; deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.
+
+Still open:
+- Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
+- Temporary copies (browser databases, documents): on Linux they go to the system temp folder without a check of its disk. On Windows
+  they stay in DFC's data folder.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
+- A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.
 - Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
-Not verified: physical devices (never touched), images ≥ 10 GB of real data, Safari and screen readers. Ubuntu 24.04 was checked on
-2026-12-23 (install, tests; see TEST_REPORT).
-
-## Windows edition (0.3.1-windows-dev2, 2026-12-23): development build, not a release
-Same repository, same screens and content; only OS-specific parts are separate (`docs/windows/`). Checked on one Windows 11
-PC only; results and what was not tested are in `docs/windows/VERIFICATION.md`.
-- **Real disks are switched off** on Windows (source protection not verified on real devices); image files only.
-- Shared code changed for both systems. It **was run on Linux (Ubuntu 24.04) on 2026-12-23**, reviewed again and corrected, see
-  the first section of TEST_REPORT. Those corrections **passed on Windows** the same day (327 passed, 7 skipped, 0 failed). What changed: outputs can no longer
-  replace other evidence or files DFC did not write; a resumed copy checks its source; damaged files, caps and time-zone
-  assumptions are shown; Easy partition path and Visual Lab TRIM rewind fixed; long tables are drawn as they are scrolled;
-  the partition scan no longer fails on chance ext magic bytes; exported Visual Lab images grade as the simulation shows;
-  deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.
-- Not code-signed; DFC has no LICENSE file yet; both must be settled before a public Windows release.
+Not verified: physical devices (never touched), install on a clean Ubuntu 24.04 machine (tests ran on 24.04 in a cloud container), images ≥ 10 GB of
+real data, Safari and screen readers. Windows 10 and any PC other than the ones in `docs/windows/VERIFICATION.md`.
 
 ## Next (priority order)
-This list is DFC's NEXT (there is no separate NEXT.md).
-0. Run `scripts/test.sh` on Linux once more: the Windows rerun changed `imaging.py` (source check) and tests (`docs/windows/NEXT.md`).
-   Then the owner decides about merging `feature/windows-edition` into `main`.
-1. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
+`docs/ROADMAP.md` is the same plan for readers.
+0. Finish v0.4.0: `docs/NEXT_0.4.0.md` (full test on Linux, then the owner merges and publishes).
+1. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
+2. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
    ext4 inode/extent, GPT, carving).
-2. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
-3. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
-4. The browser test in CI (it exists as `tests/test_ui.py`); ≥10 GB images with real data (a mostly empty 12 GB image works, see TEST_REPORT).
-5. Resume an interrupted E01 acquisition (today it must be started again under another name).
+3. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
+4. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
+5. The browser test in CI (it exists as `tests/test_ui.py`); ≥10 GB images with real data (a mostly empty 12 GB image works, see TEST_REPORT).
+6. Resume an interrupted E01 acquisition (today it must be started again under another name).

@@ -167,6 +167,31 @@ const FLOWS = {
     out.facts.easy = await p.locator("main .panel img").count();
     check(p.at, out.facts.easy > 0, "no recovered picture at the end");
   },
+  // The copy is what the next steps work on, but not one with a warning: evidence is never written to again, so registering it would
+  // end the chance to continue it when the source is connected anew.
+  async "easy: copy of a USB stick"(b) {
+    for (const doubtful of [false, true]) {
+      const p = await open(b);
+      if (doubtful) await p.route(/\/api\/jobs\/\d+$/, async (route) => {
+        const r = await route.fetch(), j = await r.json();
+        if (j.kind === "image" && j.result) { j.result.source_match = false; j.result.limits = ["the hash differs"]; j.gaps = 1; }
+        await route.fulfill({ response: r, json: j });
+      });
+      await p.go("/edu/easy/e-dead-usb", `easy copy, doubtful: ${doubtful}`);
+      await p.getByRole("button", { name: "연습용 USB 이미지로 해 보기" }).click();
+      await p.getByText("추천 순서").waitFor();
+      await p.getByRole("button", { name: /다음/ }).last().click();
+      const evidence = () => p.evaluate(async () => { const c = localStorage.getItem("dfc.case"), r = await (await fetch(`/api/cases/${c}`)).json(); return [r.evidence.length, localStorage.getItem("dfc.ev")]; });
+      const [n, ev] = await evidence();
+      await p.getByRole("button", { name: "복제본 만들기" }).click();
+      await p.getByText(doubtful ? "확인이 필요한 복제본이라" : "다음 단계부터는 이 복제본으로").waitFor();
+      await p.waitForTimeout(700);
+      const [m, now] = await evidence();
+      check(p.at, doubtful ? m === n && now === ev : m === n + 1 && now !== ev, `evidence ${n} -> ${m}, in use ${ev} -> ${now}`);
+      if (doubtful) check(p.at, await p.getByRole("button", { name: "새 파일로 처음부터 복제" }).isVisible(), "no way to copy anew");
+      await p.context().close();
+    }
+  },
   async investigation(b) {
     const p = await open(b);
     await p.go("/edu/investigation");

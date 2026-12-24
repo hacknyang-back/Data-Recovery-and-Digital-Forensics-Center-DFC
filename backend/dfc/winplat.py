@@ -6,6 +6,7 @@ safety.py refuse. Nothing in this module reads or writes disk contents: volumes 
 which is enough for the two metadata queries below and needs no administrator rights.
 """
 import ctypes
+import mmap
 import os
 import re
 import struct
@@ -88,7 +89,10 @@ if IS_WINDOWS:
     k32.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
     k32.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
     k32.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    k32.SetFilePointerEx.argtypes = [w.HANDLE, ctypes.c_longlong, w.LPVOID, w.DWORD]
+    k32.ReadFile.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD), w.LPVOID]
     _INVALID = w.HANDLE(-1).value
+    _CANNOT = (1, 50, 87)  # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
 
 
 def _ioctl(device: str, code: int, size: int):
@@ -168,6 +172,50 @@ def change_time(path):
         return info[3] or None if ok else None
     finally:
         k32.CloseHandle(h)
+
+
+def _unbuffered(path):
+    h = k32.CreateFileW(extended(os.path.abspath(path)), 0x80000000, 7, None, 3, 0x20000000, None)  # read, share all, NO_BUFFERING
+    if h == _INVALID:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return h
+
+
+def forget(path):
+    """Counterpart of posix_fadvise(DONTNEED): the next reads of this file come from the disk. Opening a file without buffering
+    makes Windows empty its memory of it, but only while no other handle to it is open: close yours first."""
+    try:
+        k32.CloseHandle(_unbuffered(path))
+    except OSError:  # a file system without unbuffered access: reads stay as good as they were
+        pass
+
+
+def read_from_disk(path, at, n):
+    """`n` bytes at `at` as the disk gives them now, whatever Windows still has in memory. OSError when the disk does not answer,
+    None when this file system cannot be asked that way."""
+    page = mmap.PAGESIZE  # such reads must start and end on a sector, in memory too; a page fits every sector size
+    start = at // page * page
+    size = -(-(at + n - start) // page) * page
+    try:
+        h = _unbuffered(path)
+    except OSError as x:
+        if x.winerror in _CANNOT:
+            return None
+        raise
+    memory = mmap.mmap(-1, size)
+    into = ctypes.c_char.from_buffer(memory)
+    try:
+        got = w.DWORD()
+        if not k32.SetFilePointerEx(h, start, None, 0) or not k32.ReadFile(h, ctypes.addressof(into), size, ctypes.byref(got), None):
+            x = ctypes.WinError(ctypes.get_last_error())
+            if x.winerror in _CANNOT:
+                return None
+            raise x
+        return memory[at - start:max(at - start, min(got.value, at - start + n))]
+    finally:
+        k32.CloseHandle(h)
+        del into
+        memory.close()
 
 
 def is_reparse(path) -> bool:
