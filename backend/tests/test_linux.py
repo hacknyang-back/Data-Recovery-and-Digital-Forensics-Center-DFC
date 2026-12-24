@@ -468,12 +468,15 @@ def test_what_linux_has_in_memory(tmp_path):
 @pytest.mark.parametrize("source", ["an image file on it", "the disk", "the disk, mounted"])
 def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, source, ends):
     """Linux keeps what it has read. Places that were read before "answered" after the disk had been pulled out, so the rest was
-    marked as bad and the copy was called finished."""
+    marked as bad and the copy was called finished.
+
+    "hangs": the image behind the loop device is cut off while the device keeps its size. Up to some kernel after 6.8 a loop device
+    then answers with zeros and no error, as no real disk does, unless it reads its image with direct I/O; hence that option."""
     stick, at, out = tmp_path / "stick.img", tmp_path / "usb", tmp_path / "o.dd"
     with open(stick, "wb") as f:
         f.truncate(40 << 20)
     made("mkfs.ext4", "-q", str(stick))
-    dev = attach(undo, stick)
+    dev = attach(undo, *([] if ends == "disappears" else ["--direct-io=on"]), stick)
     mount(undo, dev, at)
     (at / "case.dd").write_bytes(os.urandom(24 << 20))
     made("umount", str(at))
@@ -488,6 +491,8 @@ def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, sou
         os.truncate(stick, 0)
         if ends == "disappears":
             made("losetup", "-c", dev)
+        elif not subprocess.run(["dd", f"if={dev}", "of=/dev/null", "iflag=direct", "bs=4096", "count=1"], capture_output=True).returncode:
+            pytest.skip("a loop device cannot play a dead disk here: it answers without an error")
 
     class Pulled(imaging.FileReader):
         gone = False
