@@ -24,7 +24,7 @@ Linux판 v0.3.2(`main`, `440f907`)와 Windows 개발판(`feature/windows-edition
 
 | 심각도 | 이런 상황에서 | 이렇게 잘못됐습니다 | 어디에 있었나 | 지금 | 시험 |
 | --- | --- | --- | --- | --- | --- |
-| 치명 | Windows에서 `disk{1}.img`나 `usb[1].img`를 ddrescue, E01, TestDisk로 다룰 때 | Cygwin 엔진이 `{1}`과 `[1]`을 무늬로 풀어 옆의 `disk1.img`를 열었습니다. 다른 디스크를 복제하거나, 저장 위치 옆의 증거를 덮어쓸 수 있었습니다. | Windows판 | 모든 엔진에 `CYGWIN=noglob`(`engines.tool_env`) | `test_an_engine_opens_the_file_that_was_named_and_not_its_neighbour` |
+| 치명 | Windows에서 `disk{1}.img`나 `usb[1].img`를 ddrescue, E01, TestDisk로 다룰 때 | Cygwin 엔진이 `{1}`과 `[1]`을 무늬로 풀어 옆의 `disk1.img`를 열었습니다. 다른 디스크를 복제하거나, 저장 위치 옆의 증거를 덮어쓸 수 있었습니다. | Windows판 | 모든 엔진이 인자를 적힌 그대로 받음(`engines._as_written`) | `test_an_engine_opens_the_file_that_was_named_and_not_its_neighbour`, `test_labs_are_identical_when_the_data_folder_has_spaces_and_korean` |
 | 높음 | E01 증거를 다시 복제할 때 | 컨테이너의 바이트만 옮긴 `.dd`가 ‘원본과 해시 일치’가 됐지만 아무것도 열 수 없고, 나뉜 E01은 `.E02`부터 빠졌습니다. | 양쪽 | 이유를 말하고 복제하지 않음(`services._copy_with`) | `test_an_e01_is_not_copied_as_if_it_were_a_disk` |
 | 높음 | Windows에서 원본에 불량 섹터가 있을 때 | 불량 섹터에서 복제가 멈춰 그 뒤를 얻을 수 없었습니다. | **첫 검토의 지적(아래 ‘잠긴 원본’)을 고치다가 만든 문제.** 두 번째 검토가 찾음 | 잠긴 것과 불량을 Windows의 오류 번호로 구분(`imaging._locked`) | `test_a_bad_sector_is_skipped_whatever_python_calls_the_error` |
 | 중간 | 원본의 일부를 다른 프로그램이 잠그고 있을 때 | 잠긴 곳을 불량 섹터로 적고 끝냈습니다. | 양쪽 | 멈추고 알림. 다시 시작하면 이어서 함 | `test_a_part_that_another_program_has_locked_is_no_bad_sector` |

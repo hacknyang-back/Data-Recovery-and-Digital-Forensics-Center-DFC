@@ -641,12 +641,12 @@ def test_an_engine_opens_the_file_that_was_named_and_not_its_neighbour(tmp_path,
         adapters.ddrescue_image(src, out / f"{Path(name).stem}.dd")
         assert hashlib.sha256((out / f"{Path(name).stem}.dd").read_bytes()).hexdigest() == want
     else:
-        e01, *_ = adapters.ewf_acquire(src, out / Path(name).stem)
+        e01, *_ = adapters.ewf_acquire(src, out / Path(name).stem, description='the "red {1,2}" stick\\')
         assert Path(e01).name == f"{Path(name).stem}.E01" and adapters.ewf_verify(e01)[0]["ok"]
         img = disk.open_image(e01)
         assert hashlib.sha256(img.read(0, img.get_size())).hexdigest() == want
         img.close()
-    assert evidence.read_bytes() == b"evidence"
+    assert evidence.read_bytes() == b"evidence" and len(list(out.iterdir())) <= 4  # the copy, its notes and the evidence
 
 
 @windows_only

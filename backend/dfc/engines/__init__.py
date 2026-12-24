@@ -1,6 +1,7 @@
 """Engine adapter registry: detect presence/version/license; missing engines show install guidance, never vanish."""
 import importlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,9 +32,6 @@ def tool_env():
         # testdisk/photorec ask for administrator rights in their manifest. DFC only gives them image files, so they
         # run with the rights DFC has: no UAC prompt, and no way for them to open a physical disk.
         env["__COMPAT_LAYER"] = "RunAsInvoker"
-        # Cygwin programs expand {1}, [1], * and ' in their arguments when a Windows program starts them: "disk{1}.img" opened
-        # disk1.img beside it, for reading and for writing, after DFC had checked the other name.
-        env["CYGWIN"] = "noglob"
         # not C.UTF-8: the TestDisk/PhotoRec 7.2 build then fails to open names outside ASCII
         env.update(LC_ALL="en_US.UTF-8", PYTHONUTF8="1", MKE2FS_CONFIG=str(WIN_TOOLS / "dfc-tools" / "mke2fs.conf"))
         for k in ("PERL5LIB", "PERL5OPT", "PYTHONHOME", "PYTHONPATH"):  # settings of other software on this PC
@@ -115,7 +113,22 @@ def run(args, timeout=600, env=None, **kw):
         kw["creationflags"] = subprocess.CREATE_NO_WINDOW
     if "input" not in kw:
         kw["stdin"] = subprocess.DEVNULL  # an engine that asks a question must fail, not wait for ever
-    return subprocess.run([str(a) for a in args], capture_output=True, timeout=timeout, env={**tool_env(), **(env or {})}, **kw)
+    env = {**tool_env(), **(env or {})}
+    args = [str(a) for a in args]
+    if IS_WINDOWS:
+        env["CYGWIN"], args = _as_written(args)
+    return subprocess.run(args, capture_output=True, timeout=timeout, env=env, **kw)
+
+
+def _as_written(args):
+    """(CYGWIN setting, command) with which a Cygwin program gets its arguments as they are. Started from a Windows program it expands
+    {1}, [1], * and ' in them: "disk{1}.img" opened disk1.img beside it, for reading and for writing, after DFC had checked the other
+    name. "noglob" stops that but splits an argument with a " in it (the title of a case; no file name has one). Then every argument
+    is put in quotes, where nothing is expanded either."""
+    if not any('"' in a for a in args):
+        return "noglob", args
+    return "", " ".join('"' + re.sub(r'(\\*)("|$)', lambda m: m[1] * 2 + ("\\" + m[2] if m[2] else ""), a) + '"' for a in args)
+
 
 # id: (display, kind, probe, license, install hint, features)
 ENGINES = {
