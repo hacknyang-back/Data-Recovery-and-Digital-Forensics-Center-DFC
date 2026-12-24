@@ -78,8 +78,8 @@ has not been run yet**, the numbers in TEST_REPORT for Linux belong to the two b
 
 Still open:
 - Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
-- Temporary copies (browser databases, documents): on Linux they go to the system temp folder without a check of its disk. On Windows
-  they stay in DFC's data folder.
+- Temporary copies (browser databases, documents) go to the system temp folder without a check of its disk when DFC is started with
+  `run.sh` (`serve`). `dfc app`, the way DFC starts on Windows, keeps them in the data folder.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.

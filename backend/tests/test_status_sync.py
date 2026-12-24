@@ -31,3 +31,21 @@ def test_screen_status_matches_project_status():
                 wrong.append(f"{name}: docs {status.strip()} / screen {areas[area]}")
     assert checked >= 20, checked  # 16 areas + 6 centers, minus names that differ on purpose
     assert not wrong, wrong
+
+
+def test_the_merge_table_names_real_code_and_tests():
+    """docs/MERGE_0.4.0.md says where each fix of the two editions went. A name that is gone means a fix that nobody keeps."""
+    code, seen = {}, 0
+    for p in (ROOT / "backend/dfc").rglob("*.py"):
+        code.setdefault(p.parent.name if p.stem == "__init__" else p.stem, "")
+        code[p.parent.name if p.stem == "__init__" else p.stem] += p.read_text(encoding="utf-8")
+    tests = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "backend/tests").glob("test_*.py"))
+    for name in set(re.findall(r"`([^`]+)`", (ROOT / "docs/MERGE_0.4.0.md").read_text(encoding="utf-8"))):
+        if name.startswith("test_"):
+            assert f"def {name}(" in tests, name
+        elif (m := re.fullmatch(r"(\w+)\.(\w+)", name)) and m[1] in code and m[2] != "py":
+            assert re.search(rf"^(?:def|class) {m[2]}\b", code[m[1]], re.M), name
+        else:
+            continue
+        seen += 1
+    assert seen > 150
