@@ -3,7 +3,8 @@
 Imported on every OS (the lexical helpers are pure and unit-tested everywhere); Win32 calls happen only on Windows.
 Rule for every function here: when a question about a device cannot be answered, say "unknown" (None) and let
 safety.py refuse. Nothing in this module reads or writes disk contents: volumes are opened with zero access rights,
-which is enough for the two metadata queries below and needs no administrator rights.
+which is enough for the two metadata queries below and needs no administrator rights. What a folder is stored on is asked
+of the folder itself and of the list of installed devices; no volume or disk is opened for that.
 """
 import ctypes
 import mmap
@@ -73,6 +74,29 @@ def volume_extents(buf: bytes) -> list:
     return sorted({struct.unpack_from("<I", buf, 8 + 24 * i)[0] for i in range(n)})
 
 
+def dependency_files(buf: bytes, base: int) -> list:
+    r"""Image files in a STORAGE_DEPENDENCY_INFO (version 2, x64) that Windows wrote at address `base`: the file behind a mounted
+    VHD, VHDX or ISO, then the parents of a differencing disk, each as \\?\Volume{..}\folder\file. None when an entry is not usable."""
+    version, n = struct.unpack_from("<II", buf, 0)
+    if version != 2 or not n or len(buf) < 8 + 64 * n:
+        return None
+
+    def text(at):
+        at -= base
+        if not 0 <= at < len(buf) - 1:
+            return ""
+        end = next((i for i in range(at, len(buf) - 1, 2) if buf[i:i + 2] == b"\0\0"), at)
+        return buf[at:end].decode("utf-16-le", "surrogatepass")
+    out = []
+    for i in range(n):  # flags, provider flags, storage type, level, then: device name, host volume, own volume, path on the host volume
+        _, host, _, inside = struct.unpack_from("<4Q", buf, 8 + 64 * i + 32)
+        host, inside = text(host), text(inside)
+        if not host or not inside:
+            return None
+        out.append(host.rstrip("\\") + "\\" + inside.lstrip("\\"))
+    return out
+
+
 if IS_WINDOWS:
     import msvcrt
     from ctypes import wintypes as w
@@ -99,6 +123,7 @@ if IS_WINDOWS:
     k32.ReOpenFile.argtypes, k32.ReOpenFile.restype = [w.HANDLE, w.DWORD, w.DWORD, w.DWORD], w.HANDLE
     k32.SetFilePointerEx.argtypes = [w.HANDLE, ctypes.c_longlong, w.LPVOID, w.DWORD]
     k32.ReadFile.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD), w.LPVOID]
+    k32.GetFinalPathNameByHandleW.argtypes = [w.HANDLE, w.LPWSTR, w.DWORD, w.DWORD]
     _INVALID = w.HANDLE(-1).value
     _CANNOT = (1, 50, 87)  # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
 
@@ -149,6 +174,136 @@ def disks_of_device(path):
     if IS_WINDOWS and re.fullmatch(r"\\\\[.?]\\([A-Za-z]:|Volume\{[0-9a-fA-F-]+\})", p):
         return _volume_disks(p)
     return None
+
+
+# Network file systems (winnetwk.h) whose files are on another computer: SMB, NFS, WebDAV, and the shared folders that VirtualBox,
+# VMware and Remote Desktop give to a guest.
+_REMOTE = {0x00020000, 0x00420000, 0x002E0000, 0x00250000, 0x003F0000, 0x00360000}
+
+
+def _remote(h):
+    """Whether an open file is on another computer. None: not a network file. False: a network path that leads back to this computer,
+    or a kind nobody knows."""
+    info = ctypes.create_string_buffer(116)  # FILE_REMOTE_PROTOCOL_INFO
+    if not k32.GetFileInformationByHandleEx(h, 13, info, len(info)):
+        return None
+    protocol, flags = struct.unpack_from("<I", info, 4)[0], struct.unpack_from("<I", info, 16)[0]
+    return protocol in _REMOTE and not flags & 1  # REMOTE_PROTOCOL_FLAG_LOOPBACK
+
+
+def _mounted_from(h):
+    """Image files below an open folder of a disk that Windows itself mounted (VHD, VHDX, ISO). []: not such a disk. None: no answer."""
+    ask = ctypes.WinDLL("virtdisk").GetStorageDependencyInformation
+    ask.argtypes, ask.restype = [w.HANDLE, w.DWORD, w.DWORD, w.LPVOID, ctypes.POINTER(w.DWORD)], w.DWORD
+    size = 4096
+    for _ in range(4):
+        buf, used = ctypes.create_string_buffer(size), w.DWORD()
+        struct.pack_into("<I", buf, 0, 2)  # version 2: with the names of the files
+        r = ask(h, 1, size, buf, ctypes.byref(used))  # GET_STORAGE_DEPENDENCY_FLAG_HOST_VOLUMES
+        if r == 0xC03A0015:  # ERROR_VIRTDISK_NOT_VIRTUAL_DISK
+            return []
+        if r == 0:
+            return dependency_files(buf.raw, ctypes.addressof(buf))
+        if r != 122:  # ERROR_INSUFFICIENT_BUFFER
+            return None
+        size = max(used.value, size * 4)
+    return None
+
+
+class _DevPropKey(ctypes.Structure):
+    _fields_ = [("fmtid", ctypes.c_ubyte * 16), ("pid", ctypes.c_uint32)]
+
+
+# {a45c254e-df1c-4efd-8020-67d146a850e0} 16: DEVPKEY_Device_PDOName, 6: DEVPKEY_Device_Service
+_DEVICE = bytes.fromhex("4e255ca41cdffd4e802067d146a850e0")
+_DISK_CLASS = "{4d36e967-e325-11ce-bfc1-08002be10318}"
+
+
+class _Devices:
+    """The list of installed devices (Device Manager's data). Reading it opens no device."""
+
+    def __init__(self):
+        self.api = ctypes.WinDLL("cfgmgr32")
+
+    def ids(self, which, flags):
+        """Device ids of a class (0x300: only what is connected) or the volumes on a disk (0x8: removal relations)."""
+        n = ctypes.c_ulong()
+        if self.api.CM_Get_Device_ID_List_SizeW(ctypes.byref(n), ctypes.c_wchar_p(which), flags):
+            return []
+        buf = ctypes.create_unicode_buffer(n.value + 1)
+        if self.api.CM_Get_Device_ID_ListW(ctypes.c_wchar_p(which), buf, n, flags):
+            return []
+        return [x for x in buf[:n.value].split("\0") if x]
+
+    def node(self, device_id):
+        n = ctypes.c_uint32()
+        return None if self.api.CM_Locate_DevNodeW(ctypes.byref(n), ctypes.c_wchar_p(device_id), 0) else n.value
+
+    def text(self, node, pid):
+        key, kind, size = _DevPropKey((ctypes.c_ubyte * 16)(*_DEVICE), pid), ctypes.c_uint32(), ctypes.c_uint32(2048)
+        buf = ctypes.create_string_buffer(size.value)
+        if node is None or self.api.CM_Get_DevNode_PropertyW(node, ctypes.byref(key), ctypes.byref(kind), buf, ctypes.byref(size), 0):
+            return ""
+        return buf.raw[:size.value].decode("utf-16-le", "replace").rstrip("\0")
+
+    def above(self, node):
+        """(id, driver) of everything a device is connected to, up to the root."""
+        out, up, name = [], ctypes.c_uint32(), ctypes.create_unicode_buffer(512)
+        while node is not None and not self.api.CM_Get_Parent(ctypes.byref(up), node, 0):
+            node = up.value
+            if self.api.CM_Get_Device_IDW(node, name, len(name), 0):
+                break
+            out.append((name.value, self.text(node, 6)))
+        return out
+
+    def disks_of(self, volume):
+        r"""Ids of the disks that hold a volume, given as \Device\HarddiskVolume3."""
+        return [d for d in self.ids(_DISK_CLASS, 0x300)
+                if any(self.text(self.node(v), 16).lower() == volume.lower() for v in self.ids(d, 0x8))]
+
+
+def _hardware(above) -> bool:
+    """A disk on a real controller hangs below the ACPI firmware tables (PCI, USB, SD, and the virtual hardware of a virtual machine).
+    A disk that a program makes up hangs below the root alone. Storage Spaces does so too, but is known to lie on real disks."""
+    return any(i.upper().startswith("ACPI\\") for i, _ in above) or any(s.lower() == "spaceport" for _, s in above)
+
+
+def backing_files(path):
+    r"""(image files, sure) below an existing folder or file: every image file that changes when something is written there. `sure` is
+    False when the folder is on a virtual disk (or anything else) and nobody can tell what is behind it. No volume is opened."""
+    files, sure, todo, seen = [], True, [str(path)], set()
+    while todo:
+        h = k32.CreateFileW(extended(todo.pop()), 0x80, 7, None, 3, 0x02000000, None)  # FILE_READ_ATTRIBUTES, share all, folders too
+        if h == _INVALID:
+            sure = False
+            continue
+        try:
+            remote = _remote(h)
+            if remote is not None:
+                sure = sure and remote
+                continue
+            name = ctypes.create_unicode_buffer(32768)
+            if not 0 < k32.GetFinalPathNameByHandleW(h, name, len(name), 2) < len(name):  # VOLUME_NAME_NT
+                sure = False
+                continue
+            volume = re.match(r"\\Device\\HarddiskVolume\d+(?=\\|$)", name.value, re.I)
+            where = volume[0].lower() if volume else name.value.lower()
+            if where in seen:
+                continue
+            seen.add(where)
+            mounted = _mounted_from(h)
+        finally:
+            k32.CloseHandle(h)
+        if mounted:
+            files += mounted
+            todo += [f.rpartition("\\")[0] + "\\" for f in mounted]  # the image may itself lie on a mounted image
+        elif mounted is None or not volume:
+            sure = False
+        else:
+            devices = _Devices()
+            disks = devices.disks_of(volume[0])
+            sure = sure and bool(disks) and all(_hardware(devices.above(devices.node(d))) for d in disks)
+    return files, sure
 
 
 @contextmanager

@@ -7,12 +7,12 @@ from pathlib import Path
 from . import config, winplat
 
 IS_WINDOWS = winplat.IS_WINDOWS
-# Windows development build: imaging/analysis of real disks is off until it has been verified on isolated hardware.
+# Windows: imaging/analysis of real disks is off until it has been verified on isolated hardware.
 REAL_DEVICES = not IS_WINDOWS
 REAL_DEVICES_REASON = None if REAL_DEVICES else {
-    "ko": "Windows 개발판에서는 실제 디스크·볼륨 직접 분석을 막아 두었습니다. 원본 보호 검증이 실제 장치에서 끝나지 않았기 때문입니다. "
+    "ko": "Windows판에서는 실제 디스크·볼륨 직접 분석을 막아 두었습니다. 원본 보호 검증이 실제 장치에서 끝나지 않았기 때문입니다. "
           "이미지 파일(.dd, .img, .E01)로 분석하세요.",
-    "en": "The Windows development build does not open real disks or volumes: original-data protection has not been "
+    "en": "The Windows edition does not open real disks or volumes: original-data protection has not been "
           "verified on real devices yet. Analyse an image file (.dd, .img, .E01) instead."}
 
 
@@ -226,6 +226,10 @@ def _file_id(path):
         return None
 
 
+INSIDE_EVIDENCE = ("저장 위치가 마운트한 증거 이미지 안에 있습니다. 저장하면 증거가 바뀌므로 다른 폴더를 고르세요 / "
+                   "the output folder is inside a mounted evidence image, writing there would change the evidence")
+
+
 def _refuse_same_windows_disk(src, probe):
     """Windows, device source: every disk under both sides must be known and different. Unknown means no."""
     src_disks, out_disks = winplat.disks_of_device(src), winplat.disks_of_path(probe)
@@ -235,6 +239,19 @@ def _refuse_same_windows_disk(src, probe):
     if src_disks & out_disks:
         raise SafetyError(f"원본 디스크(PhysicalDrive{min(src_disks & out_disks)})에 복구 결과를 저장할 수 없습니다 / "
                           "refusing to write results onto the source disk")
+
+
+def _refuse_inside_evidence(src, probe):
+    """Windows: nothing is written to a folder on a mounted image when that image is evidence, or when nobody can tell which file is
+    behind the folder."""
+    files, sure = winplat.backing_files(probe)
+    ids = {_file_id(f) for f in files}
+    if ids - {None} & {_file_id(p) for p in (src, *protected_files()) if not is_block_device(p)}:
+        raise SafetyError(INSIDE_EVIDENCE)
+    if not sure or None in ids:
+        raise SafetyError("저장 위치가 가상 디스크이거나 어떤 디스크인지 알 수 없어, 증거 이미지 안인지 확인하지 못했습니다. PC의 디스크나 "
+                          "외장 디스크에 있는 다른 폴더를 고르세요 / the output folder is on a virtual or unknown disk, so DFC cannot tell "
+                          "whether it is inside an evidence image. Choose a folder on a disk of this PC or on an external disk")
 
 
 def _check_windows_output_name(path):
@@ -268,6 +285,7 @@ def check_output_dir(out_dir, source_path):
     if IS_WINDOWS:
         if device:
             _refuse_same_windows_disk(source_path, probe)
+        _refuse_inside_evidence(src, probe)
         return out
     to, images = _Below(holders=True).path(probe), set()
     if device:
@@ -280,8 +298,7 @@ def check_output_dir(out_dir, source_path):
                               "refusing to write results onto the source device")
         images = origin.images
     if to.images and to.images & (images | {_file_id(p) for p in (src, *protected_files())}):
-        raise SafetyError("저장 위치가 마운트한 증거 이미지 안에 있습니다. 저장하면 증거가 바뀌므로 다른 폴더를 고르세요 / "
-                          "the output folder is inside a mounted evidence image, writing there would change the evidence")
+        raise SafetyError(INSIDE_EVIDENCE)
     return out
 
 
