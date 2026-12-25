@@ -17,7 +17,7 @@ from .engines import adapters
 
 def registered_files():
     """Every evidence file, with the further parts of an image (.E02, .002 ...)."""
-    return [r["path"] for r in db.q("SELECT path FROM evidence WHERE is_device=0 UNION SELECT path FROM evidence_parts")]
+    return [r["path"] for r in db.q("SELECT path FROM evidence WHERE is_device=0 UNION SELECT path FROM evidence_parts WHERE path<>''")]
 
 
 safety.protected_files = registered_files
@@ -80,15 +80,15 @@ def _check_parts(e, hashes):
     """(all as registered, notes). The first time, the parts are registered with the hashes they have now."""
     known = db.q("SELECT path, sha256 FROM evidence_parts WHERE evidence_id=?", (e["id"],))
     if not known:
+        with db.conn() as c:  # "none" is noted too: a file that turns up later would be read as a part of this image
+            c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)",
+                          [(e["id"], p, n, h) for p, n, h in hashes or [("", 0, "")]])
         if not hashes:
             return True, []
-        with db.conn() as c:
-            c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)",
-                          [(e["id"], p, n, h) for p, n, h in hashes])
         custody(e["id"], "hash parts", json.dumps({os.path.basename(p): h for p, _, h in hashes}))
         return True, [f"이 증거의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
                       "evidence were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
-    was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known}, {os.path.normcase(p): h for p, _, h in hashes}
+    was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known if r["path"]}, {os.path.normcase(p): h for p, _, h in hashes}
     wrong = sorted(os.path.basename(p) for p in was.keys() | now.keys() if was.get(p) != now.get(p))
     return not wrong, [f"등록할 때와 다른 파일: {', '.join(wrong[:20])} / files that differ from when they were registered"] * bool(wrong)
 
@@ -263,6 +263,10 @@ def _copy_with(dest, engine, e, params, ctx):
         # Copied byte for byte it is a container under the name of a raw image, without its .E02: "same hash", and nothing opens it.
         raise safety.SafetyError("E01은 이미 복제본이라 다시 복제하지 않습니다. 이 증거로 바로 분석하세요 / "
                                  "an E01 is a copy already and is not copied again: analyse this evidence as it is")
+    if not e["is_device"] and _parts(e):
+        # Every engine would copy the first file alone and call it the same as the source.
+        raise safety.SafetyError("여러 파일로 나뉜 이미지는 이미 복제본이라 다시 복제하지 않습니다. 이 증거로 바로 분석하세요 / "
+                                 "an image in several files is a copy already and is not copied again: analyse this evidence as it is")
     dest.parent.mkdir(parents=True, exist_ok=True)
     if engine == "e01":
         ctx.progress(0.05, "ewfacquire running (E01, deflate, MD5+SHA-1 embedded)")
@@ -562,7 +566,7 @@ def _artifacts(params, ctx):
     elif kind == "journal":
         res["limits"] = []
         ents = linux.journal_entries(_whole(e["path"]), limits=res["limits"])
-        res["journal"] = ents[:20000]
+        res["journal"] = linux.shown(ents[:20000], res["limits"])
         if len(ents) >= 100_000:
             res["limits"].append("저널은 처음 100,000개까지만 읽습니다 / only the first 100,000 journal entries were read")
         if len(ents) > 20000:

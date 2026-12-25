@@ -17,7 +17,7 @@ _CREATE_RULESET, _ADD_RULE, _RESTRICT_SELF = 444, 445, 446  # the same numbers o
 _WRITE_FILE, _TRUNCATE = 1 << 1, 1 << 14
 _CHANGE_FOLDERS = 0x1FF0  # create, remove: files, folders, links, devices ...
 _NEWNS, _NEWUSER = 0x20000, 0x10000000
-_RDONLY, _REMOUNT, _BIND, _REC, _PRIVATE = 1, 32, 4096, 16384, 1 << 18
+_RDONLY, _REMOUNT, _BIND, _REC, _SLAVE = 1, 32, 4096, 16384, 1 << 19
 
 
 def possible():
@@ -38,7 +38,8 @@ def _own_view(files):
         for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):
             with open(f"/proc/self/{name}", "w") as f:
                 f.write(text)
-    ok(libc.mount(None, b"/", None, _REC | _PRIVATE, None))  # first of all: nothing that follows is seen outside
+    # First of all: nothing that follows is seen outside. The other way round it is: a disk that the user unmounts must really be released
+    ok(libc.mount(None, b"/", None, _REC | _SLAVE, None))
     for p in map(os.fsencode, files):
         ok(libc.mount(p, p, None, _BIND, None))
         keep = os.statvfs(p).f_flag & (os.ST_NOSUID | os.ST_NODEV | os.ST_NOEXEC)  # the same numbers as those of mount(); not ours to drop
@@ -49,7 +50,7 @@ def protect(files):
     """Mount these files read-only for this process and its children. False, and nothing changed, where the system does not allow it: tried
     in a child first, because half of it would leave a process that cannot create files."""
     files = [p for p in files if stat.S_ISREG(os.stat(p).st_mode)]
-    if not files or len(files) > 5000:
+    if not files:
         return False
     child = os.fork()
     if not child:

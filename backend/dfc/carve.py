@@ -114,20 +114,22 @@ def carve(read, size, types=None, custom=None, chunk=8 << 20, progress=None, sho
 
 def _output_limit(size, out):
     """Bytes of results: headers that share one footer give overlapping files without end, and could fill any disk."""
-    return max(4 * size + (256 << 20), shutil.disk_usage(out).free // 2)
+    free = shutil.disk_usage(out).free
+    return min(max(4 * size + (256 << 20), free // 8), free * 9 // 10)
 
 
 def carve_to_dir(src_path, out_dir, limits=None, **kw):
     out = safety.check_output_dir(out_dir, src_path)
     out.mkdir(parents=True, exist_ok=True)
     img = disk.open_image(src_path)
-    results, room = [], _output_limit(img.get_size(), out)
+    results, limit = [], _output_limit(img.get_size(), out)
+    room = limit
     for i, hit in enumerate(carve(img.read, img.get_size(), **kw)):
         room -= hit["size"]
         if room < 0:
             if limits is not None:
-                limits.append(f"결과가 이미지 크기의 네 배와 남은 공간의 절반을 모두 넘어 {hit['offset']:,}바이트 위치에서 멈췄습니다 / stopped at byte {hit['offset']:,}: the "
-                              "results are more than four times the size of the image and more than half of the free space")
+                limits.append(f"결과가 {limit >> 20:,} MB를 넘어 {hit['offset']:,}바이트 위치에서 멈췄습니다 / stopped at byte {hit['offset']:,}: the results are more "
+                              f"than {limit >> 20:,} MB")
             break
         dst = safety.safe_join(out, f"{i:05d}_{hit['offset']:#x}.{hit['type']}")
         safety.write_result(dst, hit.pop("data"), src_path)

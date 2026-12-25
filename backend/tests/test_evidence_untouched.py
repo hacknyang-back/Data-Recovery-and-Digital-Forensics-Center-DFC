@@ -177,6 +177,7 @@ def test_a_tool_cannot_write_to_evidence_beside_its_results(tmp_path):
                    timeout=20, writes=tmp_path, cwd=tmp_path)
     assert (tmp_path / "result").exists()
     assert [(p.read_bytes() if os.stat(p).st_atime_ns == LONG_AGO else "read") for p in parts] == [b"evidence"] * 2 or not notes_reading(tmp_path)
+    assert "result" in engines.run_on(parts[0], ["/bin/sh", "-c", "ls /proc/$$/ns/mnt >/dev/null; ls", str(parts[0])], timeout=20, cwd=tmp_path).stdout
     mounts = Path("/proc/self/mountinfo").read_text()
     assert str(tmp_path) not in mounts  # nothing of it is seen outside the tool
 
@@ -314,8 +315,49 @@ def test_an_image_in_parts_is_read_whole(tmp_path, names):
     if not winplat.IS_WINDOWS and notes_reading(tmp_path):
         img.read(0, size)
         assert all(os.stat(tmp_path / n).st_atime_ns == LONG_AGO for n in names)
-    for off, n in ((0, size), (69_990, 20), (size - 5, 5), (size - 5, 50), (size, 10), (70_000, 1)):
+    for off, n in ((0, size), (69_990, 20), (size - 5, 5), (size - 5, 50), (size - 1, 1)):
         assert img.read(off, n) == b"".join(content)[:size][off:off + n], (off, n)
+
+
+def test_an_image_in_many_parts(tmp_path, monkeypatch):
+    """A process may have 1,024 files open, and an argument may be 128 KB long."""
+    monkeypatch.setattr(disk, "OPEN_FILES", 3)
+    deep = tmp_path / ("d" * 200)
+    deep.mkdir()
+    for i in range(700):
+        (deep / f"ev.{i + 1:03d}").write_bytes(bytes([i % 251]) * 10)
+    first = deep / "ev.001"
+    img = disk.open_image(str(first))
+    want = b"".join(bytes([i % 251]) * 10 for i in range(700))
+    assert img.read(0, 7000) == want and img.read(3995, 20) == want[3995:4015] and img.read(5, 1) == b"\0"
+    if not winplat.IS_WINDOWS:
+        assert len(img._open) == 3
+        assert engines.run_on(first, ["/bin/sh", "-c", "echo ran", str(first)], timeout=20).stdout == "ran\n"
+    img.close()
+
+
+def test_a_file_that_turns_up_later_is_no_part_of_the_evidence(tmp_path):
+    """Another disk's .002 beside a single .001: the image is suddenly twice as long, and the check said "match"."""
+    first, stranger = tmp_path / "disk.001", tmp_path / "disk.002"
+    first.write_bytes(bytes(1 << 20))
+    cid = case()
+    eid, _ = add(cid, first)
+    stranger.write_bytes(b"y" * (1 << 20))
+    j = run("hash_evidence", cid, eid)
+    assert j["result"]["verify"] is False and "disk.002" in j["result"]["limits"][0]
+    stranger.unlink()
+    assert run("hash_evidence", cid, eid)["result"]["verify"] is True
+
+
+@pytest.mark.parametrize("engine", ["", "ddrescue", "e01"])
+def test_a_split_image_is_not_copied_as_its_first_part(tmp_path, engine):
+    """All three engines copied ev.001 alone and said that the copy was the same as the source."""
+    for n in ("ev.001", "ev.002"):
+        (tmp_path / n).write_bytes(os.urandom(1 << 20))
+    cid = case()
+    eid, _ = add(cid, tmp_path / "ev.001")
+    j = run("image", cid, eid, engine=engine)
+    assert j["status"] == "failed" and "copy already" in j["message"]
 
 
 @pytest.mark.parametrize("kind", ["raw", "vmdk"])
@@ -406,6 +448,47 @@ def test_a_recovered_file_is_not_collected_in_memory(tmp_path):
     assert peak < 24 << 20, f"{peak >> 20} MiB"
 
 
+@linux_only
+@pytest.mark.skipif(not engines.detect("photorec")["available"], reason="PhotoRec not installed")
+def test_photorec_finds_more_than_one_folder_holds(tmp_path):
+    """It starts a new folder after 500 files, and its report names those with their folder."""
+    import zlib
+
+    def png():
+        part = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+        return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 10, 10, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(
+            b"\0" + os.urandom(30) for _ in range(10)))) + part(b"IEND", b"")
+    pics = [png() for _ in range(700)]
+    src = tmp_path / "ev.dd"
+    src.write_bytes(b"".join(p + bytes(-len(p) % 512 + 512) for p in pics))
+    for again in range(2):
+        files, _ = adapters.photorec_carve(str(src), tmp_path / "out", ["png"])
+        assert {f["sha256"] for f in files} == {hashlib.sha256(p).hexdigest() for p in pics}
+        assert all(Path(f["out"]).stat().st_size == f["size"] for f in files)
+    assert {p.name for p in (tmp_path / "out").iterdir()} == {"recup.1", "recup.2", "recup.3", "recup.4", "photorec.log", "photorec.3.log"}
+
+
+@linux_only
+def test_what_photorec_found_until_it_was_stopped_stays(tmp_path, monkeypatch):
+    fake, src = tmp_path / "photorec", tmp_path / "ev.dd"
+    src.write_bytes(b"x")
+    fake.write_text("#!/bin/sh\nmkdir recup.1; echo found > recup.1/f0.txt; exec sleep 30\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(adapters, "require", lambda name: {"path": str(fake), "version": "0"})
+    with pytest.raises(subprocess.TimeoutExpired):
+        adapters.photorec_carve(str(src), tmp_path / "out", timeout=2)
+    assert (tmp_path / "out" / "recup.1" / "f0.txt").read_text() == "found\n"
+
+
+def test_an_unreadable_entry_does_not_end_the_recovery(tmp_path):
+    img, m = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)
+    i, errors = disk.open_image(str(img)), []
+    off = next(f["offset"] for f in disk.filesystems(i)["filesystems"] if f["fs"])
+    good = next(f["inode"] for f in disk.list_files(i, off) if f.get("size"))
+    assert [x["inode"] for x in disk.recover(i, off, [10**9, good], tmp_path / "out", str(img), errors)] == [good]
+    assert len(errors) == 1
+
+
 def test_a_file_that_cannot_fit_is_left_out_and_named(tmp_path, monkeypatch):
     img, m = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)
     i = disk.open_image(str(img))
@@ -439,4 +522,5 @@ def test_the_block_map_of_a_file_without_a_time(monkeypatch):
     def no_times(*a, **k):
         return [{x: v for x, v in d.items() if x != "mtime"} for d in real(*a, **k)]
     monkeypatch.setattr(disk, "deleted_with_recoverability", no_times)
-    assert c.get(f"/api/evidence/{eid}/blockmap?offset={off}").status_code == 200
+    r = c.get(f"/api/evidence/{eid}/blockmap?offset={off}")
+    assert r.status_code == 200, r.text

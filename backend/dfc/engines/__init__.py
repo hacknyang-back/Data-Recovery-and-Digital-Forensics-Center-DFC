@@ -136,6 +136,8 @@ def writes_only_in(places, args, evidence=None):
         return args
     limits = {"writes": [str(p) for p in ([places] if isinstance(places, (str, Path)) else places or [])],
               "evidence": [os.path.realpath(p) for p in _files_of(evidence)] if evidence else []}
+    if len(json.dumps(limits)) > 100_000:  # longer than an argument can be: an image in more than a thousand parts
+        limits["evidence"] = []
     return [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), json.dumps(limits), *args]
 
 

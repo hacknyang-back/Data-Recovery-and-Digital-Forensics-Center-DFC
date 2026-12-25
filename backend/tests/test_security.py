@@ -84,12 +84,14 @@ def test_a_compressed_journal_entry_cannot_grow_without_end():
 
 
 def test_a_journal_that_names_one_value_again_and_again(monkeypatch):
-    big = "y" * (1 << 20)
-    one = journal([{"MESSAGE": big, "N": str(i)} for i in range(50)])
-    monkeypatch.setattr(linux, "JOURNAL_LIMIT", 10 << 20, raising=False)
-    limits = []
-    assert 5 < len(linux.journal_entries(one, limits=limits)) < 15  # what was read until then is kept
-    assert "MB" in limits[0]
+    """1 MB in the file, 50 times that in the database."""
+    limits, big = [], "y" * (1 << 20)
+    one = linux.journal_entries(journal([{"MESSAGE": big, "N": str(i)} for i in range(50)]), limits=limits)
+    assert len(one) == 50  # in memory it is there once
+    assert 25 < len(linux.shown(one, limits)) < 32 and "MB" in limits[-1]
+    monkeypatch.setattr(linux, "JOURNAL_LIMIT", 10 << 20)
+    different = journal([{"MESSAGE": str(i) + big[:1 << 19]} for i in range(40)])
+    assert 15 < len(linux.journal_entries(different, limits=limits)) < 25 and "10 MB" in limits[-1]  # what was read until then is kept
     assert len(linux.journal_entries(journal([{"MESSAGE": "a"}, {"MESSAGE": "a"}]))) == 2
 
 

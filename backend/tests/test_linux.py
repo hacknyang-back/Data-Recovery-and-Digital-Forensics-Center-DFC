@@ -598,3 +598,31 @@ def test_the_name_of_a_disk_that_was_replaced_protects_nothing(tmp_path, undo):
     dev = attach(undo, "-r", img)
     assert safety.registered_disks(dev, 32 << 20) == {Path(dev).name}
     assert safety.registered_disks(dev, 64 << 20) == set() == safety.registered_disks("/dev/not-there", 1)
+
+
+def test_a_disk_that_is_unmounted_while_a_tool_runs_is_released(tmp_path, undo):
+    """A tool with its own view of the mounts kept every disk of the PC mounted: a USB stick pulled after "safe to remove" lost data."""
+    img, media, ev = tmp_path / "usb.img", tmp_path / "media", tmp_path / "ev.dd"
+    media.mkdir()
+    made("mount", "--bind", str(media), str(media))
+    undo.append(["umount", str(media)])
+    made("mount", "--make-shared", str(media))  # as everything is on a PC with systemd; a container has it otherwise
+    at = media / "usb"
+    ev.write_bytes(b"evidence")
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    made("mkfs.ext4", "-q", str(img))
+    dev = attach(undo, img)
+    mount(undo, dev, at)
+    tool = subprocess.Popen([str(a) for a in engines.writes_only_in(None, ["/bin/sh", "-c", "echo up; exec sleep 20"], ev)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert tool.stdout.readline() == "up\n"
+        assert str(ev) in Path(f"/proc/{tool.pid}/mountinfo").read_text()
+        subprocess.run(["umount", str(at)], check=True)
+        assert not Path("/proc/mounts").read_text().count(dev)
+        with open(dev, "rb") as f:  # only a device that nobody has mounted any more can be claimed
+            os.close(os.open(dev, os.O_RDONLY | os.O_EXCL))
+    finally:
+        tool.kill()
+        tool.wait()
+        undo.remove(["umount", str(at)])

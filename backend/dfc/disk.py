@@ -1,4 +1,5 @@
 """Disk/image access on top of The Sleuth Kit (pytsk3). Read-only by construction: images are opened O_RDONLY."""
+import bisect
 import hashlib
 import os
 import re
@@ -13,6 +14,9 @@ from .jobs import Cancelled
 SECTOR = 512
 
 
+OPEN_FILES = 100  # of one image at a time: a process may have 1,024
+
+
 class EwfImg(pytsk3.Img_Info):
     """E01 support: pyewf handle exposed as a TSK image."""
 
@@ -20,7 +24,7 @@ class EwfImg(pytsk3.Img_Info):
         import pyewf
         self._h, self._files = pyewf.handle(), []
         parts = pyewf.glob(str(path))
-        if safety.IS_WINDOWS:
+        if safety.IS_WINDOWS or len(parts) > OPEN_FILES:  # libewf opens and closes them as it needs them
             self._h.open(parts)
         else:
             self._files = [safety.evidence_file(os.path.realpath(p)) for p in parts]
@@ -45,22 +49,34 @@ class FileImg(pytsk3.Img_Info):
     for a raw device and reports a nonsense size. Used on Linux because TSK's own reading changes the access time of the file."""
 
     def __init__(self, *paths):
-        self._files, self._size = [], 0
+        self._files, self._size, self._open = [], 0, {}
         for p in paths:
-            f = safety.evidence_file(p)
-            n = os.fstat(f.fileno()).st_size
-            self._files.append((self._size, self._size + n, f))
+            n = os.path.getsize(p)
+            self._files.append((self._size, self._size + n, p))
             self._size += n
+        self._file(paths[0])
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
-        for *_, f in self._files:
-            f.close()
+        while self._open:
+            self._open.popitem()[1].close()
+
+    def _file(self, path):
+        f = self._open.get(path)
+        if not f:
+            if len(self._open) >= OPEN_FILES:
+                self._open.pop(next(iter(self._open))).close()
+            f = self._open[path] = safety.evidence_file(path)
+        return f
 
     def read(self, offset, size):
         got = []
-        for start, end, f in self._files:
-            if start <= offset < end and size > 0:
+        first = bisect.bisect_right(self._files, offset, key=lambda x: x[0]) - 1
+        for start, end, path in self._files[max(0, first):]:
+            if size <= 0:
+                break
+            if start <= offset < end:
+                f = self._file(path)
                 f.seek(offset - start)
                 b = f.read(min(size, end - offset))
                 got.append(b)
@@ -108,7 +124,7 @@ def _raw_parts(p):
     else:
         name = lambda i: None
     while (more := name(len(files))) and os.path.isfile(more):
-        files.append(more)
+        files.append(os.path.realpath(more))
     try:
         whole = pytsk3.Img_Info(p, pytsk3.TSK_IMG_TYPE_RAW).get_size()
     except OSError:  # an empty file
@@ -496,7 +512,10 @@ def recover(img, offset, inodes, out_dir, source_path, errors=None):
         rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
         dst = safety.safe_join(out_dir, f"{ino}_{rel}")
         try:
-            claimed, free = fs.open_meta(inode=ino).info.meta.size, shutil.disk_usage(out_dir).free
+            try:
+                claimed, free = fs.open_meta(inode=ino).info.meta.size, shutil.disk_usage(out_dir).free
+            except (OSError, OverflowError) as x:
+                raise Unread(str(x)) from x
             if claimed > free:  # a crafted entry can claim any size: this one is left out, the others still fit
                 raise Unread(f"{claimed:,}바이트라고 적혀 있어 저장할 공간이 모자랍니다(남은 공간 {free:,}바이트) / claims {claimed:,} bytes, only {free:,} are free")
             _, size, sha, head, tail = safety.save_result(dst, pieces(img, offset, ino), source_path)

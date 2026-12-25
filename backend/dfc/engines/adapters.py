@@ -46,18 +46,29 @@ def _move_new(p, to):
         os.rename(p, to)
 
 
+def _recup_folders(place):
+    return dict(sorted((int(p.name[6:]), p) for p in place.glob("recup.*") if p.name[6:].isdigit()))
+
+
 def _photorec(exe, src, out_dir, work, types, timeout):
     opts = "partition_none,fileopt,everything," + (
         "disable," + ",".join(f"{_PHOTOREC_TYPES[t]},enable" for t in types if t in _PHOTOREC_TYPES) + ","
         if types else "enable,") + "search"
     cmd = [exe, "/log", "/d", str(out_dir / "recup"), "/cmd", str(src), opts]
-    r = run_on(src, [str(work / "recup") if a == str(out_dir / "recup") else a for a in cmd], timeout=timeout, cwd=work, writes=work)
-    if work != out_dir:
-        n = max([int(p.name[6:]) for p in out_dir.glob("recup.*") if p.name[6:].isdigit()], default=0)
-        for i, p in enumerate(sorted(work.glob("recup.*"), key=lambda p: int(p.name[6:]) if p.name[6:].isdigit() else 0)):
-            os.rename(p, out_dir / f"recup.{n + i + 1}")
-    # recup.1, recup.2 ...: a resumed job runs PhotoRec again, and only the newest folder holds the complete result
-    rep = max(out_dir.glob("recup*/report.xml"), key=lambda p: int(p.parent.name.rpartition(".")[2] or 0), default=None)
+    before = _recup_folders(out_dir)
+    try:
+        r = run_on(src, [str(work / "recup") if a == str(out_dir / "recup") else a for a in cmd], timeout=timeout, cwd=work, writes=work)
+    finally:  # also what it had found until it was stopped
+        # recup.1, recup.2 ... with 500 files each. A resumed job runs PhotoRec again, and only the new ones hold the complete result
+        new = {f"recup.{n}": p for n, p in _recup_folders(work).items() if work != out_dir or n not in before}
+        if work != out_dir:
+            first = max(before, default=0) + 1
+            for i, (name, p) in enumerate(list(new.items())):
+                new[name] = out_dir / f"recup.{first + i}"
+                os.rename(p, new[name])
+            if (log := work / "photorec.log").exists():
+                _move_new(log, out_dir / (log.name if not os.path.lexists(out_dir / log.name) else f"photorec.{first}.log"))
+    rep = next((p / "report.xml" for p in new.values() if (p / "report.xml").exists()), None)
     if not rep:
         raise RuntimeError(f"PhotoRec produced no report: {r.stderr[-300:]}")
     if rep.stat().st_size > 256 << 20:  # report is PhotoRec's own output, but bound it anyway
@@ -70,15 +81,16 @@ def _photorec(exe, src, out_dir, work, types, timeout):
         name = fo.find("d:filename", ns).text if fo.find("d:filename", ns) is not None else fo.findtext("filename")
         size = int(fo.findtext("d:filesize", namespaces=ns) or fo.findtext("filesize") or 0)
         runs = [(int(b.get("img_offset")), int(b.get("len"))) for b in fo.iter() if b.tag.endswith("byte_run")]
-        p = rep.parent / name
-        if p.resolve().parent != rep.parent.resolve() or p.is_symlink():  # names can come from inside the evidence
+        name = Path(name)  # alone, or with the folder when it is not the first one. Names can come from inside the evidence
+        folder = new.get(name.parent.name) if len(name.parts) > 1 else rep.parent
+        if not folder or name.name in ("", "..") or (p := folder / name.name).is_symlink():
             continue
         data = p.read_bytes() if p.exists() else b""
         from .. import disk
         files.append({"offset": runs[0][0] if runs else None, "sector": runs[0][0] // 512 if runs else None,
-                      "fragments": len(runs), "type": Path(name).suffix.lstrip("."), "size": size,
+                      "fragments": len(runs), "type": name.suffix.lstrip("."), "size": size,
                       "sha256": hashlib.sha256(data).hexdigest(), "out": str(p),
-                      "valid": disk.validate_bytes(name, data)})
+                      "valid": disk.validate_bytes(name.name, data)})
     if types:  # PhotoRec's batch fileopt is not always honoured: filter to what was asked for
         files = [f for f in files if f["type"] in types or (f["type"] == "mov" and "mp4" in types)]
     return files, cmd
@@ -186,7 +198,8 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
     # Open before ddrescue writes. When the disk loses data that it had taken, the kernel tells every file that is open at that
     # moment, once. ddrescue is told, says nothing and ends well; a file opened afterwards would hear nothing.
     with open(dest, "ab") as image:
-        mapf.touch()  # ddrescue may write to these two files and create no other
+        if not mapf.exists():  # ddrescue may write to these two files and create no other. "Nothing tried yet", as it would write itself
+            mapf.write_text(f"0x0  ?  1\n0x0  {reader.size:#x}  ?\n", encoding="utf-8")
         try:
             for c in cmds:
                 r = run_on(src, c, timeout=timeout, writes=[dest, mapf], input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
