@@ -4,7 +4,7 @@ import re
 import sys
 from collections import Counter
 
-from .. import engines
+from .. import engines, safety
 
 PLUGINS = {"windows": ["windows.info", "windows.pslist", "windows.psscan", "windows.cmdline", "windows.netscan",
                        "windows.malfind", "windows.dlllist"],
@@ -13,17 +13,18 @@ PLUGINS = {"windows": ["windows.info", "windows.pslist", "windows.psscan", "wind
 
 def vol(dump, plugin, timeout=1800):
     """Run one plugin; returns (rows, command, error). Errors are data (e.g. unsupported OS), never crashes."""
+    if not re.fullmatch(r"[a-zA-Z_]\w*(\.\w+)+", str(plugin)):  # it becomes an argument of the program
+        raise ValueError(f"not the name of a Volatility plugin: {str(plugin)[:80]!r}")
+    # caches and downloaded symbols go to DFC's data folder, not into the program folder or the profile
+    cache = engines.config.DATA_DIR / "cache" / "volatility3"
+    (cache / "symbols").mkdir(parents=True, exist_ok=True)
     if engines.IS_WINDOWS:  # a moved portable folder breaks vol.exe (it stores an absolute path): run the module
-        # caches and downloaded symbols go to DFC's data folder, not into the program folder or the roaming profile
-        cache = engines.config.DATA_DIR / "cache" / "volatility3"
-        (cache / "symbols").mkdir(parents=True, exist_ok=True)
         exe = [sys.executable, "-X", "utf8", "-c", f"import sys; sys.argv[0] = 'vol'; sys.path.append({engines._volatility_folder()!r}); "
-               "from volatility3.cli import main; main()",
-               "--cache-path", str(cache), "-s", str(cache / "symbols")]
+               "from volatility3.cli import main; main()"]
     else:
         exe = [engines.which("vol") or str(engines.config.ROOT / ".venv/bin/vol")]
-    cmd = [*exe, "-q", "-f", str(dump), "-r", "json", plugin]
-    r = engines.run_on(dump, cmd, timeout=timeout)
+    cmd = [*exe, "--cache-path", str(cache), "-s", str(cache / "symbols"), "-q", "-f", str(dump), "-r", "json", plugin]
+    r = engines.run_on(dump, cmd, timeout=timeout, writes=cache)
     try:
         rows = json.loads(r.stdout) if r.stdout.strip() else []
     except json.JSONDecodeError:
@@ -130,7 +131,7 @@ def ioc_scan(dump, chunk=16 << 20, top=200, progress=None):
     counts = {k: Counter() for k in _PAT}
     pe_offsets = []
     tail = 1024  # > longest possible match, so a match starting before the cut is never truncated
-    with open(dump, "rb") as f:
+    with safety.evidence_file(dump) as f:
         off, overlap = 0, b""
         while True:
             buf = f.read(chunk)

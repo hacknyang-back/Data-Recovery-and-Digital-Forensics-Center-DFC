@@ -1,6 +1,7 @@
 """Disk/image access on top of The Sleuth Kit (pytsk3). Read-only by construction: images are opened O_RDONLY."""
 import hashlib
 import os
+import re
 from pathlib import Path
 
 import pytsk3
@@ -16,12 +17,19 @@ class EwfImg(pytsk3.Img_Info):
 
     def __init__(self, path):
         import pyewf
-        self._h = pyewf.handle()
-        self._h.open(pyewf.glob(str(path)))
+        self._h, self._files = pyewf.handle(), []
+        parts = pyewf.glob(str(path))
+        if safety.IS_WINDOWS:
+            self._h.open(parts)
+        else:
+            self._files = [safety.evidence_file(os.path.realpath(p)) for p in parts]
+            self._h.open_file_objects(self._files)
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
         self._h.close()
+        for f in self._files:
+            f.close()
 
     def read(self, offset, size):
         self._h.seek(offset)
@@ -33,10 +41,10 @@ class EwfImg(pytsk3.Img_Info):
 
 class FileImg(pytsk3.Img_Info):
     r"""Plain image read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
-    for a raw device and reports a nonsense size."""
+    for a raw device and reports a nonsense size. Used on Linux because TSK's own reading changes the access time of the file."""
 
     def __init__(self, path):
-        self._f = open(path, "rb")
+        self._f = safety.evidence_file(path)
         self._size = os.fstat(self._f.fileno()).st_size
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
@@ -60,19 +68,33 @@ def open_image(path):
             return FileImg(p)
     if p.lower().endswith((".e01", ".ex01")):
         return EwfImg(p)
+    if not safety.IS_WINDOWS and _one_plain_file(p):
+        return FileImg(p)
     return pytsk3.Img_Info(p)
+
+
+def _one_plain_file(p):
+    """False for what only TSK can put together: a device, a virtual disk (VMDK, VHD), AFF, an image in several parts (.001, .aa ...)."""
+    if not os.path.isfile(p) or re.search(r"(\.(0*[01]|asb|dmg|bin)|aa)$", p, re.I):
+        return False
+    with safety.evidence_file(p) as f:
+        head = f.read(512)
+        f.seek(max(0, os.fstat(f.fileno()).st_size - 512))
+        tail = f.read(512)
+    return not head.startswith((b"KDMV", b"COWD", b"# Disk DescriptorFile", b"vhdxfile", b"conectix", b"QFI\xfb", b"AFF", b"EVF")) \
+        and b"conectix" not in tail
 
 
 def is_container(path):
     """E01, Ex01, L01, Lx01: a copy in a format of its own, often in several files."""
-    with open(path, "rb") as f:
+    with safety.evidence_file(path) as f:
         return f.read(8) in (b"EVF\x09\r\n\xff\x00", b"EVF2\r\n\x81\x00", b"LVF\x09\r\n\xff\x00", b"LEF2\r\n\x81\x00")
 
 
 def image_kind(path):
     if safety.is_block_device(path):
         return "device"
-    with open(path, "rb") as f:
+    with safety.evidence_file(path) as f:
         head = f.read(8)
     if head.startswith(b"EVF\x09\x0d\x0a\xff\x00"):
         return "e01"
@@ -97,11 +119,10 @@ def image_kind(path):
 
 
 def hash_file(path, algos=("md5", "sha1", "sha256"), progress=None, chunk=4 << 20, should_stop=None, size=None):
-    safety.unchanged_link(path)
     hs = {a: hashlib.new(a) for a in algos}
     total = size or os.path.getsize(path) or 1  # block devices report 0 here; callers pass the evidence size
     done = 0
-    with open(path, "rb") as f:
+    with safety.evidence_file(path) as f:
         while b := f.read(chunk):
             if should_stop and should_stop():
                 raise Cancelled()
@@ -310,7 +331,8 @@ def deleted_with_recoverability(img, offset):
         reasons = []
         if blocks and need > len(blocks) and "FAT" in FS_NAMES.get(int(fs.info.ftype), ""):
             # FAT zeroes the chain on delete; TSK (and every FAT undeleter) assumes contiguous clusters
-            blocks = list(range(blocks[0], blocks[0] + need))
+            # up to one block past the end of the image: a damaged entry can claim 4 GiB
+            blocks = list(range(blocks[0], min(blocks[0] + need, max(blocks[0], last) + 2)))
             reasons.append("FAT 체인 소실 → 시작 클러스터부터 연속 저장 가정(조각난 파일이면 내용이 섞임) / "
                            "FAT chain lost, contiguity assumed")
         blocks = blocks[:need] if need else blocks
@@ -381,19 +403,29 @@ def _read_blocks(img, fs_offset, bs, blocks, size):
     return data[:size]
 
 
+class Unread(OSError):
+    """The evidence could not be read here. Anything else that goes wrong while saving a file is about the place it is saved to."""
+
+
+def pieces(img, offset, inode, max_bytes=None):
+    """File content by inode, 1 MiB at a time (works for deleted entries whose metadata survives)."""
+    try:
+        f = pytsk3.FS_Info(img, offset=offset).open_meta(inode=inode)
+        size = f.info.meta.size if max_bytes is None else min(max_bytes, f.info.meta.size)
+        off = 0
+        while off < size:
+            chunk = f.read_random(off, min(1 << 20, size - off))
+            if not chunk:
+                break
+            yield chunk
+            off += len(chunk)
+    except (OSError, OverflowError) as x:
+        raise Unread(str(x)) from x
+
+
 def read_file(img, offset, inode, path=None, max_bytes=None):
-    """Read file content by inode (works for deleted entries whose metadata survives)."""
-    fs = pytsk3.FS_Info(img, offset=offset)
-    f = fs.open_meta(inode=inode)
-    size = f.info.meta.size if max_bytes is None else min(max_bytes, f.info.meta.size)
-    out, off = bytearray(), 0
-    while off < size:
-        chunk = f.read_random(off, min(1 << 20, size - off))
-        if not chunk:
-            break
-        out += chunk
-        off += len(chunk)
-    return bytes(out)
+    """A whole file in memory, for files whose size is known to be small."""
+    return b"".join(pieces(img, offset, inode, max_bytes))
 
 
 def recover(img, offset, inodes, out_dir, source_path, errors=None):
@@ -408,18 +440,17 @@ def recover(img, offset, inodes, out_dir, source_path, errors=None):
     except OSError:  # no folder tree left: the inodes can still be read, only their names are unknown
         names = {}
     for ino in inodes:
+        rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
+        dst = safety.safe_join(out_dir, f"{ino}_{rel}")
         try:
-            data = read_file(img, offset, ino)
-        except (OSError, OverflowError) as x:
+            _, size, sha, head, tail = safety.save_result(dst, pieces(img, offset, ino), source_path)
+        except Unread as x:
             if errors is None:
                 raise
             errors.append(f"{names.get(ino) or f'inode {ino}'}: {x}"[:300])
             continue
-        rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
-        dst = safety.safe_join(out_dir, f"{ino}_{rel}")
-        safety.write_result(dst, data, source_path)
-        results.append({"inode": ino, "path": names.get(ino), "out": str(dst), "size": len(data),
-                        "sha256": hashlib.sha256(data).hexdigest(), "valid": validate_bytes(rel, data)})
+        results.append({"inode": ino, "path": names.get(ino), "out": str(dst), "size": size,
+                        "sha256": sha, "valid": validate_bytes(rel, head if size <= 1024 else head + tail)})
     return results
 
 
@@ -552,6 +583,6 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
     return {"fs": FS_NAMES.get(int(fs.info.ftype), "?"), "offset": offset, "block_size": bs, "block_count": hi - lo,
             "fs_block_count": bc, "window": [lo, hi], "used_end": used_end,
             "first_block": first + lo, "blocks_per_cell": per, "classes": MAP_CLASSES, "cells": counts,
-            "files": live, "deleted": [{k: d[k] for k in ("path", "inode", "size", "grade", "runs", "reasons",
+            "files": live, "deleted": [{k: d.get(k) for k in ("path", "inode", "size", "grade", "runs", "reasons",
                                                          "deleted", "reallocated", "mtime")} for d in deleted],
             "source": source}

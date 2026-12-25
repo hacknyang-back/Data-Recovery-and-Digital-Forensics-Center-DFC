@@ -2,8 +2,11 @@
 NTFS $SI vs $FN timestamps (timestomping). Inputs are files extracted from evidence or standalone artifact files."""
 import datetime as dt
 import logging
+import mmap
 import struct
 from collections import Counter
+
+from .. import safety
 
 logging.getLogger("regipy").setLevel(logging.ERROR)
 
@@ -23,7 +26,8 @@ def filetime(v):
 def registry(path):
     from regipy.plugins.utils import run_relevant_plugins
     from regipy.registry import RegistryHive
-    hive = RegistryHive(str(path))
+    with safety.copy_to_read(path) as p:  # regipy opens the file itself, and reads all of it at once
+        hive = RegistryHive(str(p))
     try:
         plugins = run_relevant_plugins(hive, as_json=True)
     except Exception as e:  # a single broken plugin must not hide the hive
@@ -35,7 +39,8 @@ def registry(path):
 def registry_key(path, key_path="\\"):
     """Key browser: values + subkeys (with last-write time) of one key."""
     from regipy.registry import RegistryHive
-    hive = RegistryHive(str(path))
+    with safety.copy_to_read(path) as p:
+        hive = RegistryHive(str(p))
     k = hive.get_key(key_path) if key_path not in ("", "\\") else hive.root
     vals = []
     for v in k.iter_values(as_json=True):
@@ -102,7 +107,14 @@ def evtx(path, limit=50_000):
             errors += max(0, expected - n)
             lost += not n and not ch.check_magic()
         lost += max(0, head.chunk_count() - seen)  # the file is shorter than its header says
-    with E.Evtx(str(path)) as log:
+
+    class Log(E.Evtx):  # as the original, but opened by DFC
+        def __enter__(self):
+            self._f = safety.evidence_file(path)
+            self._buf = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+            self._fh = E.FileHeader(self._buf, 0)
+            return self
+    with Log(str(path)) as log:
         for i, rec in enumerate(records(log)):
             if i >= limit:
                 cut = True
@@ -143,9 +155,9 @@ def _iso(s):
 # ---------------- LNK / Prefetch (libyal) ----------------
 def lnk(path):
     import pylnk
-    f = pylnk.file()
-    f.open(str(path))
+    f, src = pylnk.file(), safety.evidence_file(path)
     try:
+        f.open_file_object(src)
         r = {"local_path": f.local_path, "network_path": f.network_path, "relative_path": f.relative_path,
              "working_directory": f.working_directory, "arguments": f.command_line_arguments,
              "target_size": f.file_size, "target_created": _d(f.file_creation_time),
@@ -153,15 +165,15 @@ def lnk(path):
              "drive_serial": f.drive_serial_number, "volume_label": f.volume_label,
              "machine_id": getattr(f, "machine_identifier", None)}
     finally:
-        f.close()
+        src.close()
     return r
 
 
 def prefetch(path):
     import pyscca
-    f = pyscca.file()
-    f.open(str(path))
+    f, src = pyscca.file(), safety.evidence_file(path)
     try:
+        f.open_file_object(src)
         runs = []
         for i in range(8):  # v17/v23 (XP/Vista/7) store 1 last-run time, v26/v30 (8/10) store 8
             try:
@@ -173,7 +185,7 @@ def prefetch(path):
                 "files": [f.get_filename(i) for i in range(f.number_of_filenames)][:500],
                 "volumes": [{"device": v.device_path, "serial": f"{v.serial_number:08X}"} for v in f.volumes]}
     finally:
-        f.close()
+        src.close()
 
 
 def _d(x):

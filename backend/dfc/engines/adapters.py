@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .. import imaging, safety, winplat
-from . import IS_WINDOWS, detect, require, run, run_on, short_path, writes_only_in
+from . import IS_WINDOWS, _nobody_writes, detect, readonly, require, run, run_on, short_path, writes_only_in
 
 _PHOTOREC_TYPES = {"jpg": "jpg", "png": "png", "gif": "gif", "pdf": "pdf", "zip": "zip", "doc": "doc", "mp4": "mov",
                    "mov": "mov", "txt": "txt", "exe": "exe", "sqlite": "sqlite"}
@@ -23,7 +23,7 @@ def photorec_carve(src, out_dir, types=None, timeout=3600):
         "disable," + ",".join(f"{_PHOTOREC_TYPES[t]},enable" for t in types if t in _PHOTOREC_TYPES) + ","
         if types else "enable,") + "search"
     cmd = [exe, "/log", "/d", str(out_dir / "recup"), "/cmd", str(src), opts]
-    r = run_on(src, cmd, timeout=timeout, cwd=out_dir)
+    r = run_on(src, cmd, timeout=timeout, cwd=out_dir, writes=out_dir)
     # recup.1, recup.2 ...: a resumed job runs PhotoRec again, and only the newest folder holds the complete result
     rep = max(out_dir.glob("recup*/report.xml"), key=lambda p: int(p.parent.name.rpartition(".")[2] or 0), default=None)
     if not rep:
@@ -39,6 +39,8 @@ def photorec_carve(src, out_dir, types=None, timeout=3600):
         size = int(fo.findtext("d:filesize", namespaces=ns) or fo.findtext("filesize") or 0)
         runs = [(int(b.get("img_offset")), int(b.get("len"))) for b in fo.iter() if b.tag.endswith("byte_run")]
         p = rep.parent / name
+        if p.resolve().parent != rep.parent.resolve() or p.is_symlink():  # names can come from inside the evidence
+            continue
         data = p.read_bytes() if p.exists() else b""
         from .. import disk
         files.append({"offset": runs[0][0] if runs else None, "sector": runs[0][0] // 512 if runs else None,
@@ -72,6 +74,10 @@ def unlink_folder(link):
 def testdisk_analyze(src, timeout=1800):
     """TestDisk partition search (read-only: analyze without write). Parses the log's search_part results."""
     exe = require("testdisk")["path"]
+    if not IS_WINDOWS and not readonly.possible() and os.access(src, os.W_OK):
+        raise RuntimeError("TestDisk는 분석만 할 때도 쓰기 권한으로 여는데, 이 커널에는 그것을 막는 기능(Landlock, Linux 5.13부터)이 없습니다. 증거 파일을 읽기 "
+                           "전용으로 바꾸면(chmod a-w) 교차 확인을 합니다 / TestDisk opens the evidence for writing even to analyse it, and this kernel "
+                           "cannot prevent that (Landlock, Linux 5.13 or newer). It is run once the evidence file is read-only (chmod a-w)")
     cmd = [exe, "/log", "/cmd", str(Path(src).resolve()), "analyze"]  # provenance: the real path
     with tempfile.TemporaryDirectory() as td:
         # TestDisk fails on long image paths (fine at 78 characters, fails at 128): a short link to the folder
@@ -150,7 +156,7 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
     with open(dest, "ab") as image:
         try:
             for c in cmds:
-                r = run_on(src, c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
+                r = run_on(src, c, timeout=timeout, writes=dest.parent, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
                 if r.returncode not in (0,):
                     raise RuntimeError(r.stderr[-400:])
         finally:
@@ -196,7 +202,8 @@ def ewf_acquire(src, dest_base, case_number="", examiner="DFC", description="", 
     cmd = [exe, "-u", "-t", _ewf_path(dest_base), "-f", "encase6", "-c", "deflate:fast", "-d", "sha1", "-S", "1.9GiB",
            "-C", case_number or "-", "-D", description or "-", "-e", examiner, "-E", "-", "-N", "-", "-m", "fixed",
            "-M", "logical", "-b", "64", "-g", "64", _ewf_path(src)]
-    r = run(cmd, timeout=timeout)
+    with _nobody_writes(src):
+        r = run(writes_only_in(dest_base.parent, cmd), timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout)[-400:])
     for p in _segments(dest_base):  # ewfverify must see what the disk holds
@@ -226,7 +233,7 @@ def ewf_verify(e01):
     # Ubuntu's ewfverify (2014) always checks MD5 and -d adds SHA-1. In the 2026 release used on Windows -d replaces the
     # list, and without it every digest stored in the file is checked.
     cmd = [exe, "-q", *([] if IS_WINDOWS else ["-d", "sha1"]), _ewf_path(e01)]
-    r = run(cmd, timeout=86400)
+    r = run(writes_only_in(None, cmd), timeout=86400)
     out = r.stdout + r.stderr
     md5 = re.search(r"MD5 hash (?:stored|calculated) in file:\s+([0-9a-f]{32})", out)
     calc = re.search(r"MD5 hash calculated over data:\s+([0-9a-f]{32})", out)
@@ -287,7 +294,7 @@ def exiftool(path):
     if IS_WINDOWS:  # Perl reads its command line in the ANSI code page; file names go through stdin as UTF-8
         r = run([exe, "-charset", "filename=UTF8", "-@", "-"], timeout=60, input="\n".join(cmd[1:]) + "\n")
     else:
-        r = run(cmd, timeout=60)
+        r = run(writes_only_in(None, cmd), timeout=60)
     try:
         return json.loads(r.stdout)[0], cmd
     except (json.JSONDecodeError, IndexError):

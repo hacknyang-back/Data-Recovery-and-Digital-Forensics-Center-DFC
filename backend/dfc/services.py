@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -14,7 +15,13 @@ from . import carve, config, db, disk, engines, imaging, jobs, labfactory, safet
 from .engines import adapters
 
 
-safety.protected_files = lambda: [r["path"] for r in db.q("SELECT DISTINCT path FROM evidence WHERE is_device=0")]
+def registered_files():
+    """Every evidence file, with the further parts of an E01 (.E02 ...)."""
+    return [r["path"] for r in db.q("SELECT path FROM evidence WHERE is_device=0 UNION SELECT path FROM evidence_parts")]
+
+
+safety.protected_files = registered_files
+safety.protected_devices = lambda: [(r["path"], r["size"]) for r in db.q("SELECT DISTINCT path, size FROM evidence WHERE is_device=1")]
 
 
 # ---------------- cases ----------------
@@ -45,6 +52,8 @@ def add_evidence(case_id, path, label=None):
     eid = db.ex("INSERT INTO evidence(case_id,label,path,kind,size,is_device,added) VALUES(?,?,?,?,?,?,?)",
                 (case_id, label or p.name, str(p), kind, size, int(is_dev), time.time()))
     custody(eid, "acquire/register", f"registered {p} ({kind}, {size} bytes)")
+    for n in safety.surroundings(p, is_dev):
+        custody(eid, "notice", f"{n['ko']} / {n['en']}")
     db.audit(case_id, "evidence.add", evidence=eid, path=str(p))
     jid = jobs.submit("hash_evidence", {"evidence_id": eid}, case_id)
     return eid, jid
@@ -62,10 +71,35 @@ def evidence(eid):
     return e
 
 
-def check_integrity(eid, current: dict):
+def _parts(e):
+    """The files of an E01 after the first (.E02 ...). The hash of the evidence is the one of its first file, as `sha256sum` gives it."""
+    if e["kind"] != "e01":
+        return []
+    import pyewf
+    return [p for p in pyewf.glob(e["path"]) if os.path.normcase(p) != os.path.normcase(e["path"])]
+
+
+def _check_parts(e, hashes):
+    """(all as registered, notes). The first time, the parts are registered with the hashes they have now."""
+    known = db.q("SELECT path, sha256 FROM evidence_parts WHERE evidence_id=?", (e["id"],))
+    if not known:
+        if not hashes:
+            return True, []
+        with db.conn() as c:
+            c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)",
+                          [(e["id"], p, n, h) for p, n, h in hashes])
+        custody(e["id"], "hash parts", json.dumps({os.path.basename(p): h for p, _, h in hashes}))
+        return True, [f"E01의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
+                      "E01 were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
+    was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known}, {os.path.normcase(p): h for p, _, h in hashes}
+    wrong = sorted(os.path.basename(p) for p in was.keys() | now.keys() if was.get(p) != now.get(p))
+    return not wrong, [f"등록할 때와 다른 파일: {', '.join(wrong[:20])} / files that differ from when they were registered"] * bool(wrong)
+
+
+def check_integrity(eid, current: dict, parts=True):
     """Compare fresh hashes against the registered ones; any change is recorded, never hidden."""
     e = evidence(eid)
-    ok = all(current[a] == e[a] for a in ("md5", "sha1", "sha256") if e[a])
+    ok = parts and all(current[a] == e[a] for a in ("md5", "sha1", "sha256") if e[a])
     db.ex("UPDATE evidence SET last_verified=?, verify_ok=? WHERE id=?", (time.time(), int(ok), eid))
     custody(eid, "verify", "hash match" if ok else f"HASH MISMATCH {current}")
     return ok
@@ -76,17 +110,23 @@ def check_integrity(eid, current: dict):
 def _hash(params, ctx):
     e = evidence(params["evidence_id"])
     try:
-        h = disk.hash_file(e["path"], progress=lambda p: ctx.progress(p, "hashing"), should_stop=ctx.should_stop,
-                           size=e["size"])
+        files = [e["path"], *_parts(e)]
+        sizes = [e["size"], *(os.path.getsize(p) for p in files[1:])]
+        total, done, hashes = sum(sizes) or 1, 0, []
+        for p, n in zip(files, sizes):
+            hashes.append(disk.hash_file(p, progress=lambda x: ctx.progress((done + x * n) / total, "hashing"), should_stop=ctx.should_stop, size=n))
+            done += n
+        h, more = hashes[0], [(p, n, x["sha256"]) for p, n, x in zip(files[1:], sizes[1:], hashes[1:])]
     except jobs.Cancelled:
         raise  # stopped: nothing is recorded, the previous state stands
     except OSError as x:  # could not read: never leave an earlier "match" standing
         db.ex("UPDATE evidence SET last_verified=?, verify_ok=NULL WHERE id=?", (time.time(), e["id"]))
         custody(e["id"], "verify failed" if e["sha256"] else "hash failed", f"{type(x).__name__}: {x}")
         raise
+    same, notes = _check_parts(e, more)
     if e["sha256"]:
-        ok = check_integrity(e["id"], h)
-        return {"verify": ok, **h}, engines.provenance("sleuthkit", "hashlib md5/sha1/sha256", h["sha256"])
+        ok = check_integrity(e["id"], h, same)
+        return {"verify": ok, **h, "limits": notes}, engines.provenance("sleuthkit", "hashlib md5/sha1/sha256", h["sha256"])
     db.ex("UPDATE evidence SET md5=?, sha1=?, sha256=?, last_verified=?, verify_ok=1 WHERE id=?",
           (h["md5"], h["sha1"], h["sha256"], time.time(), e["id"]))
     custody(e["id"], "hash", json.dumps(h))
@@ -118,13 +158,14 @@ def _recover(params, ctx):
 def _carve(params, ctx):
     e = evidence(params["evidence_id"])
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "carved" / f"job{ctx.id}")
+    limits = []
     if params.get("engine") == "photorec":
         safety.check_output_dir(out, e["path"])
         ctx.progress(0.05, "PhotoRec running")
         res, cmd = adapters.photorec_carve(e["path"], out, params.get("types"))
         prov = engines.provenance("photorec", " ".join(cmd), e["sha256"])
     else:
-        res = carve.carve_to_dir(e["path"], out, types=params.get("types"), custom=params.get("custom"),
+        res = carve.carve_to_dir(e["path"], out, limits, types=params.get("types"), custom=params.get("custom"),
                                  progress=lambda p: ctx.progress(p, "carving"), should_stop=ctx.should_stop)
         prov = {"engine": "DFC carver", "version": config.VERSION,
                 "command": f"carve types={params.get('types') or 'all'}", "input_sha256": e["sha256"]}
@@ -133,7 +174,7 @@ def _carve(params, ctx):
         stats.setdefault(r["type"], {"count": 0, "valid": 0})
         stats[r["type"]]["count"] += 1
         stats[r["type"]]["valid"] += bool(r["valid"]["ok"])
-    return {"files": res, "stats": stats, "out_dir": str(out)}, prov
+    return {"files": res, "stats": stats, "out_dir": str(out), "limits": limits}, prov
 
 
 @jobs.kind("image", cancellable=lambda p: bool(p.get("simulate_lab")) or p.get("engine") not in ("e01", "ddrescue"))
@@ -300,7 +341,8 @@ def _against_registered(res, e):
 def _pscan(params, ctx):
     e = evidence(params["evidence_id"])
     img = disk.open_image(e["path"])
-    found = carve.scan_partitions(img.read, img.get_size())
+    limits = []
+    found = carve.scan_partitions(img.read, img.get_size(), limits=limits)
     for c in found:  # verify each candidate by actually opening it through an overlay (nothing written)
         # an MBR entry holds 32-bit numbers: a larger partition is read in place, its offset is all the preview needs
         fits = max(c["start_lba"], c["sectors"]) <= 0xFFFFFFFF
@@ -320,7 +362,7 @@ def _pscan(params, ctx):
                                            for t in cross)
         except Exception as x:  # cross-check failure must not hide our own result
             cross = [{"error": str(x)}]
-    return {"candidates": found, "testdisk": cross}, {
+    return {"candidates": found, "testdisk": cross, "limits": limits}, {
         "engine": "DFC partition scanner" + (" + TestDisk" if cmd else ""), "version": config.VERSION,
         "command": "boot-sector/superblock scan per sector" + (f"; {' '.join(cmd)}" if cmd else ""),
         "input_sha256": e["sha256"]}
@@ -364,8 +406,10 @@ def start_scenario(sid):
             p = lab_image(ev["lab"])
         else:
             p = config.DATA_DIR / "labs" / f"{ev['generator']}.pcap"
-            if not p.exists():
-                PCAPS[ev["generator"]](p)
+            if not p.exists():  # complete or absent: it becomes evidence
+                with tempfile.TemporaryDirectory(prefix=".build-", dir=p.parent) as td:
+                    PCAPS[ev["generator"]](Path(td) / p.name)
+                    os.replace(Path(td) / p.name, p)
         eid, _ = add_evidence(cid, p, label=ev["id"])
         out.append(eid)
     db.ex("UPDATE cases SET description=? WHERE id=?", (json.dumps({"scenario": sid, "briefing": s["briefing"]},
@@ -399,16 +443,14 @@ def replace_events(case_id, evidence_id, sources, rows):
 def derive_evidence(parent, img, offset, inode, path, out_dir):
     """Extract a file from evidence as new (derived) evidence, linked in chain of custody."""
     safety.check_output_dir(out_dir, parent["path"])
-    data = disk.read_file(img, offset, inode)
     out_dir.mkdir(parents=True, exist_ok=True)
     dst = safety.safe_join(out_dir, f"ev{parent['id']}_{inode}_{path.rsplit('/', 1)[-1]}")
     if not dst.exists():
-        part = dst.with_name(dst.name + ".part")
         try:  # complete or absent: half a file must not be taken for the evidence by the next run
-            part.write_bytes(data)
-            os.replace(part, dst)
+            safety.save_result(dst, disk.pieces(img, offset, inode), parent["path"])
+        except disk.Unread:
+            raise
         except OSError as x:
-            part.unlink(missing_ok=True)
             raise StorageError(f"결과를 저장할 수 없습니다 / could not save results: {x}") from x
     existing = db.one("SELECT id FROM evidence WHERE case_id=? AND path=?", (parent["case_id"], str(dst)))
     if existing:
@@ -476,6 +518,11 @@ def fat_time_note(label):
                   "the difference if the recording device used another zone"}
 
 
+def _whole(path):
+    with safety.evidence_file(path) as f:
+        return f.read()
+
+
 @jobs.kind("artifacts")
 def _artifacts(params, ctx):
     from .artifacts import browser, linux, memory, windows
@@ -516,8 +563,7 @@ def _artifacts(params, ctx):
                            f"{p['ImageFileName']} pid={p['PID']} ppid={p['PPID']} {p.get('Args') or ''}", src))
         prov = r.pop("provenance")
     elif kind == "journal":
-        from pathlib import Path as _P
-        ents = linux.journal_entries(_P(e["path"]).read_bytes())
+        ents = linux.journal_entries(_whole(e["path"]))
         res["journal"] = ents[:20000]
         res["limits"] = []
         if len(ents) >= 100_000:
@@ -539,8 +585,7 @@ def _artifacts(params, ctx):
         prov = engines.provenance("pylnk" if kind == "lnk" else "pyscca", f"{'pylnk' if kind == 'lnk' else 'pyscca'} open {e['path']}",
                                   e["sha256"])
     elif kind == "sqlite":
-        from pathlib import Path as _P
-        h = browser.parse_history(_P(e["path"]).read_bytes(), e["path"])
+        h = browser.parse_history(_whole(e["path"]), e["path"])
         res["browser"] = [h] if h else []  # an SQLite file that is not a browser history (cookies, chat apps…)
         prov = {"engine": "DFC browser parser (sqlite3)", "version": config.VERSION, "command": "read-only immutable",
                 "input_sha256": e["sha256"]}

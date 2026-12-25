@@ -112,6 +112,7 @@ if IS_WINDOWS:
     k32.CloseHandle.argtypes = [w.HANDLE]
     k32.GetVolumePathNameW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
     k32.GetVolumeNameForVolumeMountPointW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
+    k32.GetVolumeInformationW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD, w.LPVOID, w.LPVOID, ctypes.POINTER(w.DWORD), w.LPWSTR, w.DWORD]
     k32.GetFileInformationByHandleEx.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
     k32.GetCurrentProcess.restype = w.HANDLE
     k32.CreateJobObjectW.restype = w.HANDLE
@@ -163,6 +164,17 @@ def disks_of_path(path):
     if not k32.GetVolumeNameForVolumeMountPointW(root, name, len(name)):
         return None
     return _volume_disks(name.value.rstrip("\\"))
+
+
+def read_only_volume(path):
+    """Whether Windows has the volume of this path connected read-only. None when it does not say."""
+    if not IS_WINDOWS:
+        return None
+    root, flags = ctypes.create_unicode_buffer(32768), w.DWORD()
+    if not k32.GetVolumePathNameW(os.path.realpath(path), root, len(root)) or \
+            not k32.GetVolumeInformationW(root, None, 0, None, None, ctypes.byref(flags), None, 0):
+        return None
+    return bool(flags.value & 0x00080000)  # FILE_READ_ONLY_VOLUME
 
 
 def disks_of_device(path):

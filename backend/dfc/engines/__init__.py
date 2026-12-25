@@ -94,15 +94,32 @@ def short_path(path):
         os.rmdir(td)
 
 
-def run_on(src, args, **kw):
-    """run() for an argument list that names the evidence `src`; the caller keeps the real path for provenance."""
-    with short_path(src) as p:
-        return run([p if a == str(src) else a for a in args], **kw)
+def run_on(src, args, writes=None, **kw):
+    """run() for an argument list that names the evidence `src`; the caller keeps the real path for provenance. The engine cannot write
+    to the evidence, whatever is in it: a parser of hostile files can have a hole. Linux: it can write in the folder `writes` and
+    nowhere else. Windows: nobody can open the evidence for writing while the engine runs."""
+    with short_path(src) as p, _nobody_writes(p):
+        return run(writes_only_in(writes, [p if a == str(src) else a for a in args]), **kw)
+
+
+@contextmanager
+def _nobody_writes(path):
+    hold = winplat.deny_writes(path)
+    try:
+        hold.__enter__()
+    except OSError:  # another program has it open for writing already, or it is no file: the engine only reads, as before
+        yield
+        return
+    try:
+        yield
+    finally:
+        hold.__exit__(None, None, None)
 
 
 def writes_only_in(folder, args):
-    """Command line that runs `args` without write access to anything outside `folder` (Linux; see readonly.py)."""
-    return args if IS_WINDOWS else [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), str(folder), *args]
+    """Command line that runs `args` without write access to anything outside `folder`, or to anything at all without one
+    (Linux; see readonly.py)."""
+    return args if IS_WINDOWS else [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), str(folder or ""), *args]
 
 
 def run(args, timeout=600, env=None, **kw):

@@ -14,9 +14,14 @@ _WRITE_FILE, _TRUNCATE = 1 << 1, 1 << 14
 _CHANGE_FOLDERS = 0x1FF0  # create, remove: files, folders, links, devices ...
 
 
+def possible():
+    """Whether this kernel has Landlock."""
+    return ctypes.CDLL(None, use_errno=True).syscall(_CREATE_RULESET, None, 0, 1) >= 1
+
+
 def confine(folder):
-    """From here on this process and its children cannot open anything outside `folder` for writing. Reading is untouched.
-    False when the kernel has no Landlock: the command then runs with the rights DFC has, as it did before."""
+    """From here on this process and its children cannot open anything outside `folder` for writing, or nothing when it is empty.
+    Reading is untouched. False when the kernel has no Landlock: the command then runs with the rights DFC has."""
     libc = ctypes.CDLL(None, use_errno=True)
     abi = libc.syscall(_CREATE_RULESET, None, 0, 1)
     if abi < 1:
@@ -26,6 +31,8 @@ def confine(folder):
     if rules < 0:
         return False
     for path, rights in ((folder, per_file | _CHANGE_FOLDERS), ("/dev/null", per_file)):
+        if not path:
+            continue
         fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
         if libc.syscall(_ADD_RULE, rules, 1, struct.pack("=Qi", rights, fd), 0):
             raise OSError(ctypes.get_errno(), "landlock_add_rule", path)

@@ -2,14 +2,17 @@
 import hashlib
 import io
 import json
+import os
 import random
+import re
 import struct
+import tempfile
 import zlib
 from pathlib import Path
 
 import yaml
 
-from .. import config
+from .. import config, safety
 from .artgen import make_data
 from .fat16 import Fat16Image, PART_LBA, SECTOR
 
@@ -64,20 +67,49 @@ GENERATORS = {"text": gen_text, "png": gen_png, "jpeg": gen_jpeg, "pdf": gen_pdf
 
 
 def load_recipe(recipe_id):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", str(recipe_id)):  # it becomes a file name
+        raise ValueError(f"no such lab: {str(recipe_id)[:80]!r}")
     p = config.CONTENT_DIR / "labs" / f"{recipe_id}.yaml"
     return yaml.safe_load(p.read_text(encoding="utf-8"))
 
 
+def _registered(path):
+    if path.parent.resolve() != (config.DATA_DIR / "labs").resolve():
+        return False
+    from .. import services  # it knows the evidence; imported here because it imports this module
+    return any(Path(p) == path.resolve() for p in services.registered_files())
+
+
+def _place(new, manifest, path):
+    """Put a finished image and its answers under their names. Both appear complete or not at all."""
+    text = path.with_suffix(".manifest.json")
+    part = text.with_name(f"{new.name}.json")
+    part.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+    if _registered(path):  # registered while it was being built
+        raise safety.SafetyError(f"증거로 등록한 실습 이미지는 다시 만들지 않습니다 / a lab image that is registered evidence is not built again: {path.name}")
+    os.replace(new, path)
+    os.replace(part, text)
+    return path, manifest
+
+
 def build(recipe, out_dir=None):
-    """Build image + manifest. Returns (image_path, manifest). Same recipe+seed => same bytes."""
+    """Build image + manifest. Returns (image_path, manifest). Same recipe+seed => same bytes. An image that is registered as evidence is
+    not written again, but returned as it is."""
+    out_dir = Path(out_dir or config.DATA_DIR / "labs")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{recipe['id']}.img"
+    if path.exists() and _registered(path):
+        return path, json.loads(path.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix=".build-", dir=out_dir) as td:
+        return _place(*_build(recipe, Path(td)), path)
+
+
+def _build(recipe, out_dir):
     if recipe.get("fs", "fat16") != "fat16":
         from . import multifs
-        out_dir = Path(out_dir or config.DATA_DIR / "labs")
         path, manifest = multifs.build(recipe, GENERATORS, out_dir)
         manifest.update(id=recipe["id"], seed=recipe["seed"], image_size=path.stat().st_size,
                         image_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-        (out_dir / f"{recipe['id']}.manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False),
-                                                             encoding="utf-8")
         return path, manifest
     rng = random.Random(recipe["seed"])
     fs = Fat16Image(size_mb=recipe.get("size_mb", 16), volid=rng.getrandbits(32), label=recipe.get("label", "DFCLAB"))
@@ -110,12 +142,8 @@ def build(recipe, out_dir=None):
             manifest["bad_sectors"] = [{"lba": a, "count": n} for a, n in sorted(ranges)]
     manifest.update(id=recipe["id"], seed=recipe["seed"], image_sha256=hashlib.sha256(img).hexdigest(),
                     image_size=len(img))
-    out_dir = Path(out_dir or config.DATA_DIR / "labs")
-    out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{recipe['id']}.img"
     path.write_bytes(img)
-    (out_dir / f"{recipe['id']}.manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False),
-                                                         encoding="utf-8")
     return path, manifest
 
 
