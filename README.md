@@ -1,7 +1,8 @@
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기 렌즈를 든 회색 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
-    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-F2B233" alt="릴리스 v0.4.0"></a>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-F2B233" alt="릴리스 v0.5.0"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F2B233" alt="라이선스 Apache-2.0"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
     <img src="https://img.shields.io/badge/FastAPI-React_%2B_Vite-009688?logo=fastapi&logoColor=white" alt="FastAPI와 React + Vite">
@@ -9,7 +10,7 @@
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
-  <p><a href="#무엇을-하나요">소개</a> · <a href="#v040-두-판을-하나로">v0.4.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
+  <p><a href="#무엇을-하나요">소개</a> · <a href="#v050-디자인-네-가지와-보안-점검">v0.5.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
 
 ## 무엇을 하나요
@@ -39,20 +40,19 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
   </tr>
 </table>
 
-## v0.4.0: 두 판을 하나로
+## v0.5.0: 디자인 네 가지와 보안 점검
 
 > [!IMPORTANT]
-> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.4.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에 있습니다.
-
-따로 고쳐 온 Ubuntu판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다. v0.3.1과 v0.3.2의 사건과 진행 기록을 그대로 엽니다. 긴 한글 파일 이름 복구, 상한과 시간대 가정의 표시, 큰 사건의 속도처럼 Windows판에서 고친 것이 Ubuntu판에도 들어왔습니다([CHANGELOG](CHANGELOG.md)). 합치면서 한쪽에만 있던 수정을 모두 대조했습니다. [무엇이 어디에 있는지](docs/MERGE_0.4.0.md) · [갈라진 두 판을 합칠 때 배운 것](docs/LESSONS_v0.4.0.md) · [남은 일](docs/NEXT_0.4.0.md)
-
-**라이선스.** DFC 자체의 라이선스는 아직 정하지 않았습니다. 저장소에 LICENSE 파일이 없으므로 고치거나 다시 나눠도 된다는 허락은 아직 없는 상태입니다. 함께 쓰는 엔진의 라이선스는 [여기](docs/ENGINES.md)에 있습니다.
-
-### 다음 릴리스에 들어갈 것
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.5.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0)에 있습니다.
 
 - **디자인이 네 가지가 됐습니다.** 클래식, 엠버, 아레나, 한 화면 가운데 사이드 메뉴 맨 아래에서 고릅니다. 처음에는 전과 가장 가까운 클래식으로 열리고, 전에 고른 설정은 그대로입니다.
-- **전체를 보안 점검했습니다.** 증거를 읽어도 접근 시각이 남지 않게 하고, 외부 엔진이 증거에 쓸 수 없게 가두고, 조작된 증거와 다른 계정의 접속을 막았습니다. 약점마다 어떻게 생겼고 어떻게 막았는지는 [보안 기록](docs/SECURITY_LESSONS.md)에 있습니다.
-- 진짜 Windows와 진짜 브라우저에서는 아직 확인하지 않았습니다. [사람이 확인할 것](docs/TO_VERIFY.md)
+- **전체를 보안 점검했습니다.** Linux에서는 접근 시각을 남기지 않는 방법으로 증거를 열고, 외부 엔진이 증거에 쓸 수 없게 가두었습니다. 그래도 실제 매체에서는 쓰기 방지 장치나 읽기 전용 연결이 먼저입니다. 조작된 증거와 다른 계정의 접속도 막았습니다. 여러 파일로 나뉜 증거는 이제 모든 파일의 해시를 확인합니다. **약점마다 어떻게 생겼고 어떻게 막았는지는 [보안 기록](docs/SECURITY_LESSONS.md)에 있습니다.**
+- **라이선스를 정했습니다.** [Apache-2.0](LICENSE)입니다. 누구나 쓰고, 고치고, 나눌 수 있습니다.
+- v0.3.1부터 v0.4.0까지의 사건과 진행 기록을 그대로 엽니다. **v0.4.0을 쓰고 있다면 업데이트하세요.** Linux에서는 `scripts/install.sh`를 다시 실행해야 합니다. 달라진 동작은 [CHANGELOG](CHANGELOG.md)에 있습니다.
+
+## v0.4.0에서 바뀐 것
+
+따로 고쳐 온 Ubuntu판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다. 긴 한글 파일 이름 복구, 상한과 시간대 가정의 표시, 큰 사건의 속도처럼 Windows판에서 고친 것이 Ubuntu판에도 들어왔습니다. 합치면서 한쪽에만 있던 수정을 모두 대조했습니다. [무엇이 어디에 있는지](docs/MERGE_0.4.0.md) · [갈라진 두 판을 합칠 때 배운 것](docs/LESSONS_v0.4.0.md)
 
 ## v0.3.2에서 바뀐 것
 
@@ -127,7 +127,7 @@ Learning Center는 입문에서 심화까지 개념을 지도로 잇고, 각 개
 
 ### 한국어 / English · 디자인 네 가지 · Light / Dark
 
-모든 화면은 한국어와 영어를 전환할 수 있습니다. 디자인(클래식, 엠버, 아레나, 한 화면)과 테마(라이트, 다크)를 조합해 고를 수 있습니다. 아레나와 한 화면은 다음 릴리스부터이고, 아래 그림에는 아직 없습니다. 처음 열면 Classic과 시스템 테마를 씁니다. Classic 라이트에서는 v0.3.0의 어두운 사이드 메뉴 대신 밝은 사이드 메뉴가 보이고, 어두운 레일은 Ember에서 볼 수 있습니다. 블록 맵이나 개념 지도처럼 데이터를 보여 주는 "렌즈" 패널은 모든 모드에서 어두운 배경을 유지합니다.
+모든 화면은 한국어와 영어를 전환할 수 있습니다. 디자인(클래식, 엠버, 아레나, 한 화면)과 테마(라이트, 다크)를 조합해 고를 수 있습니다. 아레나와 한 화면은 v0.5.0에서 더했고, 아래 그림에는 아직 없습니다. 처음 열면 Classic과 시스템 테마를 씁니다. Classic 라이트에서는 v0.3.0의 어두운 사이드 메뉴 대신 밝은 사이드 메뉴가 보이고, 어두운 레일은 Ember에서 볼 수 있습니다. 블록 맵이나 개념 지도처럼 데이터를 보여 주는 "렌즈" 패널은 모든 모드에서 어두운 배경을 유지합니다.
 
 ![v0.3.1의 같은 사건 작업공간 화면을 네 모드로 보여 주는 2×2 화면. 왼쪽 위 Classic 라이트, 오른쪽 위 Classic 다크, 왼쪽 아래 Ember 라이트(어두운 사이드 레일), 오른쪽 아래 Ember 다크. 주 버튼은 모두 앰버](docs/screenshots/modes.webp)
 
@@ -139,7 +139,7 @@ v0.3.0에서 촬영한 한국어 라이트 / 영어 다크 화면:
 
 - 증거는 읽기 전용으로 열고, 복구 데이터와 이미징 결과는 별도 경로에 기록합니다. 출력 경로가 원본 장치 위에 있거나 어느 디스크인지 알 수 없으면 거부합니다. DFC의 데이터 폴더(`data/`)도 원본과 다른 디스크에 두세요.
 - 실제 매체를 다룰 때에는 하드웨어 쓰기 방지 장치를 사용하고, 검증한 작업 복제본에서 분석하세요. 결과는 전용 대상 디스크나 별도 디렉터리에 저장하세요.
-- DFC는 한 사람이 자기 PC에서 쓰는 도구입니다. 비밀번호가 없으므로 루프백 주소에서 일반 사용자 권한으로 실행하고, 포트 포워딩과 공용 네트워크 노출을 피하세요.
+- DFC는 한 사람이 자기 PC에서 쓰는 도구입니다. 비밀번호 대신 접속한 계정(Linux)이나 켤 때마다 새로 만드는 열쇠(Windows 프로그램)로 확인합니다. 일반 사용자 권한으로 실행하고, 포트 포워딩과 공용 네트워크 노출을 피하세요.
 - 선택 엔진이 설치되어 있어야 관련 기능을 사용할 수 있습니다. 실제 물리 장치, 10 GB 이상 이미지, Linux 메모리 분석은 아직 확인하지 못했습니다.
 
 ## 빠른 시작
@@ -150,7 +150,7 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone --branch v0.4.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+git clone --branch v0.5.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
 cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
@@ -181,7 +181,7 @@ git checkout <새 버전 태그>
 
 ## Windows판
 
-> [v0.4.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에서 `HackNyang-DFC-0.4.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
+> [v0.5.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0)에서 `HackNyang-DFC-0.5.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
 
 Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
 
@@ -201,15 +201,19 @@ Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 
 
 ## 검증 결과와 한계
 
-v0.4.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)에 있습니다.
+v0.5.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
 
 | 검사 | 결과 |
 | --- | --- |
-| 전체 시험, Ubuntu 22.04(커널 6.8) | pytest **360 통과, 실패 0**, 99 건너뜀(79개는 Windows 전용, 19개는 root로 따로 돌려 통과, 1개는 도구 없음), 타입 검사와 복구 정확도 통과 |
-| 루프 장치 시험, root | **74 통과, 실패 0**. 처음에는 6개가 실패했고, 시험이 고장 난 디스크를 흉내 내는 방법이 이 커널에서 듣지 않던 것을 고침 |
-| 전체 시험, Windows 11 | **378 통과, 실패 0**, 7 건너뜀 |
+| 전체 시험, 새로 받은 Ubuntu 24.04 (GitHub Actions) | pytest **484 통과, 실패 0**, 107 건너뜀 |
+| 전체 시험, 새로 받은 Ubuntu 22.04 (GitHub Actions) | pytest **484 통과, 실패 0**, 107 건너뜀 |
+| 루프 장치·다른 계정 시험, root | 두 판 모두 **187 통과, 실패 0**, 2 건너뜀 |
+| 전체 시험, Windows 11 | pytest **478 통과, 실패 0**, 28 건너뜀. 타입 검사와 복구 정확도 통과 |
+| 증거 원본 | 두 운영체제 모두 작업 앞뒤의 해시가 같음. 공개 표본 17개도 시험 앞뒤가 같음 |
+| 업데이트 | 발행한 v0.4.0 프로그램이 만든 사건 2개(작업 38개, 증거 8개)를 그대로 엶 |
+| 네 디자인 | Edge에서 라이트와 다크, 휴대폰 폭까지 눈으로 확인. 화면 25개를 여덟 가지 모습으로 여는 자동 시험 통과 |
 
-합친 코드는 Ubuntu 24.04에서 돌려 보지 않았습니다. 아래는 합치기 전 v0.3.2의 검증(2026-12-23, 클라우드 컨테이너)입니다.
+아래는 합치기 전 v0.3.2의 검증(2026-12-23, 클라우드 컨테이너)입니다.
 
 | 검사 | 결과 |
 | --- | --- |
@@ -219,7 +223,7 @@ v0.4.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_R
 | 업데이트 | v0.3.1에서 올리기와 v0.3.1로 되돌리기에서 사건, 메모, 타임라인, 증거 해시가 그대로 |
 | 독립 재검토 | 네 번. 앞의 세 번에서 나온 문제를 고쳤고, 네 번째에서 릴리스를 막는 문제 없음 |
 
-**확인하지 않은 것.** 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(6.8과 6.18에서만 확인), 실제 데이터 10 GB 이상 이미지, Safari와 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
+**확인하지 않은 것.** 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(6.8 이상에서만 확인), 실제 데이터 10 GB 이상 이미지, Windows 10과 다른 Windows PC, Firefox와 Safari, 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
 
 ## 개발 진행도와 로드맵
 
@@ -231,15 +235,19 @@ v0.4.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_R
 | 교육 센터 6개 | 3 (Practice, Easy, Investigation) | 2 (Learning, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
 
 다음 순서(확정된 일정은 아닙니다). 전체 계획은 [로드맵](docs/ROADMAP.md)에, 지금까지 한 일은 [개발 기록](docs/DEVLOG.md)에 있습니다.
-1. DFC의 라이선스와 Windows판 코드 서명 정하기([할 일](docs/NEXT_0.4.0.md))
-2. 실제 물리 디스크와 USB, 실제 LVM·LUKS·RAID에서 복제와 원본 보호 확인
+1. 실제 물리 디스크와 USB, 실제 LVM·LUKS·RAID에서 복제와 원본 보호 확인
+2. 깨끗한 Windows 10과 11에서 확인, Windows판 코드 서명 정하기
 3. 알고 있는 결함: NTFS 파티션이 두 개인 이미지의 같은 이름 파일, 잘린 PCAP
-4. 깨끗한 Ubuntu 24.04 설치 확인, 10 GB 이상 이미지 성능 시험
+4. 10 GB 이상 이미지 성능 시험
 5. 새 영역의 학습 콘텐츠(NTFS·ext4·EVTX·메모리), 해시 세트·YARA, Hex 책갈피
+
+## 라이선스
+
+[Apache License 2.0](LICENSE)입니다. 누구나 무료로 쓰고, 고치고, 나눠 줄 수 있습니다. 나눠 줄 때는 `LICENSE`와 [NOTICE](NOTICE)를 함께 넣고, 고친 파일에는 고쳤다고 적어 주세요. 함께 쓰는 엔진, 글꼴, 공통 틀은 자기 라이선스를 그대로 따릅니다([NOTICE](NOTICE), [엔진 및 라이선스](docs/ENGINES.md)). HackNyang 이름과 고양이 그림은 이 라이선스에 들어 있지 않습니다([이름과 그림](BRAND.md)).
 
 <div align="center">
   <br>
-  <a href="docs/LESSONS_v0.3.2.md">결함으로 배우기</a> · <a href="docs/LESSONS_v0.4.0.md">두 판 합치기</a> · <a href="docs/ROADMAP.md">로드맵</a> · <a href="docs/DEVLOG.md">개발 기록</a> · <a href="docs/TEST_REPORT.md">테스트 보고서</a> · <a href="docs/ENGINES.md">엔진 및 라이선스</a> · <a href="docs/ARCHITECTURE.md">아키텍처</a> · <a href="docs/DESIGN.md">디자인 시스템</a> · <a href="CHANGELOG.md">변경 이력</a>
+  <a href="docs/SECURITY_LESSONS.md">보안 기록</a> · <a href="docs/LESSONS_v0.3.2.md">결함으로 배우기</a> · <a href="docs/LESSONS_v0.4.0.md">두 판 합치기</a> · <a href="docs/ROADMAP.md">로드맵</a> · <a href="docs/DEVLOG.md">개발 기록</a> · <a href="docs/TEST_REPORT.md">테스트 보고서</a> · <a href="docs/ENGINES.md">엔진 및 라이선스</a> · <a href="docs/ARCHITECTURE.md">아키텍처</a> · <a href="docs/DESIGN.md">디자인 시스템</a> · <a href="CHANGELOG.md">변경 이력</a>
   <br><br>
   <sub>by HackNyang</sub>
 </div>

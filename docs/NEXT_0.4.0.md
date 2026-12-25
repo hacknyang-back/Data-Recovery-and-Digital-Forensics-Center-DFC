@@ -1,5 +1,7 @@
 # v0.4.0: 남은 일
 
+> **끝난 문서입니다(2026-12-25, v0.5.0).** 라이선스는 Apache-2.0으로 정했고, 우분투 24.04의 전체 시험도 통과했습니다. 앞으로 할 일은 [로드맵](ROADMAP.md)에 있습니다. Windows ZIP을 만들어 올리는 순서(1절)는 지금도 그대로 씁니다.
+
 2026-12-25에 Linux 전체 시험을 통과해 `main`에 합치고 태그 `v0.4.0`으로 발행했습니다. Linux 파일을 먼저 올렸고, 같은 날 Windows ZIP과 엔진 소스 묶음을 [같은 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에 더했습니다. 시험 결과는 [TEST_REPORT](TEST_REPORT.md)와 [windows/VERIFICATION.md](windows/VERIFICATION.md)에, 무엇을 어떻게 합쳤는지는 [대조표](MERGE_0.4.0.md)에 있습니다.
 
 ## 1. Windows ZIP 더하기 (2026-12-25에 끝남)
@@ -21,7 +23,7 @@
 
 | 정할 것 | 지금 | 정하지 않으면 |
 | --- | --- | --- |
-| DFC 자체의 라이선스 | 저장소에 LICENSE가 없음 | 받은 사람이 고치거나 나눠도 되는지 알 수 없음 |
+| DFC 자체의 라이선스 | v0.5.0에서 [Apache-2.0](../LICENSE)으로 정함 | – |
 | 코드 서명 | 서명 없음 | 내려받은 사람에게 게시자를 확인할 수 없다는 경고가 뜸 |
 
 Windows ZIP에는 Volatility 3를 넣지 않습니다. 쓰는 사람이 라이선스를 읽고 `dfc.cmd volatility`로 따로 받습니다. 이름은 ‘DFC 루페 0.4.0 (Windows)’입니다.

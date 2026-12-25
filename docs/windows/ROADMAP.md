@@ -1,15 +1,14 @@
 # Windows판 로드맵
 
-현재 판은 **DFC 루페 0.4.0 (Windows)**이고 ZIP은 2026-12-25에 [v0.4.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.4.0)에 올렸다. 순서는 위험이 큰 것부터 정했다.
+현재 판은 **DFC 루페 0.5.0 (Windows)**이고 ZIP은 2026-12-25에 [v0.5.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0)에 올렸다. 라이선스는 이 판에서 [Apache-2.0](../../LICENSE)으로 정했다. 순서는 위험이 큰 것부터 정했다.
 
 ## 1. 정식 배포 전에 반드시 필요한 것
 
 | 할 일 | 이유 | 누가 정하나 |
 |---|---|---|
 | 코드 서명 | 서명이 없어 내려받은 사용자에게 게시자 확인 경고가 뜬다 | 소유자 (인증서 비용) |
-| DFC 자체의 LICENSE | 저장소에 라이선스 파일이 없다 | 소유자 |
 | 깨끗한 Windows 10과 11에서 확인 | 개발 PC 한 대에서만 시험했다. C++ 런타임과 WebView2가 없는 PC에서 확인해야 한다 | 개발 |
-| 엔진 소스 묶음을 함께 게시 | GPL 엔진을 배포하는 조건이다 (`build.ps1 -Sources`). **v0.4.0은 함께 올렸다.** 다음 판에서도 ZIP과 같은 곳에 올린다 | 개발 |
+| 엔진 소스 묶음을 함께 게시 | GPL 엔진을 배포하는 조건이다 (`build.ps1 -Sources`). **v0.4.0과 v0.5.0은 함께 올렸다.** 다음 판에서도 ZIP과 같은 곳에 올린다 | 개발 |
 
 ## 2. 그다음
 
