@@ -1,4 +1,5 @@
 """Files made to break DFC, other accounts of the same PC, and other PCs. Each of these was tried on the version before it was fixed."""
+import json
 import os
 import re
 import shutil
@@ -271,6 +272,31 @@ def test_the_account_that_started_dfc_gets_in(server):
         p.wait(20)
 
 
+def test_the_sender_of_a_request_cannot_be_made_up(server):
+    """With "X-Forwarded-For: 8.8.8.8" another account of this PC got all cases: uvicorn believes that line when it comes from this PC, and
+    addresses that do not begin with 127 were not asked about."""
+    start, port, _ = server
+    p = start()
+    r = urllib.request.Request(f"http://127.0.0.1:{port}/api/cases", headers={"X-Forwarded-For": "8.8.8.8", "X-Forwarded-Proto": "https"})
+    assert urllib.request.urlopen(r, timeout=5).status == 200
+    p.terminate()
+    p.wait(20)
+    log = p.log.read_text(encoding="utf-8", errors="replace")
+    assert "/api/cases" in log and "8.8.8.8" not in log
+
+
+def test_starting_dfc_deletes_nothing_of_the_user(server):
+    """The folder for temporary copies is emptied at every start. It was called "tmp": in a data folder that is also a folder of the user, evidence
+    in <data>/tmp was gone."""
+    start, _, data = server
+    mine = [data / "tmp" / "evidence.dd", data / "temp" / "note.txt", data / "my case" / "disk.img"]
+    for f in mine:
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"mine")
+    assert start().poll() is None
+    assert all(f.read_bytes() == b"mine" for f in mine)
+
+
 def own_address():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:  # nothing is sent
@@ -311,15 +337,21 @@ def test_another_account_of_this_pc_gets_nothing(server):
     if os.geteuid() != 0 or not shutil.which("setpriv"):
         pytest.skip("needs root, to become somebody else")
     start, port, _ = server
-    code = "import urllib.request as u, urllib.error as e\ntry: print(u.urlopen('http://127.0.0.1:%d/api/cases', timeout=5).status)\nexcept e.HTTPError as x: print(x.code)" % port
+    code = ("import http.client as h, json, sys\nfrom_, headers = json.loads(sys.argv[1])\n"
+            "c = h.HTTPConnection('127.0.0.1', %d, timeout=5, source_address=from_ and (from_, 0))\n"
+            "c.request('GET', '/api/cases', headers=headers)\nprint(c.getresponse().status)" % port)
     start()
 
-    def ask(uid):
-        env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}
-        return subprocess.run(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "/usr/bin/python3", "-I", "-c", code],
-                              capture_output=True, text=True, env=env, cwd="/").stdout.strip()
+    def ask(uid, source=None, **headers):
+        r = subprocess.run(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "/usr/bin/python3", "-I", "-c", code,
+                            json.dumps([source, headers])], capture_output=True, text=True, cwd="/")
+        return r.stdout.strip() or r.stderr
     assert ask(65534) == "403"
     assert ask(0) == "200"
+    for made_up in ("8.8.8.8", "127.0.0.1", "testclient", "::1"):
+        assert ask(65534, **{"X-Forwarded-For": made_up, "Forwarded": f"for={made_up}", "X-Real-IP": made_up}) == "403", made_up
+    for source in filter(None, ("127.0.0.7", own_address())):  # from another address of the same PC
+        assert ask(65534, source) == "403" and ask(0, source) == "200", source
 
 
 @linux_only
@@ -334,7 +366,14 @@ def test_whose_connection_it_is(monkeypatch):
         assert peer.may_use(me, at)
         assert os.geteuid() == 0 or not peer.may_use(me, at, own=os.geteuid() + 1)
         there.close()
-    assert not peer.may_use(("127.0.0.1", 1), at)  # nobody is there: it cannot be told whose it was
+    for nobody in (("127.0.0.1", 1), ("8.8.8.8", 443), ("::1", 1), ("somebody", 1), None):  # nobody is there: it cannot be told whose it was
+        assert not peer.may_use(nobody, at), nobody
+    for source in filter(None, ("127.0.0.7", own_address())):  # 127.0.0.1 can be reached from every address of the PC
+        with socket.create_server(("127.0.0.1", 0)) as s, socket.create_connection(s.getsockname(), source_address=(source, 0)) as mine:
+            there, at = s.accept()[0], s.getsockname()
+            assert peer.may_use(mine.getsockname(), at), source
+            assert os.geteuid() == 0 or not peer.may_use(mine.getsockname(), at, own=os.geteuid() + 1), source
+            there.close()
 
 
 # ---------------- the page in the browser ----------------

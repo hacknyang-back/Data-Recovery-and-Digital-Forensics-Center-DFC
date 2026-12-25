@@ -202,18 +202,19 @@ def test_reparse_points_are_seen_and_not_written_through(ev, tmp_path, monkeypat
 
 @windows_only
 def test_cleaning_temp_folders_never_follows_a_junction_into_evidence(ev, tmp_path, monkeypatch):
-    """TestDisk gets a junction to the evidence folder. If DFC dies in between, the next start cleans <data>/tmp."""
+    """TestDisk gets a junction to the evidence folder. If DFC dies in between, the next start cleans <data>/.dfc-tmp."""
     from dfc import appserver
     data = tmp_path / "data"
-    (data / "tmp" / "old").mkdir(parents=True)
-    _junction(data / "tmp" / "old" / "d", tmp_path)
+    tmp = data / ".dfc-tmp"
+    (tmp / "old").mkdir(parents=True)
+    _junction(tmp / "old" / "d", tmp_path)
     monkeypatch.setattr(config, "DATA_DIR", data)
     for k in ("TMP", "TEMP", "TMPDIR"):
         monkeypatch.setenv(k, "x")
     import tempfile
     monkeypatch.setattr(tempfile, "tempdir", None)
     appserver._private_temp()
-    assert list((data / "tmp").iterdir()) == [] and ev.exists() and tempfile.gettempdir() == str(data / "tmp")
+    assert list(tmp.iterdir()) == [] and ev.exists() and tempfile.gettempdir() == str(tmp)
     link = tmp_path / "again"
     adapters.link_folder(link, tmp_path)
     assert (link / ev.name).exists()

@@ -112,10 +112,11 @@ class _LogStream:
 
 def _private_temp():
     """Temporary copies of evidence files stay in the user's own data folder. TMP can point anywhere, even to a folder
-    every account on the PC can read. This instance owns the data folder, so leftovers of a crash are removed first."""
+    every account on the PC can read. This instance owns the data folder, so leftovers of a crash are removed first. The folder has a
+    name that nobody else uses: with a data folder in the home folder or on an external disk, "tmp" can be the user's, with evidence in it."""
     import shutil
     import tempfile
-    tmp = config.DATA_DIR / "tmp"
+    tmp = config.DATA_DIR / ".dfc-tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(exist_ok=True)
     tempfile.tempdir = str(tmp)
@@ -193,7 +194,9 @@ def serve():
             api.require_key(key, config.PORT)
             print(f"다른 PC에서도 닿는 주소입니다. 아래 주소를 아는 사람만 열 수 있고, 내용은 암호화되지 않습니다 / reachable from other PCs, only with "
                   f"this address, and not encrypted:\n  http://{address}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
-        uvicorn.run(api.app, host=str(address), port=config.PORT, access_log=address.is_loopback)
+        # proxy_headers: by default uvicorn believes a line "X-Forwarded-For" from this PC, and peer.may_use() would ask about an address that the
+        # other account made up
+        uvicorn.run(api.app, host=str(address), port=config.PORT, access_log=address.is_loopback, proxy_headers=False)
         return 0
     finally:
         lock.release()
@@ -213,7 +216,7 @@ def _serve(sock, lock, log, parent_pipe):
     from fastapi import Header, HTTPException
     from . import api
 
-    server = uvicorn.Server(uvicorn.Config(api.app, log_config=None, access_log=False, timeout_graceful_shutdown=3))
+    server = uvicorn.Server(uvicorn.Config(api.app, log_config=None, access_log=False, proxy_headers=False, timeout_graceful_shutdown=3))
     token = secrets.token_urlsafe(32)
     # 127.0.0.1 is shared by every account on this PC. The key keeps other users and programs out of the case data.
     key = secrets.token_urlsafe(32)

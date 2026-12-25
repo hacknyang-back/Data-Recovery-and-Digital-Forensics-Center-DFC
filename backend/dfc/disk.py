@@ -20,14 +20,15 @@ UNREADABLE = (OSError, RuntimeError)  # pytsk3 hands on an error of reading (Ewf
 
 
 class _Files:
-    """The files of one image, open only as far as they are needed."""
+    """The files of one image, open only as far as they are needed, and closed as soon as nobody uses the image any more. So nothing in here may
+    point back to it: until Python looks for such circles, the disk with the evidence could not be unmounted."""
 
     def __init__(self, paths):
         self._open, self._lock = {}, threading.Lock()
-        self.parts = [_Part(self, p, os.path.getsize(p)) for p in paths]
+        self.parts = [(str(p), os.path.getsize(p)) for p in paths]
         try:
-            for p in self.parts:  # one that cannot be opened is said now, not in the middle of an analysis
-                self.read(p.path, 0, 0)
+            for p, _ in self.parts:  # one that cannot be opened is said now, not in the middle of an analysis
+                self.read(p, 0, 0)
         except BaseException:
             self.close()
             raise
@@ -81,7 +82,7 @@ class EwfImg(pytsk3.Img_Info):
             self._h.open(parts)
         else:  # libewf would change their access times
             self._files = _Files([os.path.realpath(p) for p in parts])
-            self._h.open_file_objects(self._files.parts)
+            self._h.open_file_objects([_Part(self._files, p, size) for p, size in self._files.parts])
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
@@ -103,9 +104,9 @@ class FileImg(pytsk3.Img_Info):
 
     def __init__(self, *paths):
         self._files, self._size, self._starts = _Files(paths), 0, []
-        for p in self._files.parts:
+        for _, size in self._files.parts:
             self._starts.append(self._size)
-            self._size += p.size
+            self._size += size
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
@@ -116,9 +117,9 @@ class FileImg(pytsk3.Img_Info):
         for i in range(max(0, bisect.bisect_right(self._starts, offset) - 1), len(self._starts)):
             if size <= 0:
                 break
-            p, at = self._files.parts[i], offset - self._starts[i]
-            if 0 <= at < p.size:
-                got.append(self._files.read(p.path, at, min(size, p.size - at)))
+            (p, length), at = self._files.parts[i], offset - self._starts[i]
+            if 0 <= at < length:
+                got.append(self._files.read(p, at, min(size, length - at)))
                 offset, size = offset + len(got[-1]), size - len(got[-1])
         return got[0] if len(got) == 1 else b"".join(got)
 
@@ -132,7 +133,7 @@ def open_image(path):
     if safety.IS_WINDOWS:
         safety.require_device_access(p)
         if p.startswith("\\\\?\\") and not p.lower().endswith((".e01", ".ex01")):
-            return FileImg(p)
+            return FileImg(*(_raw_parts(p) or [p]))
     if p.lower().endswith((".e01", ".ex01")):
         return EwfImg(p)
     if not safety.IS_WINDOWS and (parts := _raw_parts(p)):
@@ -164,6 +165,8 @@ def _raw_parts(p):
         name = lambda i: None
     while (more := name(len(files))) and os.path.isfile(more):
         files.append(os.path.realpath(more))
+    if p.startswith("\\\\?\\"):  # beyond 260 characters TSK cannot be asked: it takes that prefix for a device
+        return files
     try:
         whole = pytsk3.Img_Info(p, pytsk3.TSK_IMG_TYPE_RAW).get_size()
     except OSError:  # an empty file

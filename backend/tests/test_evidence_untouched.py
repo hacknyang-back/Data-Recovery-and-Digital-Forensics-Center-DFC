@@ -1,4 +1,5 @@
 """Nothing DFC does may write to evidence, or to the disk it lies on: not the content, not its times, not through a tool that DFC starts."""
+import gc
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -326,7 +328,7 @@ def test_an_image_in_parts_is_read_whole(tmp_path, names):
 def test_an_image_in_many_parts(tmp_path, monkeypatch):
     """A process may have 1,024 files open, and an argument may be 128 KB long."""
     monkeypatch.setattr(disk, "OPEN_FILES", 3)
-    deep = tmp_path / ("d" * 200)
+    deep = tmp_path / ("d" * (20 if winplat.IS_WINDOWS else 200))  # a Windows path ends at 260 characters
     deep.mkdir()
     for i in range(700):
         (deep / f"ev.{i + 1:03d}").write_bytes(bytes([i % 251]) * 10)
@@ -356,6 +358,77 @@ def test_an_e01_in_many_segments(tmp_path, monkeypatch):
     assert img.read(0, 5 << 20) == raw.read_bytes() and len(img._files._open) == 2
     img.close()
     assert not notes_reading(tmp_path) or all(os.stat(p).st_atime_ns == LONG_AGO for p in segments)
+
+
+def open_after(monkeypatch, use):
+    """How many evidence files are still open when `use` is over, without the help of the garbage collector."""
+    real, seen = safety.evidence_file, []
+
+    def counted(p):
+        f = real(p)
+        seen.append(weakref.ref(f))
+        return f
+    monkeypatch.setattr(safety, "evidence_file", counted)
+    gc.collect()
+    gc.disable()
+    try:
+        use()
+        return len(seen), sum((f := r()) is not None and not f.closed for r in seen)
+    finally:
+        gc.enable()
+
+
+def test_evidence_is_closed_when_nobody_reads_it_any_more(tmp_path, monkeypatch):
+    """The parts of an image pointed to each other in a circle. They stayed open until Python happened to look for circles: the disk with the evidence
+    could not be unmounted, and every page of an image in 100 parts left 100 files open."""
+    lab = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)[0].read_bytes()
+    n = -(-len(lab) // 5)
+    paths = [tmp_path / f"ev.{i + 1:03d}" for i in range(5)]
+    for i, p in enumerate(paths):
+        p.write_bytes(lab[i * n:(i + 1) * n])
+
+    def look():
+        for _ in range(3):
+            img = disk.FileImg(*map(str, paths))
+            assert disk.volumes(img)["partitions"] and disk.list_files(img, disk.filesystems(img)["filesystems"][0]["offset"])
+    opened, still = open_after(monkeypatch, look)
+    assert opened == 15 and still == 0
+
+
+@pytest.mark.skipif(not engines.detect("ewf_tools")["available"], reason="ewf-tools not installed")
+def test_an_e01_is_closed_when_nobody_reads_it_any_more(tmp_path, monkeypatch):
+    raw = tmp_path / "raw.dd"
+    raw.write_bytes(os.urandom(3 << 20))
+    first, _, _ = adapters.ewf_acquire(str(raw), tmp_path / "ev", case_number="1", description="d")
+    monkeypatch.setattr(safety, "IS_WINDOWS", False)  # there libewf opens the files itself
+
+    def look():
+        for _ in range(3):
+            assert disk.EwfImg(str(first)).read(0, 3 << 20) == raw.read_bytes()
+    opened, still = open_after(monkeypatch, look)
+    assert opened == 3 and still == 0
+
+
+@pytest.mark.skipif(not winplat.IS_WINDOWS, reason="Win32 behaviour")
+def test_an_image_in_parts_on_a_very_long_path(tmp_path):
+    """Beyond 260 characters only the first file was read, and its copy was called the same as the source."""
+    deep = Path(winplat.extended(tmp_path / ("a" * 120) / ("b" * 120)))
+    os.makedirs(deep)
+    content = [os.urandom(1 << 20) for _ in range(3)]
+    for i, b in enumerate(content):
+        (deep / f"split.{i + 1:03d}").write_bytes(b)
+    cid = case("long")
+    eid, j = add(cid, deep / "split.001")
+    assert j["status"] == "done"
+    img = disk.open_image(services.evidence(eid)["path"])
+    assert img.read(0, img.get_size()) == b"".join(content)
+    img.close()
+    assert run("image", cid, eid)["status"] == "failed"  # a copy already
+    b = bytearray(content[2])
+    b[5] ^= 1
+    (deep / "split.003").write_bytes(b)
+    j = jobs.wait(c.post(f"/api/evidence/{eid}/verify").json()["job"])
+    assert j["result"]["verify"] is False and "split.003" in json.dumps(j["result"])
 
 
 def test_many_threads_read_one_image(tmp_path, monkeypatch):

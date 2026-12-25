@@ -57,16 +57,22 @@ def _in_list(client, server):
 
 
 def may_use(client, server, own=None):
-    """False for a connection from this PC by an account that is neither the one that runs DFC nor root. Also when the other end has already
-    been closed: then nobody can tell whose it was. Connections from elsewhere are not for this function (DFC_HOST needs a key)."""
-    if not hasattr(socket, "AF_NETLINK") or not client or not server or not str(client[0]).startswith("127."):
+    """False for a connection by an account that is neither the one that runs DFC nor root. Also when the other end has already been closed:
+    then nobody can tell whose it was. Every address is asked about, not only 127.x: a program of this PC can reach 127.0.0.1 from the address
+    the PC has in the network. DFC asks only while it has no key, and then nobody but this PC can connect."""
+    if not hasattr(socket, "AF_NETLINK") or client and client[0] == "testclient":  # Starlette's TestClient calls without a connection
         return True
+    if not client or not server:
+        return False
     try:
         found = _ask_kernel(client, server)
     except (OSError, struct.error):
         if _listed() is None:
             return True  # a system that says nothing about its connections
-        found = _in_list(client, server)
+        try:
+            found = _in_list(client, server)
+        except OSError:  # no IPv4 address
+            return False
     if not found:
         return False
     uid, inode = found
