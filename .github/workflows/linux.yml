@@ -48,12 +48,16 @@ jobs:
         run: |
           npm install -g playwright@1.66.0 && playwright install --with-deps chromium
           cd backend && ../.venv/bin/python - <<'PY'
+          import time
           from dfc import datasets
           for n in datasets.DATASETS:
-              try:
-                  datasets.fetch(n)
-              except Exception as x:  # 없으면 그 시험은 건너뛰고, 건너뛴 까닭이 결과에 남는다
-                  print(f"::warning::{n}: {x}")
+              for again in range(5):  # 표본을 주는 서버가 잠깐 바쁠 때가 있다(503)
+                  try:
+                      datasets.fetch(n)
+                      break
+                  except Exception as x:  # 끝내 없으면 그 시험은 건너뛰고, 건너뛴 까닭이 결과에 남는다
+                      print(f"{'::warning::' if again == 4 else ''}{n}: {x}")
+                      time.sleep(5 * again + 5)
           PY
           (cd ../data/datasets && sha256sum * | sort -k2 > "$RUNNER_TEMP/samples")
       - name: 전체 시험 (일반 계정)
