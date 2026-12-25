@@ -1,0 +1,79 @@
+# Linux판을 새로 받은 우분투 두 판에서 설치하고 전체 시험을 돌린다. 직접 만든 이미지와 해시를 고정한 공개 표본만 쓴다.
+name: Linux 시험
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ubuntu:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      PYTEST_ADDOPTS: -rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 옛 버전의 자료 폴더를 만드는 시험이 태그를 쓴다
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - name: 도구 (docs/ADMIN_INSTALL.md의 목록)
+        run: |
+          uname -r
+          sudo apt-get update -q
+          echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-venv python3-dev build-essential mtools gdisk ntfs-3g e2fsprogs btrfs-progs \
+            libfaketime sleuthkit tshark testdisk gddrescue ewf-tools smartmontools libimage-exiftool-perl
+      - name: 22.04의 Python 3.12 (설치 가이드의 방법)
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          python3 -m venv "$HOME/.local/share/dfc/bootstrap"
+          "$HOME/.local/share/dfc/bootstrap/bin/python" -m pip install -q uv
+          export UV_PYTHON_INSTALL_DIR="$HOME/.local/share/dfc/python"
+          "$HOME/.local/share/dfc/bootstrap/bin/uv" python install 3.12
+          echo "DFC_PYTHON=$("$HOME/.local/share/dfc/bootstrap/bin/uv" python find --managed-python 3.12)" >> "$GITHUB_ENV"
+      - name: 설치
+        run: ./scripts/install.sh
+      - name: 화면 시험용 브라우저와 공개 표본
+        run: |
+          npm install -g playwright@1.66.0 && playwright install --with-deps chromium
+          cd backend && ../.venv/bin/python - <<'PY'
+          from dfc import datasets
+          for n in datasets.DATASETS:
+              try:
+                  datasets.fetch(n)
+              except Exception as x:  # 없으면 그 시험은 건너뛰고, 건너뛴 까닭이 결과에 남는다
+                  print(f"::warning::{n}: {x}")
+          PY
+          (cd ../data/datasets && sha256sum * | sort -k2 > "$RUNNER_TEMP/samples")
+      - name: 전체 시험 (일반 계정)
+        run: ./scripts/test.sh
+      - name: root가 필요한 시험 (루프 장치, 다른 계정)
+        if: always()
+        run: |
+          cd backend
+          sudo env "PATH=$PATH" PYTEST_ADDOPTS=-rs ../.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_linux.py tests/test_evidence_untouched.py tests/test_security.py
+      - name: 표본이 그대로인지
+        if: always()
+        run: cd data/datasets && sha256sum * | sort -k2 | diff "$RUNNER_TEMP/samples" -
+      - name: run.sh로 켜서 다른 계정으로 접속
+        if: always()
+        run: |
+          export DFC_DATA_DIR="$RUNNER_TEMP/data"
+          ./scripts/run.sh > "$RUNNER_TEMP/run.log" 2>&1 & trap 'kill %1' EXIT
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8760/ && break; sleep 1; done
+          mine=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8760/api/cases)
+          other=$(sudo -u nobody curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8760/api/cases)
+          echo "켠 계정 $mine, 다른 계정 $other"
+          stat -c '%A %n' "$DFC_DATA_DIR" "$DFC_DATA_DIR"/*
+          [ "$mine" = 200 ] && [ "$other" = 403 ] || { cat "$RUNNER_TEMP/run.log"; exit 1; }

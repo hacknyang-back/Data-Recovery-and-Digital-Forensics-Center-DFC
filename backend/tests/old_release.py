@@ -9,7 +9,7 @@ import time
 backend, what, setup = sys.argv[1:]
 sys.path.insert(0, backend)
 S = json.load(open(setup, encoding="utf-8"))
-if os.name == "nt" and what == "make":  # those releases ran on Linux only; a few calls stand between them and Windows
+if os.name == "nt" and what == "make" and S.get("linux_only"):  # v0.3.x ran on Linux only; a few calls stand between them and Windows
     import shutil
     from types import SimpleNamespace
     _open = os.open
