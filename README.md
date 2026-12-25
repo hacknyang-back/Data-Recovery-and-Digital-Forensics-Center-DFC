@@ -5,7 +5,7 @@
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
     <img src="https://img.shields.io/badge/FastAPI-React_%2B_Vite-009688?logo=fastapi&logoColor=white" alt="FastAPI와 React + Vite">
-    <img src="https://img.shields.io/badge/한국어_%2F_English-Classic_%2F_Ember_×_Light_%2F_Dark-F2B233" alt="한국어와 영어, Classic·Ember 디자인과 라이트·다크 테마">
+    <img src="https://img.shields.io/badge/한국어_%2F_English-디자인_4가지_×_Light_%2F_Dark-F2B233" alt="한국어와 영어, 디자인 네 가지와 라이트·다크 테마">
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
@@ -47,6 +47,12 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
 따로 고쳐 온 Ubuntu판 v0.3.2와 Windows 개발판을 하나의 코드로 합쳤습니다. v0.3.1과 v0.3.2의 사건과 진행 기록을 그대로 엽니다. 긴 한글 파일 이름 복구, 상한과 시간대 가정의 표시, 큰 사건의 속도처럼 Windows판에서 고친 것이 Ubuntu판에도 들어왔습니다([CHANGELOG](CHANGELOG.md)). 합치면서 한쪽에만 있던 수정을 모두 대조했습니다. [무엇이 어디에 있는지](docs/MERGE_0.4.0.md) · [갈라진 두 판을 합칠 때 배운 것](docs/LESSONS_v0.4.0.md) · [남은 일](docs/NEXT_0.4.0.md)
 
 **라이선스.** DFC 자체의 라이선스는 아직 정하지 않았습니다. 저장소에 LICENSE 파일이 없으므로 고치거나 다시 나눠도 된다는 허락은 아직 없는 상태입니다. 함께 쓰는 엔진의 라이선스는 [여기](docs/ENGINES.md)에 있습니다.
+
+### 다음 릴리스에 들어갈 것
+
+- **디자인이 네 가지가 됐습니다.** 클래식, 엠버, 아레나, 한 화면 가운데 사이드 메뉴 맨 아래에서 고릅니다. 처음에는 전과 가장 가까운 클래식으로 열리고, 전에 고른 설정은 그대로입니다.
+- **전체를 보안 점검했습니다.** 증거를 읽어도 접근 시각이 남지 않게 하고, 외부 엔진이 증거에 쓸 수 없게 가두고, 조작된 증거와 다른 계정의 접속을 막았습니다. 약점마다 어떻게 생겼고 어떻게 막았는지는 [보안 기록](docs/SECURITY_LESSONS.md)에 있습니다.
+- 진짜 Windows와 진짜 브라우저에서는 아직 확인하지 않았습니다. [사람이 확인할 것](docs/TO_VERIFY.md)
 
 ## v0.3.2에서 바뀐 것
 
@@ -119,9 +125,9 @@ Learning Center는 입문에서 심화까지 개념을 지도로 잇고, 각 개
 | --- | --- |
 | [![카빙을 검색해 파일 카빙 기능, 개념, 실습이 함께 나온 명령 팔레트](docs/screenshots/palette.webp)](docs/screenshots/palette.webp) | [![The Sleuth Kit, libewf, Volatility 3 등 사용 가능한 엔진과 설치 안내가 표시된 미설치 엔진 목록](docs/screenshots/engines.webp)](docs/screenshots/engines.webp) |
 
-### 한국어 / English · Classic / Ember · Light / Dark
+### 한국어 / English · 디자인 네 가지 · Light / Dark
 
-모든 화면은 한국어와 영어를 전환할 수 있습니다. v0.3.1부터는 디자인(Classic·Ember)과 테마(라이트·다크)를 조합한 네 모드를 고를 수 있습니다. 처음 열면 Classic과 시스템 테마를 씁니다. Classic 라이트에서는 v0.3.0의 어두운 사이드 메뉴 대신 밝은 사이드 메뉴가 보이고, 어두운 레일은 Ember에서 볼 수 있습니다. 블록 맵이나 개념 지도처럼 데이터를 보여 주는 "렌즈" 패널은 모든 모드에서 어두운 배경을 유지합니다.
+모든 화면은 한국어와 영어를 전환할 수 있습니다. 디자인(클래식, 엠버, 아레나, 한 화면)과 테마(라이트, 다크)를 조합해 고를 수 있습니다. 아레나와 한 화면은 다음 릴리스부터이고, 아래 그림에는 아직 없습니다. 처음 열면 Classic과 시스템 테마를 씁니다. Classic 라이트에서는 v0.3.0의 어두운 사이드 메뉴 대신 밝은 사이드 메뉴가 보이고, 어두운 레일은 Ember에서 볼 수 있습니다. 블록 맵이나 개념 지도처럼 데이터를 보여 주는 "렌즈" 패널은 모든 모드에서 어두운 배경을 유지합니다.
 
 ![v0.3.1의 같은 사건 작업공간 화면을 네 모드로 보여 주는 2×2 화면. 왼쪽 위 Classic 라이트, 오른쪽 위 Classic 다크, 왼쪽 아래 Ember 라이트(어두운 사이드 레일), 오른쪽 아래 Ember 다크. 주 버튼은 모두 앰버](docs/screenshots/modes.webp)
 
@@ -133,7 +139,7 @@ v0.3.0에서 촬영한 한국어 라이트 / 영어 다크 화면:
 
 - 증거는 읽기 전용으로 열고, 복구 데이터와 이미징 결과는 별도 경로에 기록합니다. 출력 경로가 원본 장치 위에 있거나 어느 디스크인지 알 수 없으면 거부합니다. DFC의 데이터 폴더(`data/`)도 원본과 다른 디스크에 두세요.
 - 실제 매체를 다룰 때에는 하드웨어 쓰기 방지 장치를 사용하고, 검증한 작업 복제본에서 분석하세요. 결과는 전용 대상 디스크나 별도 디렉터리에 저장하세요.
-- DFC는 인증이 없는 단일 사용자 로컬 도구입니다. 루프백 주소에서 일반 사용자 권한으로 실행하고, 포트 포워딩과 공용 네트워크 노출을 피하세요.
+- DFC는 한 사람이 자기 PC에서 쓰는 도구입니다. 비밀번호가 없으므로 루프백 주소에서 일반 사용자 권한으로 실행하고, 포트 포워딩과 공용 네트워크 노출을 피하세요.
 - 선택 엔진이 설치되어 있어야 관련 기능을 사용할 수 있습니다. 실제 물리 장치, 10 GB 이상 이미지, Linux 메모리 분석은 아직 확인하지 못했습니다.
 
 ## 빠른 시작

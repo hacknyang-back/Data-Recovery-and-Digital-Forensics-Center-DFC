@@ -33,8 +33,8 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 | Triage (what first) | 검증 for images (incl. a real LUKS volume); the SMART branch only with prepared answers, never a real disk |
 | Result verification (structure + manifest hash) | 검증 |
 | Engine detection + install hints + licenses | 검증 (with all external engines absent the rest still works) |
-| Design system v0.3 (cat 루페, tokens, lens panels), Learn Mode, palette, ko/en, light/dark, job dock with ETA | 구현 (automated browser test `tests/test_ui.py`: 25 screens in all four modes, two in Korean and two in English) |
-| HackNyang Shared Foundation 1.0.0: tokens + DFC brand slots, four modes (Ember/Classic × light/dark) | 구현 (tokens only; HSF shell/Ember rail not adopted; HSF audit 2026-12-22) |
+| Design system v0.3 (cat 루페, tokens, lens panels), Learn Mode, palette, ko/en, light/dark, job dock with ETA | 구현 (automated browser test `tests/test_ui.py`: 25 screens in all eight modes) |
+| HackNyang Shared Foundation 1.3.0: tokens + DFC brand slots, four looks (Classic, Ember, Arena, One screen) × light/dark | 구현 (tokens and look style sheets; HSF shell not adopted; 25 screens × 8 modes opened in jsdom, contrast calculated; not yet seen in a real browser: `docs/TO_VERIFY.md`) |
 | Honest status in GUI (검증/구현/시뮬레이션 chips from `frontend/src/areas.ts`) | 구현 |
 
 ## 6 education centers
@@ -78,10 +78,11 @@ v0.4.0 release. Left to do: `docs/NEXT_0.4.0.md`. DFC itself has no licence yet.
   long Korean file names are recovered; Easy partition path and Visual Lab TRIM rewind fixed; exported Visual Lab images grade as the
   simulation shows; deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.
 
+After the release, 2026-12-25 (not released yet): four looks and a security review. What was found and which test keeps it:
+`docs/SECURITY_LESSONS.md`. What a person has to check on real Windows and in a real browser: `docs/TO_VERIFY.md`.
+
 Still open:
 - Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
-- Temporary copies (browser databases, documents) go to the system temp folder without a check of its disk when DFC is started with
-  `run.sh` (`serve`). `dfc app`, the way DFC starts on Windows, keeps them in the data folder.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.

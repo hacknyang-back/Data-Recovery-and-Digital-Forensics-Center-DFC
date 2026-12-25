@@ -37,3 +37,11 @@
     devices, all members of a btrfs pool, and the upper folder of an overlay. Results are refused when that set contains the source disk
     and also when it cannot be determined. Engines that ask for write access run confined by Landlock (`engines/readonly.py`); kernels
     without it (before 5.13) run them as before.
+    *Added 2026-12-25:* the engines that analyse evidence run confined, not only those that ask for write access, and work in an empty folder from which DFC
+    moves the results. The evidence is a read-only mount in the engine's own view; DFC holds the disks in use, so that they cannot be unmounted.
+11. **Who may use DFC** (2026-12-25). One person on one PC, no password. Linux: the kernel says which account a local connection belongs to
+    (`peer.py`); any other one gets 403. The Windows program opens its window with a key made at each start. An address that other PCs can reach
+    (`DFC_HOST`, one exact address, never all of them) needs such a key too. Requests that another web page causes are refused. One data folder,
+    one running DFC (`appserver.py`).
+12. **Everything read from evidence has a limit** (2026-12-25): of a value, of a file, of the results compared with the free space. At a limit DFC
+    stops, keeps what it has and says what is missing.
