@@ -371,6 +371,10 @@ def undo():
     yield todo
     for cmd in reversed(todo):
         subprocess.run(cmd, check=True)
+        if cmd[0] == "losetup":  # while udev still looks at the device, the kernel lets go of it, and of the image below it, a moment later
+            image, until = Path(f"/sys/block/{Path(cmd[-1]).name}/loop/backing_file"), time.monotonic() + 10
+            while image.exists() and time.monotonic() < until:
+                time.sleep(0.02)
 
 
 def attach(undo, *args):
