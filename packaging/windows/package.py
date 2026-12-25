@@ -209,6 +209,7 @@ def licences(dst, app):
             missing.append("pretendard (SIL OFL 1.1: https://github.com/orioncactus/pretendard/blob/main/LICENSE)")
     shutil.copy2(ROOT / "frontend" / "src" / "vendor" / "hn" / "LICENSE", lic / "ui" / "hacknyang-shared-foundation-LICENSE.txt")
     L = ["HackNyang DFC for Windows - third-party software", "=" * 48, "",
+         "DFC itself is under the Apache License 2.0: LICENSE.txt, NOTICE.txt and BRAND.md in the folder above. Below is what others made.", "",
          "DFC starts the engines below as separate programs. Each keeps its own licence. The complete source code of the",
          "GPL and LGPL parts, with the build script and patches DFC used, is in the file",
          f"  {NAME}-engine-sources.zip",
@@ -263,6 +264,8 @@ def build():
         shutil.copy2(ROOT / "docs" / "windows" / n, docs)
     (dst / "README.txt").write_text((HERE / "README.txt").read_text(encoding="utf-8").replace("@NAME@", config.EDITION),
                                     encoding="utf-8-sig", newline="\r\n")
+    for n, name in (("LICENSE", "LICENSE.txt"), ("NOTICE", "NOTICE.txt"), ("BRAND.md", "BRAND.md")):
+        (dst / name).write_text((ROOT / n).read_text(encoding="utf-8"), encoding="utf-8", newline="\r\n")
     (dst / "dfc.cmd").write_text('@echo off\nset "DFC_APP_DIR=%~dp0."\n"%~dp0app\\python\\python.exe" -B -X utf8 -m dfc %*\n', encoding="ascii", newline="\r\n")
     dirty = [l[3:] for l in git("status", "--porcelain").splitlines()]
     (app / "BUILD-INFO.json").write_text(json.dumps({

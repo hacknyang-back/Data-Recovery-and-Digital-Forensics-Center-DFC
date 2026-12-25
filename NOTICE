@@ -1,0 +1,38 @@
+HackNyang DFC Loupe (Data Recovery & Digital Forensics Center)
+Copyright 2026 HackNyang
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The HackNyang name, the product and character names and the HackNyang cat artwork
+are not licensed under the Apache License. See BRAND.md.
+
+DFC is an independent HackNyang project. It is not an official product of the projects whose engines it uses.
+
+Third-party components in this repository keep their own licenses:
+
+- HackNyang Shared Foundation (HSF) 1.3.0 — Apache License 2.0
+    Source: github.com/hacknyang-back/Shared-Foundation-HSF, tag v1.3.0
+    Files:  frontend/src/vendor/hn/ (unmodified; hashes in frontend/src/vendor/hn/hn-foundation.lock.json)
+    License text: frontend/src/vendor/hn/LICENSE; its own notice: frontend/src/vendor/hn/NOTICE
+
+- A change to NTFS-3G (ntfsprogs) — GNU General Public License 2.0 or later, the license of NTFS-3G
+    Copyright (c) the NTFS-3G authors, https://github.com/tuxera/ntfs-3g
+    File:   packaging/windows/patches/ntfs-3g-source-date-epoch.patch
+
+Not in this repository, and fetched when DFC is installed or built; each keeps its own license:
+
+- The user interface is built with React (MIT), Pretendard and JetBrains Mono (SIL Open Font License 1.1), all from npm
+    (frontend/package.json).
+- The backend uses Python packages from PyPI (backend/requirements.txt), some of them LGPL-3.0-or-later.
+- The Sleuth Kit, TestDisk, PhotoRec, GNU ddrescue, libewf tools, ExifTool, TShark, smartmontools and the others in
+    docs/ENGINES.md are separate programs that DFC starts. Many of them are under the GNU GPL.
+- Volatility 3 is under the Volatility Software License 1.0 and runs as a separate program. scripts/install.sh fetches it on
+    Linux; on Windows every user reads that license and fetches it with "dfc.cmd volatility".
+
+The Windows package contains React, the fonts, the Python packages and the engines except Volatility 3. Their versions and
+license texts are in its folder "licenses"; the source code of the GPL and LGPL programs is published next to it as
+"-engine-sources.zip".
+
+The mascot Loupe is a HackNyang brand asset. It is not covered by the licenses above.
+
+This file records what is used; it is not legal advice.
