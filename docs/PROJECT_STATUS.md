@@ -1,4 +1,4 @@
-# Project status — 2026-12-25 (v0.4.0)
+# Project status — 2026-12-25 (v0.5.0)
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -33,8 +33,8 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 | Triage (what first) | 검증 for images (incl. a real LUKS volume); the SMART branch only with prepared answers, never a real disk |
 | Result verification (structure + manifest hash) | 검증 |
 | Engine detection + install hints + licenses | 검증 (with all external engines absent the rest still works) |
-| Design system v0.3 (cat 루페, tokens, lens panels), Learn Mode, palette, ko/en, light/dark, job dock with ETA | 구현 (automated browser test `tests/test_ui.py`: 25 screens in all four modes, two in Korean and two in English) |
-| HackNyang Shared Foundation 1.0.0: tokens + DFC brand slots, four modes (Ember/Classic × light/dark) | 구현 (tokens only; HSF shell/Ember rail not adopted; HSF audit 2026-12-22) |
+| Design system v0.3 (cat 루페, tokens, lens panels), Learn Mode, palette, ko/en, light/dark, job dock with ETA | 구현 (automated browser test `tests/test_ui.py`: 25 screens in all eight modes) |
+| HackNyang Shared Foundation 1.3.0: tokens + DFC brand slots, four looks (Classic, Ember, Arena, One screen) × light/dark | 구현 (tokens and look style sheets; HSF shell not adopted; 25 screens × 8 modes in Chromium by the automated test, contrast calculated; the main screens seen by eye in Edge in all eight modes and at phone width) |
 | Honest status in GUI (검증/구현/시뮬레이션 chips from `frontend/src/areas.ts`) | 구현 |
 
 ## 6 education centers
@@ -70,18 +70,21 @@ memory sample.
 ## v0.4.0 (2026-12-25): one code base for Linux and Windows
 Merges v0.3.2 (`main`) and the Windows edition (`feature/windows-edition`). Which fix is where and which test keeps it:
 `docs/MERGE_0.4.0.md`. Full test run: Windows 11 378 passed, Ubuntu 22.04 (kernel 6.8) 360 passed plus the
-loop device tests as root, no failures (`docs/TEST_REPORT.md`). Not run on Ubuntu 24.04 since the merge. The Linux files and the Windows package are both in the
-v0.4.0 release. Left to do: `docs/NEXT_0.4.0.md`. DFC itself has no licence yet.
-- Windows edition ("DFC 루페 0.4.0 (Windows)"): **real disks are switched off** (source protection not verified on real devices), not code-signed.
+loop device tests as root, no failures (`docs/TEST_REPORT.md`). The Linux files and the Windows package are both in the v0.4.0 release.
+- Windows edition: **real disks are switched off** (source protection not verified on real devices), not code-signed.
   Volatility 3 is not in its package; each user reads the licence and fetches it with `dfc.cmd volatility`.
 - From the Windows branch, for both systems: caps and time-zone assumptions are shown; long tables are drawn as they are scrolled;
   long Korean file names are recovered; Easy partition path and Visual Lab TRIM rewind fixed; exported Visual Lab images grade as the
   simulation shows; deleted files whose content is all zero are graded B; big cases open in under a second instead of 2.4–3.6 s.
 
+## v0.5.0 (2026-12-25): four looks, a security review, a licence
+What was found and which test keeps it: `docs/SECURITY_LESSONS.md`. Licence: Apache-2.0 (`LICENSE`, `NOTICE`, `BRAND.md`).
+Full test run: fresh Ubuntu 24.04 and 22.04 (GitHub Actions, on every pull request) and Windows 11, no failures (`docs/TEST_REPORT.md`,
+`docs/windows/VERIFICATION.md`). A data folder made by the published v0.4.0 program opens as it was. What was checked by hand and what was
+NOT RUN: `docs/TO_VERIFY.md`. A version tag can only be pushed with a test entry and a review entry in `memory/LOG.md` (`git gate`).
+
 Still open:
 - Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
-- Temporary copies (browser databases, documents) go to the system temp folder without a check of its disk when DFC is started with
-  `run.sh` (`serve`). `dfc app`, the way DFC starts on Windows, keeps them in the data folder.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.
@@ -89,17 +92,16 @@ Still open:
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
-Not verified: physical devices (never touched), install on a clean Ubuntu 24.04 machine (tests ran on 24.04 in a cloud container), images ≥ 10 GB of
-real data, Safari and screen readers. Windows 10 and any PC other than the ones in `docs/windows/VERIFICATION.md`.
+Not verified: physical devices (never touched), images ≥ 10 GB of real data, Firefox, Safari and screen readers. Windows 10 and any PC other than the ones in `docs/windows/VERIFICATION.md`.
 
 ## Next (priority order)
 `docs/ROADMAP.md` is the same plan for readers.
-0. The owner decides on a licence and on code signing: `docs/NEXT_0.4.0.md`.
 1. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
 2. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
    practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
    ext4 inode/extent, GPT, carving).
 3. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
 4. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
-5. The browser test in CI (it exists as `tests/test_ui.py`); ≥10 GB images with real data (a mostly empty 12 GB image works, see TEST_REPORT).
+5. The Windows tests in CI; ≥10 GB images with real data (a mostly empty 12 GB image works, see TEST_REPORT).
 6. Resume an interrupted E01 acquisition (today it must be started again under another name).
+7. The owner decides on code signing for the Windows edition.

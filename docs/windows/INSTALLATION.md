@@ -1,10 +1,10 @@
-# 설치와 사용 (DFC 루페 0.4.0, Windows 10/11 x64)
+# 설치와 사용 (DFC 루페 0.5.0, Windows 10/11 x64)
 
 실제 사건의 유일한 도구로 쓰지 않는다.
 
-1. `HackNyang-DFC-0.4.0-windows-x64.zip`의 SHA-256을 `SHA256SUMS.txt`와 비교한다.
+1. `HackNyang-DFC-0.5.0-windows-x64.zip`의 SHA-256을 `SHA256SUMS.txt`와 비교한다.
    ```powershell
-   Get-FileHash .\HackNyang-DFC-0.4.0-windows-x64.zip
+   Get-FileHash .\HackNyang-DFC-0.5.0-windows-x64.zip
    ```
 2. ZIP 전체를 원하는 폴더에 푼다. 한글과 공백이 있는 폴더도 된다. 압축 파일 안에서 바로 실행하면 안 된다.
 3. `HackNyang DFC.exe`를 실행한다. Python, Node.js, WSL, Docker, 관리자 권한은 필요 없다. Windows 11 또는 업데이트된

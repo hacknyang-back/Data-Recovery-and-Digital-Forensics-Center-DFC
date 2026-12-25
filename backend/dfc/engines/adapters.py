@@ -1,14 +1,17 @@
 """Adapters for external engines (separate processes only). Each returns structured data plus the exact command."""
+import contextlib
 import hashlib
+import itertools
 import json
 import os
 import re
 import tempfile
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
 
 from .. import imaging, safety, winplat
-from . import IS_WINDOWS, detect, require, run, run_on, short_path, writes_only_in
+from . import IS_WINDOWS, _nobody_writes, detect, readonly, require, run, run_on, short_path, writes_only_in
 
 _PHOTOREC_TYPES = {"jpg": "jpg", "png": "png", "gif": "gif", "pdf": "pdf", "zip": "zip", "doc": "doc", "mp4": "mov",
                    "mov": "mov", "txt": "txt", "exe": "exe", "sqlite": "sqlite"}
@@ -19,13 +22,57 @@ def photorec_carve(src, out_dir, types=None, timeout=3600):
     exe = require("photorec")["path"]
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    with _new_folder(out_dir) as work:
+        return _photorec(exe, src, out_dir, work, types, timeout)
+
+
+@contextmanager
+def _new_folder(place):
+    """An empty folder that a tool works in, so that it needs no right to change what else is there: evidence can lie beside its results.
+    Windows: `place` itself, where the evidence is held open against writing instead."""
+    if IS_WINDOWS:
+        yield Path(place)
+        return
+    with tempfile.TemporaryDirectory(prefix=".dfc-", dir=place) as td:
+        yield Path(td)
+
+
+def _move_new(p, to):
+    try:
+        os.link(p, to)  # unlike a rename, it never replaces a file
+    except FileExistsError:
+        raise
+    except OSError:  # FAT and exFAT have no links
+        if os.path.lexists(to):
+            raise FileExistsError(17, os.strerror(17), str(to)) from None
+        os.rename(p, to)
+
+
+def _recup_folders(place):
+    return dict(sorted((int(p.name[6:]), p) for p in place.glob("recup.*") if p.name[6:].isdigit()))
+
+
+def _photorec(exe, src, out_dir, work, types, timeout):
     opts = "partition_none,fileopt,everything," + (
         "disable," + ",".join(f"{_PHOTOREC_TYPES[t]},enable" for t in types if t in _PHOTOREC_TYPES) + ","
         if types else "enable,") + "search"
     cmd = [exe, "/log", "/d", str(out_dir / "recup"), "/cmd", str(src), opts]
-    r = run_on(src, cmd, timeout=timeout, cwd=out_dir)
-    # recup.1, recup.2 ...: a resumed job runs PhotoRec again, and only the newest folder holds the complete result
-    rep = max(out_dir.glob("recup*/report.xml"), key=lambda p: int(p.parent.name.rpartition(".")[2] or 0), default=None)
+    before = _recup_folders(out_dir)
+    try:
+        r = run_on(src, [str(work / "recup") if a == str(out_dir / "recup") else a for a in cmd], timeout=timeout, cwd=work, writes=work)
+    finally:  # also what it had found until it was stopped
+        # recup.1, recup.2 ... with 500 files each. A resumed job runs PhotoRec again, and only the new ones hold the complete result
+        new = {f"recup.{n}": p for n, p in _recup_folders(work).items() if work != out_dir or n not in before}
+        if work != out_dir:
+            first = max(before, default=0) + 1
+            for i, (name, p) in enumerate(list(new.items())):
+                new[name] = out_dir / f"recup.{first + i}"
+                os.rename(p, new[name])
+            if (log := work / "photorec.log").exists():
+                names = itertools.chain([log.name], (f"photorec.{n}.log" for n in itertools.count(first)))
+                with contextlib.suppress(OSError):  # the results count, not its log
+                    _move_new(log, out_dir / next(n for n in names if not os.path.lexists(out_dir / n)))
+    rep = next((p / "report.xml" for p in new.values() if (p / "report.xml").exists()), None)
     if not rep:
         raise RuntimeError(f"PhotoRec produced no report: {r.stderr[-300:]}")
     if rep.stat().st_size > 256 << 20:  # report is PhotoRec's own output, but bound it anyway
@@ -38,13 +85,16 @@ def photorec_carve(src, out_dir, types=None, timeout=3600):
         name = fo.find("d:filename", ns).text if fo.find("d:filename", ns) is not None else fo.findtext("filename")
         size = int(fo.findtext("d:filesize", namespaces=ns) or fo.findtext("filesize") or 0)
         runs = [(int(b.get("img_offset")), int(b.get("len"))) for b in fo.iter() if b.tag.endswith("byte_run")]
-        p = rep.parent / name
+        name = Path(name)  # alone, or with the folder when it is not the first one. Names can come from inside the evidence
+        folder = new.get(name.parent.name) if len(name.parts) > 1 else rep.parent
+        if not folder or name.name in ("", "..") or (p := folder / name.name).is_symlink():
+            continue
         data = p.read_bytes() if p.exists() else b""
         from .. import disk
         files.append({"offset": runs[0][0] if runs else None, "sector": runs[0][0] // 512 if runs else None,
-                      "fragments": len(runs), "type": Path(name).suffix.lstrip("."), "size": size,
+                      "fragments": len(runs), "type": name.suffix.lstrip("."), "size": size,
                       "sha256": hashlib.sha256(data).hexdigest(), "out": str(p),
-                      "valid": disk.validate_bytes(name, data)})
+                      "valid": disk.validate_bytes(name.name, data)})
     if types:  # PhotoRec's batch fileopt is not always honoured: filter to what was asked for
         files = [f for f in files if f["type"] in types or (f["type"] == "mov" and "mp4" in types)]
     return files, cmd
@@ -72,6 +122,10 @@ def unlink_folder(link):
 def testdisk_analyze(src, timeout=1800):
     """TestDisk partition search (read-only: analyze without write). Parses the log's search_part results."""
     exe = require("testdisk")["path"]
+    if not IS_WINDOWS and not readonly.possible() and os.access(src, os.W_OK):
+        raise RuntimeError("TestDisk는 분석만 할 때도 쓰기 권한으로 여는데, 이 커널에는 그것을 막는 기능(Landlock, Linux 5.13부터)이 없습니다. 증거 파일을 읽기 "
+                           "전용으로 바꾸면(chmod a-w) 교차 확인을 합니다 / TestDisk opens the evidence for writing even to analyse it, and this kernel "
+                           "cannot prevent that (Landlock, Linux 5.13 or newer). It is run once the evidence file is read-only (chmod a-w)")
     cmd = [exe, "/log", "/cmd", str(Path(src).resolve()), "analyze"]  # provenance: the real path
     with tempfile.TemporaryDirectory() as td:
         # TestDisk fails on long image paths (fine at 78 characters, fails at 128): a short link to the folder
@@ -89,7 +143,7 @@ def testdisk_analyze(src, timeout=1800):
                 # TestDisk asks for write access even to analyse. The system refuses it (Windows: for as long as this lasts,
                 # Linux: for this process), and TestDisk goes on read-only ("(RO)" in its log).
                 with winplat.deny_writes(reachable):
-                    run(writes_only_in(td, [exe, "/log", "/cmd", short, "analyze"]), timeout=timeout, cwd=td)
+                    run(writes_only_in(td, [exe, "/log", "/cmd", short, "analyze"], real), timeout=timeout, cwd=td)
             finally:
                 unlink_folder(Path(td) / "d")  # before the temp folder goes: never walk into the evidence folder
         log_file = Path(td) / "testdisk.log"
@@ -148,9 +202,11 @@ def ddrescue_image(src, dest, timeout=86400, tick=lambda part: None):
     # Open before ddrescue writes. When the disk loses data that it had taken, the kernel tells every file that is open at that
     # moment, once. ddrescue is told, says nothing and ends well; a file opened afterwards would hear nothing.
     with open(dest, "ab") as image:
+        if not mapf.exists():  # ddrescue may write to these two files and create no other. "Nothing tried yet", as it would write itself
+            mapf.write_text(f"0x0  ?  1\n0x0  {reader.size:#x}  ?\n", encoding="utf-8")
         try:
             for c in cmds:
-                r = run_on(src, c, timeout=timeout, input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
+                r = run_on(src, c, timeout=timeout, writes=[dest, mapf], input="q\n")  # quit: when it cannot write its map it asks what to do, and nobody is there
                 if r.returncode not in (0,):
                     raise RuntimeError(r.stderr[-400:])
         finally:
@@ -196,9 +252,12 @@ def ewf_acquire(src, dest_base, case_number="", examiner="DFC", description="", 
     cmd = [exe, "-u", "-t", _ewf_path(dest_base), "-f", "encase6", "-c", "deflate:fast", "-d", "sha1", "-S", "1.9GiB",
            "-C", case_number or "-", "-D", description or "-", "-e", examiner, "-E", "-", "-N", "-", "-m", "fixed",
            "-M", "logical", "-b", "64", "-g", "64", _ewf_path(src)]
-    r = run(cmd, timeout=timeout)
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout)[-400:])
+    with _nobody_writes(src), _new_folder(dest_base.parent) as work:
+        r = run(writes_only_in(work, [_ewf_path(work / dest_base.name) if a == _ewf_path(dest_base) else a for a in cmd], src), timeout=timeout)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout)[-400:])
+        for p in _segments(work / dest_base.name) if work != dest_base.parent else ():
+            _move_new(p, dest_base.parent / p.name)
     for p in _segments(dest_base):  # ewfverify must see what the disk holds
         imaging.to_disk(p)
     imaging.names_to_disk(dest_base.parent)
@@ -226,7 +285,7 @@ def ewf_verify(e01):
     # Ubuntu's ewfverify (2014) always checks MD5 and -d adds SHA-1. In the 2026 release used on Windows -d replaces the
     # list, and without it every digest stored in the file is checked.
     cmd = [exe, "-q", *([] if IS_WINDOWS else ["-d", "sha1"]), _ewf_path(e01)]
-    r = run(cmd, timeout=86400)
+    r = run(writes_only_in(None, cmd, e01), timeout=86400)
     out = r.stdout + r.stderr
     md5 = re.search(r"MD5 hash (?:stored|calculated) in file:\s+([0-9a-f]{32})", out)
     calc = re.search(r"MD5 hash calculated over data:\s+([0-9a-f]{32})", out)
@@ -287,7 +346,7 @@ def exiftool(path):
     if IS_WINDOWS:  # Perl reads its command line in the ANSI code page; file names go through stdin as UTF-8
         r = run([exe, "-charset", "filename=UTF8", "-@", "-"], timeout=60, input="\n".join(cmd[1:]) + "\n")
     else:
-        r = run(cmd, timeout=60)
+        r = run(writes_only_in(None, cmd, path), timeout=60)
     try:
         return json.loads(r.stdout)[0], cmd
     except (json.JSONDecodeError, IndexError):

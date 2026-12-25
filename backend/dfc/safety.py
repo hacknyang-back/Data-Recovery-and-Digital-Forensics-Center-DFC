@@ -1,7 +1,12 @@
 """Original-data protection (master prompt §2.1). Pure read-only by default; outputs never land on the source disk."""
+import errno
+import hashlib
 import os
 import re
+import shutil
 import stat
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import config, winplat
@@ -23,6 +28,8 @@ class SafetyError(Exception):
 # Files that no job may write to, whatever output path it was given: every registered evidence file and DFC's own database.
 # services.py supplies the evidence paths; this module stays free of the database.
 protected_files = lambda: []  # noqa: E731
+# Real devices that are registered as evidence, as (path, size).
+protected_devices = lambda: []  # noqa: E731
 
 
 def refuse_protected(target):
@@ -57,10 +64,70 @@ def write_result(path, data, source_path):
     return target
 
 
+def save_result(path, pieces, source_path):
+    """write_result() for content that comes in pieces: nothing is held in memory, and the file appears when it is complete.
+    Returns (path, size, SHA-256, first and last 1,024 bytes)."""
+    target = check_output_file(path, source_path)
+    fd, part = tempfile.mkstemp(prefix=".dfc-", dir=target.parent)
+    try:
+        h, size, head, tail, room = hashlib.sha256(), 0, b"", b"", 0
+        with os.fdopen(fd, "wb") as f:
+            for b in pieces:
+                if len(b) > room:  # a file system in the evidence can claim any size for a file
+                    room = shutil.disk_usage(target.parent).free
+                    if room < len(b):
+                        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                f.write(b)
+                h.update(b)
+                size, head, tail, room = size + len(b), (head + b)[:1024], (tail + b)[-1024:], room - len(b)
+        if target.exists():
+            with open(target, "rb") as f:
+                same = target.stat().st_size == size and hashlib.file_digest(f, "sha256").digest() == h.digest()
+            if same:  # a resumed job: already there
+                return target, size, h.hexdigest(), head, tail
+            refuse_protected(target)
+            if not in_cases(target):
+                raise SafetyError(f"이미 있는 파일은 덮어쓰지 않습니다. 빈 폴더를 고르세요 / will not replace an existing file, choose an empty folder: {target.name}")
+        os.replace(part, target)
+        return target, size, h.hexdigest(), head, tail
+    finally:
+        Path(part).unlink(missing_ok=True)
+
+
 def unchanged_link(path):
     """Evidence is registered by its resolved path. If a link stands there now, the file was swapped: do not follow it."""
     if not (IS_WINDOWS and is_block_device(path)) and os.path.islink(path):
         raise SafetyError("등록한 증거 자리에 링크가 있습니다. 파일이 바뀌었습니다 / the registered evidence file was replaced by a link")
+
+
+def open_evidence(path):
+    """File descriptor for reading evidence, which leaves no trace of the reading. A plain read makes Linux note the time of access, and
+    that is a write to the disk that holds the file. Refused by the kernel for files of another account: then it is a plain read."""
+    unchanged_link(path)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+    if hasattr(os, "O_NOATIME"):
+        try:
+            return os.open(path, flags | os.O_NOATIME)
+        except PermissionError:
+            pass
+    return os.open(path, flags)
+
+
+def evidence_file(path):
+    """The same as a Python file object."""
+    return os.fdopen(open_evidence(path), "rb")
+
+
+@contextmanager
+def copy_to_read(path):
+    """A temporary copy for libraries that only take a file name and would open the evidence themselves, with a trace (Linux)."""
+    if IS_WINDOWS:
+        yield path
+        return
+    with evidence_file(path) as f, tempfile.NamedTemporaryFile(prefix="dfc-") as t:
+        shutil.copyfileobj(f, t, 1 << 20)
+        t.flush()
+        yield t.name
 
 
 def _both(d):
@@ -103,6 +170,9 @@ MOUNTINFO = Path("/proc/self/mountinfo")
 # File systems that live in memory or on another machine: writing there cannot touch a local disk.
 _NOT_LOCAL = {"tmpfs", "ramfs", "nfs", "nfs4", "cifs", "smb3", "9p", "virtiofs", "ceph", "vboxsf", "fuse.sshfs",
               "fuse.vmhgfs-fuse"}
+# FUSE programs that open the file system in an image file for writing and do not say in which file. (guestmount shows up as plain "fuse")
+_FROM_IMAGES = {"fuse", "fuse.guestmount", "fuse.fuse2fs", "fuse.fuse-ext2", "fuseext2", "fuse.fusefat", "fuse.vmware-mount", "fuse.imagemounter"}
+PROC = Path("/proc")
 
 
 class _Below:
@@ -112,6 +182,7 @@ class _Below:
 
     def __init__(self, holders):
         self.disks, self.images, self.sure, self.holders, self._seen = set(), set(), True, holders, set()
+        self.virtual = set()  # disks that a program makes out of a file, when nobody can tell out of which
 
     def device(self, dev):
         p = SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}"
@@ -136,6 +207,19 @@ class _Below:
             backing = real / "loop" / "backing_file"
             if backing.exists():
                 self._image(backing.read_text(errors="surrogateescape").rstrip("\n"))
+            elif re.match(r"(nbd|ublkb)\d", real.name):
+                self._served(real)
+
+    def _served(self, real):
+        """A network block device, mostly qemu-nbd over an image file: the files that its program has open are what it writes to."""
+        try:
+            fds = PROC / (real / "pid").read_text().strip() / "fd"
+            found = {(st.st_dev, st.st_ino) for st in map(os.stat, fds.iterdir()) if stat.S_ISREG(st.st_mode)}
+        except OSError:  # mostly a program of root: its files are not for us to see
+            found = set()
+        self.images |= found
+        if not found:
+            self.virtual.add(real.name)
 
     def _image(self, path):
         try:
@@ -166,6 +250,8 @@ class _Below:
                 return self._btrfs(source) if kind == "btrfs" else self.device(os.stat(source).st_rdev)
             if source and os.path.isfile(source):  # a FUSE file system over an image file
                 self._image(source)
+            elif kind in _FROM_IMAGES:
+                self.virtual.add(kind)
         except OSError:
             pass
         self.sure = False
@@ -299,7 +385,91 @@ def check_output_dir(out_dir, source_path):
         images = origin.images
     if to.images and to.images & (images | {_file_id(p) for p in (src, *protected_files())}):
         raise SafetyError(INSIDE_EVIDENCE)
+    if to.virtual:
+        raise SafetyError(f"저장 위치가 가상 디스크({', '.join(sorted(to.virtual))})이고 어떤 이미지 파일인지 알 수 없어, 증거 이미지 안인지 확인하지 못했습니다. PC의 디스크나 "
+                          "외장 디스크에 있는 다른 폴더를 고르세요 / the output folder is on a virtual disk, and nobody can tell which image file is behind "
+                          "it: it may be evidence. Choose a folder on a disk of this PC or on an external disk")
+    if to.disks and config.DATA_DIR not in (out, *out.parents):  # DFC writes to the disk of its own data folder all the time: said when it is evidence
+        for p, size in protected_devices():
+            if to.disks & registered_disks(p, size):
+                raise SafetyError(f"저장 위치가 증거로 등록한 다른 디스크({p}) 안에 있습니다. 다른 디스크의 폴더를 고르세요 / the output folder is on another disk that "
+                                  "is registered as evidence, choose a folder on a different disk")
     return out
+
+
+def registered_disks(path, size):
+    """The disks below a device that was registered as evidence. Empty when it is not connected: the same name with another size is
+    another disk, plugged in later."""
+    try:
+        dev = os.stat(path).st_rdev
+        if not is_block_device(path) or size and int((SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}" / "size").read_text()) * 512 != size:
+            return set()
+        return _Below(holders=False).device(dev).disks
+    except (OSError, ValueError):
+        return set()
+
+
+def mounts():
+    """(mounted at, device number, read-only, kind, source) of every mount."""
+    for line in MOUNTINFO.read_text(errors="surrogateescape").splitlines():
+        left, _, right = line.partition(" - ")
+        _, _, number, _, at, options = left.split()[:6]
+        kind, source, whole = right.split(" ", 2)
+        at, source = (re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), x) for x in (at, source))
+        yield at, number, "ro" in options.split(",") or "ro" in whole.split(","), kind, source
+
+
+def surroundings(path, device):
+    """What around this evidence can change it without DFC writing to it, as texts for the user. Nothing is read from a disk."""
+    try:
+        return _windows_surroundings(path) if IS_WINDOWS else _linux_surroundings(path, device)
+    except (OSError, ValueError):  # advice, never a reason to refuse evidence
+        return []
+
+
+_WRITABLE = {"ko": "이 증거 파일은 쓰기 가능하게 연결된 다른 디스크에 있습니다. DFC는 증거에 쓰지 않지만, 파일을 읽으면 운영체제가 접근 시각을 적을 수 있습니다. 디스크를 읽기 "
+                   "전용으로 연결하거나 복사본으로 분석하세요",
+             "en": "This evidence file is on another disk that is connected for writing. DFC does not write to evidence, but the operating system may "
+                   "note the time of access when it is read: connect the disk read-only, or analyse a copy"}
+
+
+def _linux_surroundings(path, device):
+    own = _Below(holders=True).path(config.DATA_DIR).disks
+    if not device:
+        there = _Below(holders=True).path(path)
+        _, number, ro = _where(path)
+        return [_WRITABLE] * bool(there.disks and not there.disks & own and not ro)
+    disks, notes = _Below(holders=False).device(os.stat(path).st_rdev).disks, []
+    if disks & own:
+        notes.append({"ko": "DFC의 자료 폴더가 이 증거 디스크에 있습니다. 사건 기록과 임시 파일이 이 디스크에 계속 쓰입니다. DFC를 끄고 DFC_DATA_DIR를 다른 디스크의 폴더로 "
+                            "정한 뒤 다시 시작하세요",
+                      "en": "DFC's data folder is on this evidence disk: case records and temporary files keep being written to it. Stop DFC, set "
+                            "DFC_DATA_DIR to a folder on another disk and start again"})
+    at = []
+    for where, number, ro, kind, source in mounts():
+        if not ro and is_block_device(source) and _Below(holders=False).device(os.stat(source).st_rdev).disks & disks:
+            at.append(where)
+    if at:
+        shown = ", ".join(dict.fromkeys(at[:3]))
+        notes.append({"ko": f"이 디스크가 쓰기 가능하게 마운트되어 있습니다({shown}). DFC가 쓰지 않아도 운영체제가 내용을 바꿀 수 있습니다. 마운트를 해제하거나 읽기 전용으로 바꾸고 "
+                            "쓰기 방지 장치를 쓰세요",
+                      "en": f"This disk is mounted for writing ({shown}). The operating system can change it even when DFC does not: unmount it or "
+                            "mount it read-only, and use a write blocker"})
+    return notes
+
+
+def _where(path):
+    """(mounted at, device number, read-only) of the mount that holds `path`."""
+    path, best = os.path.realpath(path), ("", "", False)
+    for at, number, ro, *_ in mounts():  # a later mount at the same place covers the earlier one
+        if (path == at or path.startswith(at.rstrip("/") + "/")) and len(at) >= len(best[0]):
+            best = at, number, ro
+    return best
+
+
+def _windows_surroundings(path):
+    there, own = winplat.disks_of_path(path), winplat.disks_of_path(config.DATA_DIR)
+    return [_WRITABLE] * bool(there and own and not there & own and winplat.read_only_volume(path) is False)
 
 
 def check_output_file(path, source_path):

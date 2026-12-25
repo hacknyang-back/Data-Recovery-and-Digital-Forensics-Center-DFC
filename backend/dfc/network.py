@@ -5,10 +5,10 @@ from collections import Counter, defaultdict
 from . import engines
 
 
-def _tshark(path, *args, timeout=300):
+def _tshark(path, *args, timeout=300, writes=None):
     exe = engines.require("tshark")["path"]
     cmd = [exe, "-n", "-r", str(path), *args]
-    out = engines.run_on(path, cmd, timeout=timeout)  # DFC tool environment: user-level TShark needs its libraries
+    out = engines.run_on(path, cmd, timeout=timeout, writes=writes)  # DFC tool environment: user-level TShark needs its libraries
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip()[:500])
     return cmd, out.stdout
@@ -65,7 +65,7 @@ def analyze(path):
 
 
 def export_http_objects(path, out_dir):
-    cmd, _ = _tshark(path, "-q", "--export-objects", f"http,{out_dir}")
+    cmd, _ = _tshark(path, "-q", "--export-objects", f"http,{out_dir}", writes=out_dir)
     return cmd
 
 

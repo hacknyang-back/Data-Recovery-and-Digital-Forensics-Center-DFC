@@ -5,7 +5,7 @@ students. The primary job of every screen: show what is really on the evidence, 
 
 ## Family and identity
 Since 2026-12-22 the neutral surfaces, text, lines, soft state colours, radii and the four modes come from the
-HackNyang Shared Foundation 1.0.0 tokens (`frontend/src/vendor/hn`, copied unchanged with HSF `tools/vendor.py`;
+HackNyang Shared Foundation tokens (1.0.0, since 2026-12-25 1.3.0; `frontend/src/vendor/hn`, copied unchanged with HSF `tools/vendor.py`;
 DFC's five brand slots in `frontend/src/brand/hn-brand.css`). DFC keeps amber, grade, real/sim and lens colours.
 Shared with the HackNyang family (reference: `~/fac-readme`, read-only): the cat-head silhouette with brown inner
 ears, the dark **visor** (`#0F1720`) used as an instrument panel that stays dark in both themes, Pretendard + a
@@ -20,7 +20,7 @@ DFC's own identity:
   Red stripes only when something can write.
 - **Lens panels** — the visor as a dark instrument window for disk maps, hex, sector maps, timelines and graphs.
 
-## HackNyang Shared Foundation 1.0.0 (since v0.3.1)
+## HackNyang Shared Foundation (since v0.3.1)
 What DFC took from HSF and what it kept, decided 2026-12-22.
 
 | Taken from HSF | Kept from DFC | Not adopted |
@@ -29,15 +29,19 @@ What DFC took from HSF and what it kept, decided 2026-12-22.
 | Five brand slots (`brand/hn-brand.css`): mark `#B97F10` light / `#F2B233` dark | **Amber primary button** (`--amber`, dark text): an exception to HSF DESIGN rule 2 ("brand not on buttons"), by user decision | — |
 | Four modes on `<html data-design="classic|ember" data-theme="light|dark">` | Pretendard + JetBrains Mono, DFC icon set, information density | — |
 
-The four modes. The switch sits in the side menu footer; the choice is stored as `dfc.design` / `dfc.theme`. A first visit
-gets Classic with the system light/dark setting.
+## The four looks (HSF 1.3.0, 2026-12-25)
+The picker sits in the side menu footer; the choice is stored as `dfc.design` / `dfc.theme`, as before. A first visit gets Classic with
+the system light/dark setting. `src/look.ts` puts the look on `<html>` before the first render; the style sheet of Arena or One screen is
+loaded only by who picks it, and the page keeps its look when that file cannot be loaded.
 
-| Mode | Side menu | Surfaces and corners |
+| Look | Side menu | Surfaces |
 |---|---|---|
-| Classic · light | light sidebar, amber-700 marks | light panels, small radii |
-| Classic · dark | dark sidebar | dark panels, small radii |
-| Ember · light | dark rail (DFC's previous look), amber marks | light panels, larger radii |
-| Ember · dark | dark rail | dark panels, larger radii |
+| Classic 클래식 (first visit) | follows light/dark | DFC as it was, small radii |
+| Ember 엠버 | dark rail in both themes | larger radii, warm |
+| Arena 아레나 | dark rail | built on Ember: cut corners, strong headings. Browsers without `corner-shape` show rounded ones |
+| One screen 한 화면 | two columns of names | built on Classic: more rows on one screen (tables 28 px a row) |
+
+In each look: text at least 4.5:1, marks and focus ring at least 3:1, both calculated for all eight modes.
 
 Light mode uses amber-700 `#B97F10` for the brand marks (focus ring, active item, selected tile) because the official
 amber `#F2B233` is about 1.9:1 on light panels and HSF needs 3:1. The amber button stays `#F2B233` with dark text

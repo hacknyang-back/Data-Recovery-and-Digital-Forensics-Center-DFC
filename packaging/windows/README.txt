@@ -34,6 +34,7 @@
 
 지원하는 엔진과 시험 결과: docs\windows 폴더
 
+DFC의 라이선스는 Apache License 2.0입니다(LICENSE.txt, NOTICE.txt). 이름과 고양이 그림은 BRAND.md를 보세요.
 오픈소스 엔진의 라이선스는 licenses\NOTICE.txt에 있습니다. GPL과 LGPL 엔진의 소스 코드는 이 패키지와 같은 곳에서 배포하는
 "-engine-sources.zip" 파일에 있습니다.
 
@@ -52,5 +53,6 @@ Opening physical disks is switched off in this build; image files (RAW, E01) onl
 Processes in a memory image are analysed by Volatility 3, which has a licence of its own and is not in this package. Run
 "dfc.cmd volatility" to see where to read the licence and how to download it. Everything else works without it.
 
+DFC is licensed under the Apache License 2.0 (LICENSE.txt, NOTICE.txt); for the names and the cat artwork see BRAND.md.
 Third-party programs and their licences: licenses\NOTICE.txt. The source code of the GPL and LGPL engines is in the
 "-engine-sources.zip" file published at the same place as this package.

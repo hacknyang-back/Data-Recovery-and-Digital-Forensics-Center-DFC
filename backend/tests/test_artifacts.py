@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import pytsk3
 
-from dfc import datasets, disk, labfactory
+from dfc import datasets, disk, engines, labfactory, winplat
 from dfc.artifacts import browser, linux, memory, windows
 
 OFF = 1 << 20
@@ -119,11 +119,28 @@ def test_journal_made_by_this_systemd_matches_journalctl(tmp_path):
     assert [said[start + i * 1_000_003].strip() for i in range(700)] == [t.strip() for t in text]
 
 
+@pytest.mark.skipif(winplat.IS_WINDOWS or not engines.detect("volatility3")["available"], reason="Volatility 3 on Linux")
+def test_volatility_works_for_an_account_that_never_ran_it(tmp_path, monkeypatch):
+    """It makes a folder in the profile before anything else. DFC did not let it, and every memory analysis ended there."""
+    dump, home, data = tmp_path / "a.mem", tmp_path / "home", tmp_path / "data"
+    dump.write_bytes(bytes(4096))
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    monkeypatch.setattr(engines.config, "DATA_DIR", data)
+    rows, cmd, err = memory.vol(dump, "frameworkinfo.FrameworkInfo")
+    assert rows and err is None, err
+    assert not list(home.iterdir()) and (data / "cache" / "volatility3").is_dir()
+    (home / ".cache" / "volatility3" / "symbols").mkdir(parents=True)
+    assert str(home / ".cache") in " ".join(memory.vol(dump, "frameworkinfo.FrameworkInfo")[1])  # symbols downloaded before are still found
+
+
 def test_memory_volatility_real_sample():
     d = need("m57-pat-2009-12-05.mem")
     r = memory.analyze(d, plugins=["windows.pslist", "windows.psscan"])
     if "symbol server" in str(r["errors"]) and not reachable("msdl.microsoft.com"):
         pytest.skip("Volatility needs Microsoft's symbol server the first time, and this network does not reach it")
+    assert not r["errors"], r["errors"]
     names = {p["ImageFileName"] for p in r["results"]["windows.pslist"]}
     assert {"explorer.exe", "lsass.exe", "win32dd2.exe"} <= names
     assert len(r["results"]["windows.pslist"]) == 33

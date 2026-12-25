@@ -6,6 +6,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -183,7 +185,7 @@ def test_a_confined_engine_can_only_write_in_its_own_folder(tmp_path):
 
 
 def test_without_landlock_the_command_still_runs(tmp_path):
-    code = (f"import sys; sys.argv = ['x', {str(tmp_path)!r}]; import ctypes, runpy\n"
+    code = (f"import sys; sys.argv = ['x', [{str(tmp_path)!r}]]; import ctypes, runpy\n"
             f"m = runpy.run_path({str(READONLY)!r})\n"
             "class Old:\n    def syscall(self, *a): return -1\n"
             "ctypes.CDLL = lambda *a, **k: Old()\n"
@@ -369,6 +371,10 @@ def undo():
     yield todo
     for cmd in reversed(todo):
         subprocess.run(cmd, check=True)
+        if cmd[0] == "losetup":  # while udev still looks at the device, the kernel lets go of it, and of the image below it, a moment later
+            image, until = Path(f"/sys/block/{Path(cmd[-1]).name}/loop/backing_file"), time.monotonic() + 10
+            while image.exists() and time.monotonic() < until:
+                time.sleep(0.02)
 
 
 def attach(undo, *args):
@@ -522,3 +528,131 @@ def test_a_source_that_is_gone_goes_on_answering_from_memory(tmp_path, undo, sou
         made("mount", "-o", "ro", dev, str(at))
     r = copy(imaging.FileReader(src))
     assert r["bad_bytes"] == 0 and r["sha256"] == want == sha(src)
+
+
+# ---------------- evidence behind a virtual disk, and other evidence disks ----------------
+@pytest.mark.parametrize("program_has_open, allowed", [("/mnt/btrfs/disk.img", False), ("/mnt/btrfs/other.img", True), (None, False)],
+                         ids=["the evidence", "another file", "unknown"])
+def test_a_network_block_device_over_the_evidence(sysfs, monkeypatch, tmp_path, program_has_open, allowed):
+    """qemu-nbd shows the inside of an image as /dev/nbd0: results saved there ended up inside the evidence."""
+    root = tmp_path / "sys"
+    nbd = root / "devices" / "nbd0"
+    nbd.mkdir()
+    (nbd / "pid").write_text("77\n")
+    (root / "dev" / "block" / "43:0").symlink_to(nbd)
+    fds = tmp_path / "proc" / "77" / "fd"
+    fds.mkdir(parents=True)
+    if program_has_open:
+        (fds / "3").symlink_to(program_has_open)
+    known = safety.os.stat
+
+    def with_nbd(p, *a, **k):
+        if str(p) == "/nbd":
+            return type("S", (), {"st_mode": stat.S_IFDIR, "st_rdev": 0, "st_dev": os.makedev(43, 0), "st_ino": 1})()
+        if str(p) == str(fds / "3"):
+            return known(program_has_open)
+        return known(p, *a, **k)
+    monkeypatch.setattr(safety.os, "stat", with_nbd)
+    monkeypatch.setattr(safety, "PROC", tmp_path / "proc", raising=False)
+    monkeypatch.setattr(Path, "exists", lambda self, _real=Path.exists: str(self) == "/nbd" or _real(self))
+    if allowed:
+        assert str(safety.check_output_dir("/nbd", "/mnt/btrfs/disk.img")) == "/nbd"
+    else:
+        with pytest.raises(safety.SafetyError):
+            safety.check_output_dir("/nbd", "/mnt/btrfs/disk.img")
+
+
+@pytest.mark.parametrize("kind, allowed", [("fuse.guestmount", False), ("fuse.fuse2fs", False), ("fuse", False), ("fuse.sshfs", True), ("fuse.rclone", True)])
+def test_a_file_system_that_a_program_shows(sysfs, monkeypatch, kind, allowed):
+    """guestmount and fuse2fs open an image for writing and do not say which one."""
+    known = safety._mount_of
+    monkeypatch.setattr(safety, "_mount_of", lambda p: (kind, "/dev/fuse", "rw") if str(p).startswith("/odd") else known(p))
+    monkeypatch.setattr(Path, "exists", lambda self, _real=Path.exists: str(self) == "/odd" or _real(self))
+    if allowed:
+        assert safety.check_output_dir("/odd", "/mnt/btrfs/disk.img")
+    else:
+        with pytest.raises(safety.SafetyError):
+            safety.check_output_dir("/odd", "/mnt/btrfs/disk.img")
+
+
+def test_results_do_not_go_onto_another_evidence_disk(tmp_path, undo):
+    """Disks A and B are both evidence. Saving the results of A to B was allowed: only the source of the job was protected."""
+    a, b, at = tmp_path / "a.img", tmp_path / "b.img", tmp_path / "mnt"
+    for p in (a, b):
+        with open(p, "wb") as f:
+            f.truncate(32 << 20)
+        made("mkfs.ext4", "-q", str(p))
+    disk_a, disk_b = attach(undo, "-r", a), attach(undo, b)
+    cid = c.post("/api/cases", json={"name": "two disks"}).json()["id"]
+    ids = []
+    for d in (disk_a, disk_b):
+        r = c.post(f"/api/cases/{cid}/evidence", json={"path": d}).json()
+        jobs.wait(r["hash_job"])
+        ids.append(r["id"])
+    mount(undo, disk_b, at)
+    j = jobs.wait(c.post("/api/jobs", json={"kind": "carve", "case_id": cid, "params": {"evidence_id": ids[0], "out_dir": str(at / "out")}}).json()["id"])
+    assert j["status"] == "failed" and [p.name for p in at.iterdir()] == ["lost+found"], j
+    facts = json.dumps(c.get(f"/api/evidence/{ids[1]}/triage").json(), ensure_ascii=False)
+    assert "마운트되어 있습니다" in facts  # and DFC tells that the system itself can write to this disk
+
+
+def test_the_name_of_a_disk_that_was_replaced_protects_nothing(tmp_path, undo):
+    """/dev/sdb of last week is another disk today: told apart by its size."""
+    img = tmp_path / "a.img"
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    dev = attach(undo, "-r", img)
+    assert safety.registered_disks(dev, 32 << 20) == {Path(dev).name}
+    assert safety.registered_disks(dev, 64 << 20) == set() == safety.registered_disks("/dev/not-there", 1)
+
+
+def test_the_disk_a_tool_reads_from_cannot_be_unmounted(tmp_path, undo):
+    """The system did not see the tool use it, called the USB stick safe to remove, and the tool went on reading from it."""
+    img, media, out = tmp_path / "usb.img", tmp_path / "media", tmp_path / "out"
+    media.mkdir()
+    out.mkdir()
+    made("mount", "--bind", str(media), str(media))
+    undo.append(["umount", str(media)])
+    made("mount", "--make-shared", str(media))
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    made("mkfs.ext4", "-q", str(img))
+    mount(undo, attach(undo, img), media / "usb")
+    ev = media / "usb" / "ev.dd"
+    ev.write_bytes(b"evidence")
+    t = threading.Thread(target=lambda: engines.run_on(ev, ["/bin/sh", "-c", "echo up > up; exec sleep 4"], writes=out, cwd=out, timeout=20))
+    t.start()
+    while not (out / "up").exists():
+        time.sleep(0.05)
+    assert "busy" in subprocess.run(["umount", str(ev.parent)], capture_output=True, text=True).stderr
+    t.join()
+    subprocess.run(["umount", str(ev.parent)], check=True)
+    undo.remove(["umount", str(ev.parent)])
+
+
+def test_a_disk_that_is_unmounted_while_a_tool_runs_is_released(tmp_path, undo):
+    """A tool with its own view of the mounts kept every disk of the PC mounted: a USB stick pulled after "safe to remove" lost data."""
+    img, media, ev = tmp_path / "usb.img", tmp_path / "media", tmp_path / "ev.dd"
+    media.mkdir()
+    made("mount", "--bind", str(media), str(media))
+    undo.append(["umount", str(media)])
+    made("mount", "--make-shared", str(media))  # as everything is on a PC with systemd; a container has it otherwise
+    at = media / "usb"
+    ev.write_bytes(b"evidence")
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    made("mkfs.ext4", "-q", str(img))
+    dev = attach(undo, img)
+    mount(undo, dev, at)
+    tool = subprocess.Popen([str(a) for a in engines.writes_only_in(None, ["/bin/sh", "-c", "echo up; exec sleep 20"], ev)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert tool.stdout.readline() == "up\n"
+        assert str(ev) in Path(f"/proc/{tool.pid}/mountinfo").read_text()
+        subprocess.run(["umount", str(at)], check=True)
+        assert not Path("/proc/mounts").read_text().count(dev)
+        with open(dev, "rb") as f:  # only a device that nobody has mounted any more can be claimed
+            os.close(os.open(dev, os.O_RDONLY | os.O_EXCL))
+    finally:
+        tool.kill()
+        tool.wait()
+        undo.remove(["umount", str(at)])

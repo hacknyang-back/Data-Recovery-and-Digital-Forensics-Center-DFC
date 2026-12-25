@@ -1,0 +1,18 @@
+/* The Ember layout (looks Ember and Arena): how DFC's own parts are drawn on it. The frame and its colours come from HSF's tokens.
+   Only shapes and sizes here, no colours. Different from HSF on purpose: DFC keeps its labelled menu and the row height of its tables. */
+[data-design="ember"] { --r-ctl: var(--hn-pill); --r-card: 16px; --r-chip: var(--hn-pill); }
+[data-design="ember"] .side { --hn-brand: var(--amber); } /* the menu is dark in light mode too */
+[data-design="ember"] .phead h1 { font-size: 26px; font-weight: 640; letter-spacing: -.03em; }
+[data-design="ember"] :is(.panel, .stat) { border-color: var(--hn-card-edge); }
+[data-design="ember"] .panel > .ph { border-bottom-color: var(--hn-line-soft); }
+[data-design="ember"] .panel > .ph h3 { font-size: 15px; font-weight: 640; }
+[data-design="ember"] .stat b { font-size: 28px; font-weight: 600; letter-spacing: -.035em; }
+[data-design="ember"] :is(textarea.in, .ctx-pop button.item, .palette a, .prov) { border-radius: 11px; }
+[data-design="ember"] .side nav a { border-radius: 11px; }
+[data-design="ember"] .tabs { gap: 4px; padding-bottom: 6px; border-bottom: 0; }
+[data-design="ember"] .tabs button { height: 34px; margin: 0; padding: 0 14px; border-bottom: 0; border-radius: var(--hn-pill); color: var(--text-2); }
+[data-design="ember"] .tabs button:hover { background: var(--hn-bg-active); }
+[data-design="ember"] .tabs button.on { background: var(--hn-ink); color: var(--hn-on-ink); }
+[data-design="ember"] .tabs button.on .n { background: transparent; }
+[data-design="ember"] .tabs button:focus-visible { outline-offset: -3px; }
+@media (forced-colors: active) { [data-design="ember"] .tabs button.on { outline: 2px solid Highlight; outline-offset: -2px; } }

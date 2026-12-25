@@ -1,4 +1,4 @@
-"""Data folders made by the real code of v0.3.1 and v0.3.2 (from the git tags), opened by this version. The other update test writes
+"""Data folders made by the real code of v0.3.1, v0.3.2 and v0.4.0 (from the git tags), opened by this version. The other update test writes
 such files by hand. Skipped where the tags are not there, as in the Windows package."""
 import hashlib
 import io
@@ -30,7 +30,7 @@ def run(backend, what, setup, data, home):
     return json.loads(r.stdout.splitlines()[-1])
 
 
-@pytest.fixture(scope="module", params=["v0.3.1", "v0.3.2"])
+@pytest.fixture(scope="module", params=["v0.3.1", "v0.3.2", "v0.4.0"])
 def old(request, tmp_path_factory):
     try:
         tar = subprocess.run(["git", "-C", str(config.ROOT), "archive", request.param, "backend", "content"], capture_output=True)
@@ -45,7 +45,7 @@ def old(request, tmp_path_factory):
     for name in ("finished", "stopped", "exchanged", "crashed"):
         sources[name] = str(home / f"{name}.img")
         Path(sources[name]).write_bytes(os.urandom(SIZE))
-    made = run(home / "code" / "backend", "make", {"sources": {k: str(v) for k, v in sources.items()}}, data, home)
+    made = run(home / "code" / "backend", "make", {"sources": {k: str(v) for k, v in sources.items()}, "linux_only": request.param < "v0.4"}, data, home)
     assert made["version"] == request.param[1:]
     return home, data, sources, made
 

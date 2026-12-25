@@ -1,5 +1,6 @@
 """Engine adapter registry: detect presence/version/license; missing engines show install guidance, never vanish."""
 import importlib
+import json
 import os
 import re
 import shutil
@@ -94,15 +95,74 @@ def short_path(path):
         os.rmdir(td)
 
 
-def run_on(src, args, **kw):
-    """run() for an argument list that names the evidence `src`; the caller keeps the real path for provenance."""
-    with short_path(src) as p:
-        return run([p if a == str(src) else a for a in args], **kw)
+def run_on(src, args, writes=None, **kw):
+    """run() for an argument list that names the evidence `src`; the caller keeps the real path for provenance. The engine cannot write
+    to the evidence, whatever is in it: a parser of hostile files can have a hole. Linux: it can write to `writes` (a folder, or a list
+    of folders and files) and nowhere else. Windows: nobody can open the evidence for writing while the engine runs."""
+    with short_path(src) as p, _nobody_writes(p):
+        return run(writes_only_in(writes, [p if a == str(src) else a for a in args], src), **kw)
 
 
-def writes_only_in(folder, args):
-    """Command line that runs `args` without write access to anything outside `folder` (Linux; see readonly.py)."""
-    return args if IS_WINDOWS else [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), str(folder), *args]
+@contextmanager
+def _nobody_writes(path):
+    held = []
+    try:
+        for p in _files_of(path) if IS_WINDOWS else ():
+            hold = winplat.deny_writes(p)
+            try:
+                hold.__enter__()
+                held.append(hold)
+            except OSError:  # another program has it open for writing already, or it is no file: the engine only reads, as before
+                pass
+        yield
+    finally:
+        for hold in held:
+            hold.__exit__(None, None, None)
+
+
+def _files_of(evidence):
+    from .. import disk
+    try:
+        return disk.parts(evidence)
+    except (OSError, ValueError):  # not readable: the engine will say so
+        return [str(evidence)]
+
+
+def writes_only_in(places, args, evidence=None):
+    """Command line that runs `args` without write access to anything but `places` (a folder, or a list of folders and files), or to
+    anything at all without one. Where the system allows it, the files of the evidence are read-only for it even inside such a folder,
+    and reading them leaves no trace (Linux; see readonly.py)."""
+    if IS_WINDOWS:
+        return args
+    limits = {"writes": [str(p) for p in ([places] if isinstance(places, (str, Path)) else places or [])],
+              "evidence": [os.path.realpath(p) for p in _files_of(evidence)] if evidence else []}
+    held = {*limits["writes"], *map(os.path.dirname, limits["evidence"])}
+    if len(json.dumps(limits, ensure_ascii=False).encode(errors="surrogateescape")) > 120_000:  # longer than an argument can be: an image in very many parts
+        limits["evidence"] = []
+    cmd = _Limited([sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), json.dumps(limits, ensure_ascii=False), *args])
+    cmd.held = held
+    return cmd
+
+
+class _Limited(list):
+    held = ()  # folders on whose disks the command works
+
+
+@contextmanager
+def _in_use(folders):
+    """Their disks cannot be unmounted meanwhile. The engine has its own view of the mounts, so the system would not see it using them and
+    would call a USB stick safe to remove."""
+    fds = []
+    try:
+        for p in folders:
+            try:
+                fds.append(os.open(p, os.O_PATH | os.O_CLOEXEC))
+            except OSError:  # not there: the engine will say so
+                pass
+        yield
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def run(args, timeout=600, env=None, **kw):
@@ -114,10 +174,11 @@ def run(args, timeout=600, env=None, **kw):
     if "input" not in kw:
         kw["stdin"] = subprocess.DEVNULL  # an engine that asks a question must fail, not wait for ever
     env = {**tool_env(), **(env or {})}
-    args = [str(a) for a in args]
+    held, args = getattr(args, "held", ()), [str(a) for a in args]
     if IS_WINDOWS:
         env["CYGWIN"], args = _as_written(args)
-    return subprocess.run(args, capture_output=True, timeout=timeout, env=env, **kw)
+    with _in_use(held):
+        return subprocess.run(args, capture_output=True, timeout=timeout, env=env, **kw)
 
 
 def _as_written(args):

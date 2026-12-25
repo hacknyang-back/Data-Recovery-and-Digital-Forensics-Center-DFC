@@ -15,7 +15,7 @@ LOG_LIMIT = 64 << 20
 def read_path(fs, path, limit=LOG_LIMIT):
     try:
         f = fs.open(path)
-    except OSError:
+    except disk.UNREADABLE:
         return None
     size = min(f.info.meta.size, limit)
     return f.read_random(0, size) if size else b""
@@ -24,7 +24,7 @@ def read_path(fs, path, limit=LOG_LIMIT):
 def list_dir(fs, path):
     try:
         d = fs.open_dir(path)
-    except OSError:
+    except disk.UNREADABLE:
         return []
     return [x.info.name.name.decode(errors="replace") for x in d
             if x.info.name.name not in (b".", b"..") and x.info.meta
@@ -171,12 +171,17 @@ def persistence(fs):
     return items
 
 
-_SUS = re.compile(r"(/tmp/|/dev/shm/|/var/tmp/|curl .*\|\s*(ba)?sh|wget .*\|\s*(ba)?sh|base64 -d|nc -e|bash -i|"
+_SUS = re.compile(r"(/tmp/|/dev/shm/|/var/tmp/|base64 -d|nc -e|bash -i|"
                   r"/dev/tcp/|\.(x|hidden)/|xmrig|miner|history -c|unset HISTFILE|useradd .*-u 0\b|-o -u 0\b|chattr \+i)", re.I)
 
 
+_FETCH, _TO_SHELL = re.compile(r"(curl|wget) ", re.I), re.compile(r"\|\s*(ba)?sh", re.I)
+
+
 def _sus(s):
-    return bool(_SUS.search(s))
+    # "curl ... | sh" in two steps: as one pattern the time grows with the square of the line, and a line can be 64 MB long
+    fetch = _FETCH.search(s)
+    return bool(_SUS.search(s) or fetch and _TO_SHELL.search(s, fetch.end()))
 
 
 def shell_history(fs):
@@ -230,14 +235,15 @@ def analyze(img, offset, year=None, errors=None, limits=None):
     for d in list_dir(fs, "/var/log/journal"):
         for n in list_dir(fs, f"/var/log/journal/{d}"):
             if n.endswith(".journal"):
-                p = f"/var/log/journal/{d}/{n}"
+                p, short = f"/var/log/journal/{d}/{n}", []
                 try:
                     data = read_path(fs, p, limit=256 << 20) or b""
-                    got = journal_entries(data, limit=20000)
+                    got = journal_entries(data, limit=20000, limits=short)
                 except Exception as x:  # damaged journal: named, the others are still read
                     errors.append(f"{p}: {str(x) or type(x).__name__}")
                     continue
                 journals += got
+                limits += [f"{p}: {x}" for x in short]
                 if len(got) == 20000 or len(data) == 256 << 20:
                     limits.append(f"{p}: 저널은 파일마다 처음 20,000개(256 MB)까지만 읽습니다 / journal files are read up to 20,000 entries (256 MB)")
     packages = dpkg_log(fs)
@@ -251,7 +257,7 @@ def analyze(img, offset, year=None, errors=None, limits=None):
     return {"hostname": host, "os_release": (read_path(fs, "/etc/os-release") or b"").decode(errors="replace")[:400],
             "accounts": accounts(fs), "auth": auth, "brute_force": brute_force(auth),
             "persistence": persistence(fs), "history": shell_history(fs), "packages": packages,
-            "journal": journals, "assumptions": assumptions}
+            "journal": shown(sorted(journals, key=lambda e: e["ts"]), limits), "assumptions": assumptions}
 
 
 # ---------------- systemd journal (format: systemd/docs JOURNAL_FILE_FORMAT.md) ----------------
@@ -260,9 +266,16 @@ INCOMPAT_COMPRESSED_XZ, INCOMPAT_COMPRESSED_LZ4, INCOMPAT_KEYED_HASH, INCOMPAT_C
     1, 2, 4, 8, 16
 
 
-def journal_entries(data: bytes, limit=100_000):
+FIELD_LIMIT = 1 << 20  # one value; what is longer is cut
+JOURNAL_LIMIT = 256 << 20  # all values of a file together
+SHOWN_VALUE = 2_000
+SHOWN_LIMIT = 256 << 20  # what the tables of one analysis show, with every value counted as often as it is named
+
+
+def journal_entries(data: bytes, limit=100_000, limits=None):
     """Parse entries -> [{ts, fields}] walking ENTRY objects; compressed DATA payloads are decoded when the codec
-    is available (xz via stdlib, zstd/lz4 if their modules exist) else marked."""
+    is available (xz via stdlib, zstd/lz4 if their modules exist) else marked. A few bytes in the file can stand for
+    gigabytes, compressed or named again and again, so both one value and all of them have a limit; `limits` says when one was met."""
     if data[:8] != b"LPKSHHRH":
         raise ValueError("not a journal file")
     incompat = struct.unpack_from("<I", data, 12)[0]
@@ -270,7 +283,7 @@ def journal_entries(data: bytes, limit=100_000):
     header_size = struct.unpack_from("<Q", data, 88)[0]
     arena = struct.unpack_from("<Q", data, 96)[0]
     end = min(len(data), header_size + arena)
-    out, off = [], header_size
+    out, off, values, total, cut = [], header_size, {}, 0, 0
     while off + 16 <= end and len(out) < limit:
         typ, flags = data[off], data[off + 1]
         size = struct.unpack_from("<Q", data, off + 8)[0]
@@ -285,13 +298,42 @@ def journal_entries(data: bytes, limit=100_000):
                 ref = struct.unpack_from("<I" if compact else "<Q", data, p)[0]
                 if not ref:
                     continue
-                kv = _journal_data(data, ref, compact)
-                if kv and b"=" in kv:
-                    k, v = kv.split(b"=", 1)
-                    fields[k.decode(errors="replace")] = v.decode(errors="replace")
+                if ref not in values:
+                    kv = _journal_data(data, ref, compact)
+                    cut += bool(kv) and len(kv) >= FIELD_LIMIT
+                    total += len(kv or b"")
+                    values[ref] = tuple(x.decode(errors="replace") for x in kv.split(b"=", 1)) if kv and b"=" in kv else None
+                if values[ref]:
+                    k, v = values[ref]
+                    fields[k] = v
+            if total > JOURNAL_LIMIT:
+                if limits is not None:
+                    limits.append(f"저널의 내용이 {JOURNAL_LIMIT >> 20} MB를 넘어 처음 {len(out):,}개까지만 읽었습니다(압축 폭탄일 수 있음) / the entries hold "
+                                  f"more than {JOURNAL_LIMIT >> 20} MB: only the first {len(out):,} were read (possibly a decompression bomb)")
+                break
             out.append({"ts": realtime / 1e6, "ts_us": realtime, "fields": fields})
         off += (size + 7) & ~7
+    if cut and limits is not None:
+        limits.append(f"저널의 긴 값 {cut:,}개는 처음 {FIELD_LIMIT >> 20} MB까지만 읽었습니다 / {cut:,} long values were read up to {FIELD_LIMIT >> 20} MB")
     return out
+
+
+def shown(entries, limits, room=SHOWN_LIMIT):
+    """The first entries that fit. They are stored as text, where one long value that every entry names is there every time: when they
+    do not all fit, long values are cut first."""
+    size = lambda e: sum(len(k) + len(v) for k, v in e["fields"].items())
+    if sum(map(size, entries)) > room:
+        cut = lambda v: v if len(v) <= SHOWN_VALUE else v[:SHOWN_VALUE] + "…"
+        entries = [{**e, "fields": {cut(k): cut(v) for k, v in e["fields"].items()}} for e in entries]
+        limits.append(f"저널의 내용이 {SHOWN_LIMIT >> 20} MB를 넘어 긴 값은 처음 {SHOWN_VALUE:,}자만 표시 / the journal holds more than {SHOWN_LIMIT >> 20} MB: "
+                      f"long values are shown up to {SHOWN_VALUE:,} characters")
+    for i, e in enumerate(entries):
+        room -= size(e)
+        if room < 0:
+            limits.append(f"저널 {len(entries):,}개 중 처음 {i:,}개만 표에 표시(내용이 {SHOWN_LIMIT >> 20} MB를 넘음) / table shows the first {i:,} of "
+                          f"{len(entries):,} journal entries: they hold more than {SHOWN_LIMIT >> 20} MB")
+            return entries[:i]
+    return entries
 
 
 def _journal_data(data, off, compact):
@@ -303,18 +345,20 @@ def _journal_data(data, off, compact):
     raw = data[payload_off:off + size]
     if flags & 1:  # xz
         import lzma
-        return lzma.decompress(raw)
+        return lzma.LZMADecompressor(memlimit=128 << 20).decompress(raw, max_length=FIELD_LIMIT)
     if flags & 4:  # zstd
         try:
             import zstandard
-            return zstandard.ZstdDecompressor().decompress(raw, max_output_size=1 << 20)
+            return zstandard.ZstdDecompressor(max_window_size=128 << 20).stream_reader(raw).read(FIELD_LIMIT)
         except ImportError:
             return b"_COMPRESSED=zstd"
     if flags & 2:  # lz4: 8-byte size prefix + block
         try:
             import lz4.block
             n = struct.unpack_from("<Q", raw, 0)[0]
+            if n > FIELD_LIMIT:
+                return b"_COMPRESSED=lz4"
             return lz4.block.decompress(raw[8:], uncompressed_size=n)
         except ImportError:
             return b"_COMPRESSED=lz4"
-    return bytes(raw)
+    return bytes(raw[:FIELD_LIMIT])

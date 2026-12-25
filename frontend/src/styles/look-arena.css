@@ -1,0 +1,30 @@
+/* Arena on top of the Ember layout. First HSF's own file, then the same rules for DFC's parts: cut corners, slanted buttons, bold italic
+   headings. No colours here. Grades, real/simulated and the protection seal keep their colours, letters and stripes. */
+@import "../vendor/hn/dist/skins/arena.css";
+:root[data-skin="arena"] { --r-s: 0px; --r: 0px; --r-l: 0px; --r-ctl: 0px; --r-card: 0px; --r-chip: 0px; }
+:root[data-skin="arena"] {
+  .phead h1, .panel > .ph h3, .lens > .ph h3, .stat b, .side .brand b { font-style: italic; font-weight: 800; letter-spacing: -.02em; }
+  .phead h1 { font-size: 28px; }
+  .panel > .ph h3 { font-size: 16px; }
+  .panel, .lens, .ctx-pop, .palette, .dock .card, .say .bubble, .learn, .simframe, .looks-pop { border-radius: 0 var(--hn-cut) 0 var(--hn-cut); corner-shape: bevel; }
+  .btn, .in, .search-btn, .ctx, .iconbtn { border-radius: 0 calc(var(--hn-cut) * .6) 0 calc(var(--hn-cut) * .6); corner-shape: bevel; }
+  .stat { position: relative; padding-left: 20px; border-radius: 0 var(--hn-cut) 0 0; }
+  .stat:not([style*="box-shadow"])::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hn-line-strong); }
+  .side nav a, .side .tile, .prov, .thumb, .seal, .steps > div, .prose code, .side nav a .st, .ctx-pop button.item, .palette a, textarea.in { border-radius: 0; }
+  .side nav a.on { clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  .side nav a.on::before { left: 0; top: 0; bottom: 0; width: 12px; border-radius: 0; } /* the slant leaves a strip of it */
+  .side nav a.on { padding-left: 18px; --nav-sim: #DCCBFF; }
+  .side nav a:focus-visible { outline-offset: -4px; }
+  .tabs { gap: 0; }
+  .tabs button { padding: 0 20px; border-radius: 0; font-weight: 640; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+  .tabs button:focus-visible { outline-offset: -4px; }
+  .tabs button.on:focus-visible { outline-color: var(--hn-on-ink); }
+  .top .seg button.on, .page .seg button.on { background: var(--hn-ink); color: var(--hn-on-ink); }
+  .chip:not(button) { padding: 0 11px; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+  .chip:not(button):focus-visible { outline-offset: -3px; }
+  .grade, .grade.lg, .bar, .meter { border-radius: 0; }
+  .bar { height: 8px; }
+  .bar > i { background-image: repeating-linear-gradient(90deg, transparent 0 9px, var(--surface) 9px 11px); }
+}
+@media (max-width: 980px) { :root[data-skin="arena"] .phead h1 { font-size: 24px; } }
+@media (forced-colors: active) { :root[data-skin="arena"] :is(.panel, .stat) { border: 1px solid CanvasText; } }

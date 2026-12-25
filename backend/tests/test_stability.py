@@ -209,7 +209,8 @@ def test_network_engine_runs_with_the_dfc_tool_environment(monkeypatch):
     monkeypatch.setattr(engines, "require", lambda _id: {"path": "/x/tshark"})
     monkeypatch.setattr(engines, "run", fake_run)
     network._tshark("/x.pcap", "-q")
-    assert seen["args"][:2] == ["/x/tshark", "-n"]
+    at = seen["args"].index("/x/tshark")  # on Linux behind the command that takes its right to write away
+    assert seen["args"][at:at + 2] == ["/x/tshark", "-n"]
 
 
 @pytest.mark.skipif(not __import__("dfc.engines", fromlist=["which"]).which("testdisk"), reason="TestDisk not installed")

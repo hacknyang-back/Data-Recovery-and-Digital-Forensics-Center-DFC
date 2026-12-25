@@ -31,7 +31,8 @@ async function open(browser, state = {}, extra = {}) {
   return page;
 }
 
-// Every screen, in both languages and all four colour modes, with a real disk image and a PCAP
+const LAYOUT = { classic: "classic", ember: "ember", arena: "ember", dense: "classic" };  // what lies below each look
+// Every screen, in both languages and all eight modes, with a real disk image and a PCAP
 async function sweep(browser, [design, theme, lang]) {
   const page = await open(browser, { design, theme, lang, case: S.case, ev: S.disk, learn: "true" });
   for (const a of S.areas) {
@@ -39,12 +40,15 @@ async function sweep(browser, [design, theme, lang]) {
     const name = `${a} ${design}/${theme}/${lang}`;
     if (a === "network") await page.reload();
     await page.go(S.href[a], name);
-    const r = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, text: document.querySelector("main").innerText.trim().length,
+    const r = await page.evaluate(() => ({ nav: ((n) => n.scrollWidth - n.clientWidth)(document.querySelector(".side nav")),
+      flat: [...document.querySelectorAll("textarea")].filter((x) => x.rows > 1 && x.offsetHeight && x.offsetHeight < 45).length, over: document.documentElement.scrollWidth - innerWidth, text: document.querySelector("main").innerText.trim().length,
       head: document.querySelector("main h1, main h2").innerText, lang: document.documentElement.lang, d: { ...document.documentElement.dataset }, win: !!document.querySelector(".win"),
       nameless: [...document.querySelectorAll("button, a[href], input, textarea, select")].filter((e) => e.offsetParent && !(e.innerText?.trim() || e.ariaLabel || e.title || e.placeholder || e.labels?.length || e.querySelector("title"))).map((e) => e.outerHTML.slice(0, 120)) }));
     check(name, r.over <= 1, `${r.over}px wider than the window`);
+    check(name, r.nav <= 0, `the menu can be moved sideways by ${r.nav}px`);
+    check(name, r.flat === 0, `${r.flat} text boxes are one line high`);
     check(name, r.text > 40 && r.head, "empty screen");
-    check(name, r.lang === lang && r.d.theme === theme && r.d.design === design, `wrong mode ${JSON.stringify([r.lang, r.d])}`);
+    check(name, r.lang === lang && r.d.theme === theme && r.d.design === LAYOUT[design] && (r.d.skin ?? "") === (LAYOUT[design] === design ? "" : design), `wrong mode ${JSON.stringify([r.lang, r.d])}`);
     check(name, r.win === S.win, `Windows badge: ${r.win}`);
     check(name, !r.nameless.length, `controls without a name: ${r.nameless.slice(0, 3)}`);
     if (lang === "en") check(name, !/[가-힣]/.test(r.head.replace("화면 시험", "")), `Korean heading: ${r.head}`);
@@ -139,10 +143,27 @@ const FLOWS = {
     check(p.at, (await learn()) > 0, "Learn Mode shows nothing");
     await p.getByRole("button", { name: "EN", exact: true }).click();
     await p.getByRole("button", { name: "Toggle theme" }).click();
-    await p.getByRole("radio", { name: "Ember" }).click();
-    await p.reload();
-    const d = await p.evaluate(() => [document.documentElement.lang, document.documentElement.dataset.theme, document.documentElement.dataset.design]);
-    check(p.at, d.join() === "en,dark,ember", `not kept after a reload: ${d}`);
+    for (const [name, want] of [["Ember", "en,dark,ember,"], ["Arena", "en,dark,ember,arena"], ["One screen", "en,dark,classic,dense"], ["Classic", "en,dark,classic,"]]) {
+      await p.locator(".looks-btn").click();
+      const box = await p.locator(".looks-pop").evaluate((e) => ((r, s) => [r.left - s.left, s.right - r.right])(e.getBoundingClientRect(), e.closest(".side").getBoundingClientRect()));
+      check(p.at, Math.min(...box) >= 0, `the list of looks is cut off: ${box}`);
+      await p.getByRole("radio", { name, exact: true }).click();
+      await p.waitForFunction((n) => document.querySelector(".looks-btn").innerText.trim() === n, name);
+      await p.reload();
+      await p.waitForSelector(".shell");
+      const d = await p.evaluate(() => { const h = document.documentElement; return [h.lang, h.dataset.theme, h.dataset.design, h.dataset.skin ?? ""]; });
+      check(p.at, d.join() === want, `not kept after a reload: ${d}`);
+    }
+    p.expectError = true;  // the file of a look is missing: the page stays, and says so
+    const before = out.problems.length;
+    await p.route(/look-arena.*\.css/, (r) => r.fulfill({ status: 404, body: "" }));
+    await p.locator(".looks-btn").click();
+    await p.getByRole("radio", { name: "Arena", exact: true }).click();
+    await p.locator(".looks-pop [role=alert]").waitFor();
+    out.problems.splice(before);
+    check(p.at, await p.evaluate(() => !document.documentElement.dataset.skin && localStorage.getItem("dfc.design") === "classic"), "a look without its file was worn");
+    await p.keyboard.press("Escape");
+    p.expectError = false;
     await p.keyboard.press("Control+k");
     await p.keyboard.type("Hex");
     await p.keyboard.press("Enter");
@@ -260,7 +281,7 @@ const FLOWS = {
 (async () => {
   const browser = await chromium.launch();
   const only = process.env.DFC_UI_ONLY;  // name of one flow, while working on it
-  const jobs = only ? [] : [["classic", "light", "ko"], ["classic", "dark", "en"], ["ember", "light", "en"], ["ember", "dark", "ko"]].map((m) => () => sweep(browser, m));
+  const jobs = only ? [] : [["classic", "light", "ko"], ["classic", "dark", "en"], ["ember", "light", "en"], ["ember", "dark", "ko"], ["arena", "light", "ko"], ["arena", "dark", "en"], ["dense", "light", "en"], ["dense", "dark", "ko"]].map((m) => () => sweep(browser, m));
   for (const [name, f] of Object.entries(FLOWS)) if (!only || name === only) jobs.push(() => f(browser).catch((e) => bad(name, String(e.message).split("\n").slice(0, 3).join(" "))));
   await Promise.all([0, 1, 2, 3].map(async () => { while (jobs.length) await jobs.shift()().catch((e) => bad("sweep", String(e.message).split("\n")[0])); }));
   await browser.close();

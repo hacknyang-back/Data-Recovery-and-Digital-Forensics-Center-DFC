@@ -19,7 +19,7 @@ class SimulatedBadReader:
     """Lab-only source that fails reads touching the manifest's bad sectors (no real hardware needed)."""
 
     def __init__(self, path, bad):
-        self.f = open(path, "rb")
+        self.f = safety.evidence_file(path)
         self.size = os.path.getsize(path)
         self.bad = [(b["lba"] * SECTOR, (b["lba"] + b["count"]) * SECTOR) for b in bad]
 
@@ -111,9 +111,7 @@ def names_to_disk(folder):
 
 class FileReader:
     def __init__(self, path):
-        safety.unchanged_link(path)
-        # never anything but read-only on the source; O_BINARY because Windows would translate line ends otherwise
-        self.fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        self.fd = safety.open_evidence(path)  # never anything but read-only on the source
         self.size = os.lseek(self.fd, 0, os.SEEK_END)
 
     def pread(self, off, n):

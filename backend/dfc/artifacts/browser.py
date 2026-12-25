@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -15,11 +16,27 @@ from ..engines import adapters
 CHROME_EPOCH = 11644473600
 
 
+QUERY_SECONDS = 120
+
+
+def _temp_copy(data, suffix):
+    fd, p = tempfile.mkstemp(suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:  # all of it or an error: os.write() may store a part and say nothing
+            f.write(data)
+    except OSError:
+        os.unlink(p)
+        raise
+    return p
+
+
 def _open_copy(data):
-    fd, p = tempfile.mkstemp(suffix=".sqlite")
-    os.write(fd, data)
-    os.close(fd)
-    return p, sqlite3.connect(Path(p).as_uri() + "?mode=ro&immutable=1", uri=True)
+    p = _temp_copy(data, ".sqlite")
+    c = sqlite3.connect(Path(p).as_uri() + "?mode=ro&immutable=1", uri=True)
+    c.execute("PRAGMA trusted_schema=OFF")
+    end = time.monotonic() + QUERY_SECONDS  # a crafted database can hold a query that never ends
+    c.set_progress_handler(lambda: time.monotonic() > end, 100_000)
+    return p, c
 
 
 def parse_history(data, source):
@@ -38,7 +55,8 @@ def parse_history(data, source):
                                "typed": (tr & 0xFF) == 1, "source": source, "browser": browser})
             if "downloads" in tables:
                 q = ("SELECT d.target_path, d.start_time, d.total_bytes, d.state, c.url FROM downloads d "
-                     "LEFT JOIN downloads_url_chains c ON c.id=d.id AND c.chain_index=0")
+                     "LEFT JOIN downloads_url_chains c ON c.id=d.id AND c.chain_index=0") if "downloads_url_chains" in tables else \
+                    "SELECT target_path, start_time, total_bytes, state, NULL FROM downloads"
                 for target, t, size, state, url in c.execute(q):
                     downloads.append({"ts": t / 1e6 - CHROME_EPOCH if t else None, "target": target, "size": size,
                                       "url": url, "complete": state == 1, "source": source, "browser": browser})
@@ -130,9 +148,7 @@ def file_metadata(name, data, path_on_disk=None):
         res["ooxml"] = ooxml(data)
     elif low.endswith(".pdf"):
         res["pdf"] = pdf_info(data)
-    fd, p = tempfile.mkstemp(suffix=os.path.splitext(name)[1])
-    os.write(fd, data)
-    os.close(fd)
+    p = _temp_copy(data, os.path.splitext(low)[1] if low.endswith(METADATA_OF) else "")
     try:
         et, cmd = adapters.exiftool(p)
         if et:
@@ -140,6 +156,9 @@ def file_metadata(name, data, path_on_disk=None):
     finally:
         os.unlink(p)
     return res
+
+
+METADATA_OF = (".jpg", ".jpeg", ".tif", ".tiff", ".png", ".heic", ".docx", ".xlsx", ".pptx", ".pdf")
 
 
 def scan_metadata(img, offset, limit=2000, errors=None, limits=None):

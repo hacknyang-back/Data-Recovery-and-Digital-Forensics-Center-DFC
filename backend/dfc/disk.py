@@ -1,6 +1,10 @@
 """Disk/image access on top of The Sleuth Kit (pytsk3). Read-only by construction: images are opened O_RDONLY."""
+import bisect
 import hashlib
 import os
+import re
+import shutil
+import threading
 from pathlib import Path
 
 import pytsk3
@@ -11,17 +15,80 @@ from .jobs import Cancelled
 SECTOR = 512
 
 
+OPEN_FILES = 100  # of one image at a time: a process may have 1,024
+UNREADABLE = (OSError, RuntimeError)  # pytsk3 hands on an error of reading (EwfImg, FileImg) as a RuntimeError
+
+
+class _Files:
+    """The files of one image, open only as far as they are needed, and closed as soon as nobody uses the image any more. So nothing in here may
+    point back to it: until Python looks for such circles, the disk with the evidence could not be unmounted."""
+
+    def __init__(self, paths):
+        self._open, self._lock = {}, threading.Lock()
+        self.parts = [(str(p), os.path.getsize(p)) for p in paths]
+        try:
+            for p, _ in self.parts:  # one that cannot be opened is said now, not in the middle of an analysis
+                self.read(p, 0, 0)
+        except BaseException:
+            self.close()
+            raise
+
+    def read(self, path, offset, size):
+        with self._lock:  # another thread may be closing this very file
+            f = self._open.get(path)
+            if not f:
+                if len(self._open) >= OPEN_FILES:
+                    self._open.pop(next(iter(self._open))).close()
+                f = self._open[path] = safety.evidence_file(path)
+            f.seek(offset)
+            return f.read(size)
+
+    def close(self):
+        with self._lock:
+            while self._open:
+                self._open.popitem()[1].close()
+
+
+class _Part:
+    """One of these files, with what libewf asks of a Python file."""
+
+    def __init__(self, files, path, size):
+        self._files, self.path, self.size, self._at = files, path, size, 0
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        self._at = offset + (0, self._at, self.size)[whence]
+
+    def tell(self):
+        return self._at
+
+    get_offset = tell
+
+    def get_size(self):
+        return self.size
+
+    def read(self, size=-1):
+        b = self._files.read(self.path, self._at, self.size - self._at if size is None or size < 0 else size)
+        self._at += len(b)
+        return b
+
+
 class EwfImg(pytsk3.Img_Info):
     """E01 support: pyewf handle exposed as a TSK image."""
 
     def __init__(self, path):
         import pyewf
-        self._h = pyewf.handle()
-        self._h.open(pyewf.glob(str(path)))
+        self._h, self._files, parts = pyewf.handle(), None, pyewf.glob(str(path))
+        if safety.IS_WINDOWS:
+            self._h.open(parts)
+        else:  # libewf would change their access times
+            self._files = _Files([os.path.realpath(p) for p in parts])
+            self._h.open_file_objects([_Part(self._files, p, size) for p, size in self._files.parts])
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
         self._h.close()
+        if self._files:
+            self._files.close()
 
     def read(self, offset, size):
         self._h.seek(offset)
@@ -32,20 +99,29 @@ class EwfImg(pytsk3.Img_Info):
 
 
 class FileImg(pytsk3.Img_Info):
-    r"""Plain image read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
-    for a raw device and reports a nonsense size."""
+    r"""Plain image, also one in several parts, read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
+    for a raw device and reports a nonsense size. Used on Linux because TSK's own reading changes the access time of the file."""
 
-    def __init__(self, path):
-        self._f = open(path, "rb")
-        self._size = os.fstat(self._f.fileno()).st_size
+    def __init__(self, *paths):
+        self._files, self._size, self._starts = _Files(paths), 0, []
+        for _, size in self._files.parts:
+            self._starts.append(self._size)
+            self._size += size
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
-        self._f.close()
+        self._files.close()
 
     def read(self, offset, size):
-        self._f.seek(offset)
-        return self._f.read(size)
+        got = []
+        for i in range(max(0, bisect.bisect_right(self._starts, offset) - 1), len(self._starts)):
+            if size <= 0:
+                break
+            (p, length), at = self._files.parts[i], offset - self._starts[i]
+            if 0 <= at < length:
+                got.append(self._files.read(p, at, min(size, length - at)))
+                offset, size = offset + len(got[-1]), size - len(got[-1])
+        return got[0] if len(got) == 1 else b"".join(got)
 
     def get_size(self):
         return self._size
@@ -57,22 +133,79 @@ def open_image(path):
     if safety.IS_WINDOWS:
         safety.require_device_access(p)
         if p.startswith("\\\\?\\") and not p.lower().endswith((".e01", ".ex01")):
-            return FileImg(p)
+            return FileImg(*(_raw_parts(p) or [p]))
     if p.lower().endswith((".e01", ".ex01")):
         return EwfImg(p)
+    if not safety.IS_WINDOWS and (parts := _raw_parts(p)):
+        return FileImg(*parts)
     return pytsk3.Img_Info(p)
+
+
+def _raw_parts(p):
+    """The files of a raw image in order: one, or all parts (.001 .002, _001, .aa .ab, .bin with (2).bin, .dmg with .002.dmgpart). None for
+    what only TSK can put together: a device, a virtual disk (VMDK, VHD), AFF. TSK decides whether files belong together: when its
+    size is another one, it reads the image itself."""
+    if not os.path.isfile(p):
+        return None
+    with safety.evidence_file(p) as f:
+        head = f.read(512)
+        f.seek(max(0, os.fstat(f.fileno()).st_size - 512))
+        tail = f.read(512)
+    if head.startswith((b"KDMV", b"COWD", b"# Disk DescriptorFile", b"vhdxfile", b"conectix", b"QFI\xfb", b"AFF", b"EVF")) or b"conectix" in tail:
+        return None
+    files = [p]
+    if m := re.fullmatch(r"(.*[._])(0+1?)", p, re.S):
+        name = lambda i: f"{m[1]}{int(m[2]) + i:0{len(m[2])}d}"
+    elif m := re.fullmatch(r"(.*?)(a{2,3}|A{2,3})", p, re.S):
+        a, n = ord(m[2][0]), len(m[2])
+        name = lambda i: m[1] + "".join(chr(a + i // 26 ** k % 26) for k in reversed(range(n))) if i < 26 ** n else None
+    elif m := re.fullmatch(r"(.*)\.(bin|dmg)", p, re.S | re.I):
+        name = lambda i: f"{m[1]}({i + 1}).{m[2]}" if m[2].lower() == "bin" else f"{m[1]}.{i + 1:03d}.dmgpart"
+    else:
+        name = lambda i: None
+    while (more := name(len(files))) and os.path.isfile(more):
+        files.append(os.path.realpath(more))
+    if p.startswith("\\\\?\\"):  # beyond 260 characters TSK cannot be asked: it takes that prefix for a device
+        return files
+    try:
+        whole = pytsk3.Img_Info(p, pytsk3.TSK_IMG_TYPE_RAW).get_size()
+    except OSError:  # an empty file
+        return files
+    return next((x for x in (files, [p]) if whole == sum(map(os.path.getsize, x))), None)
+
+
+def parts(path):
+    """Every file that belongs to this evidence, itself first: the segments of an E01, the parts of a raw image, the extents that the
+    description of a virtual disk (VMDK) names in its own folder."""
+    p = str(path)
+    if safety.is_block_device(p):
+        return [p]
+    with safety.evidence_file(p) as f:
+        head = f.read(1 << 16)
+    if head.startswith((b"EVF\x09\r\n\xff\x00", b"EVF2\r\n\x81\x00")):
+        import pyewf
+        try:
+            found = pyewf.glob(p)
+        except OSError:  # a name that is no .E01
+            found = []
+        return [p, *(x for x in found if os.path.normcase(x) != os.path.normcase(p))]
+    if head.startswith(b"# Disk DescriptorFile"):
+        names = re.findall(rb'^(?:RW|RDONLY) \d+ \w+ "([^"/\\:]+)"', head, re.M)
+        found = [os.path.join(os.path.dirname(p), n.decode(errors="surrogateescape")) for n in names]
+        return [p, *(x for x in dict.fromkeys(found) if os.path.isfile(x) and x != p)]
+    return _raw_parts(p) or [p]
 
 
 def is_container(path):
     """E01, Ex01, L01, Lx01: a copy in a format of its own, often in several files."""
-    with open(path, "rb") as f:
+    with safety.evidence_file(path) as f:
         return f.read(8) in (b"EVF\x09\r\n\xff\x00", b"EVF2\r\n\x81\x00", b"LVF\x09\r\n\xff\x00", b"LEF2\r\n\x81\x00")
 
 
 def image_kind(path):
     if safety.is_block_device(path):
         return "device"
-    with open(path, "rb") as f:
+    with safety.evidence_file(path) as f:
         head = f.read(8)
     if head.startswith(b"EVF\x09\x0d\x0a\xff\x00"):
         return "e01"
@@ -97,11 +230,10 @@ def image_kind(path):
 
 
 def hash_file(path, algos=("md5", "sha1", "sha256"), progress=None, chunk=4 << 20, should_stop=None, size=None):
-    safety.unchanged_link(path)
     hs = {a: hashlib.new(a) for a in algos}
     total = size or os.path.getsize(path) or 1  # block devices report 0 here; callers pass the evidence size
     done = 0
-    with open(path, "rb") as f:
+    with safety.evidence_file(path) as f:
         while b := f.read(chunk):
             if should_stop and should_stop():
                 raise Cancelled()
@@ -123,7 +255,7 @@ def volumes(img):
     """Partition table via TSK volume system; empty list -> filesystem starts at offset 0."""
     try:
         vs = pytsk3.Volume_Info(img)
-    except OSError:
+    except UNREADABLE:
         return {"scheme": None, "block_size": SECTOR, "partitions": []}
     scheme = {pytsk3.TSK_VS_TYPE_DOS: "MBR", pytsk3.TSK_VS_TYPE_GPT: "GPT"}.get(vs.info.vstype, str(vs.info.vstype))
     parts = []
@@ -146,7 +278,7 @@ def filesystems(img):
             i = fs.info
             entry.update(fs=FS_NAMES.get(int(i.ftype), str(i.ftype)), block_size=i.block_size,
                          block_count=i.block_count, root_inum=i.root_inum)
-        except OSError:
+        except UNREADABLE:
             pass
         out.append(entry)
     return {"volume": vi, "filesystems": out, "size": img.get_size()}
@@ -197,7 +329,7 @@ def _resolve_deleted(fs, f):
         return f
     try:
         m = fs.open_meta(inode=addr)
-    except OSError:
+    except UNREADABLE:
         return f
     if m.info.meta and not m.info.meta.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:
         return _Joined(f, m)
@@ -244,7 +376,7 @@ def walk(fs, limit=WALK_LIMIT, limits=None):
                 seen.add(f.info.meta.addr)
                 try:
                     stack.append((path, f.as_directory()))
-                except OSError:
+                except UNREADABLE:
                     if f.info.meta.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:  # what is left of a deleted folder often cannot be read
                         unread.append(path)
     if unread and limits is not None:
@@ -310,7 +442,8 @@ def deleted_with_recoverability(img, offset):
         reasons = []
         if blocks and need > len(blocks) and "FAT" in FS_NAMES.get(int(fs.info.ftype), ""):
             # FAT zeroes the chain on delete; TSK (and every FAT undeleter) assumes contiguous clusters
-            blocks = list(range(blocks[0], blocks[0] + need))
+            # up to one block past the end of the image: a damaged entry can claim 4 GiB
+            blocks = list(range(blocks[0], min(blocks[0] + need, max(blocks[0], last) + 2)))
             reasons.append("FAT 체인 소실 → 시작 클러스터부터 연속 저장 가정(조각난 파일이면 내용이 섞임) / "
                            "FAT chain lost, contiguity assumed")
         blocks = blocks[:need] if need else blocks
@@ -381,19 +514,29 @@ def _read_blocks(img, fs_offset, bs, blocks, size):
     return data[:size]
 
 
+class Unread(OSError):
+    """The evidence could not be read here. Anything else that goes wrong while saving a file is about the place it is saved to."""
+
+
+def pieces(img, offset, inode, max_bytes=None):
+    """File content by inode, 1 MiB at a time (works for deleted entries whose metadata survives)."""
+    try:
+        f = pytsk3.FS_Info(img, offset=offset).open_meta(inode=inode)
+        size = f.info.meta.size if max_bytes is None else min(max_bytes, f.info.meta.size)
+        off = 0
+        while off < size:
+            chunk = f.read_random(off, min(1 << 20, size - off))
+            if not chunk:
+                break
+            yield chunk
+            off += len(chunk)
+    except (*UNREADABLE, OverflowError) as x:
+        raise Unread(str(x)) from x
+
+
 def read_file(img, offset, inode, path=None, max_bytes=None):
-    """Read file content by inode (works for deleted entries whose metadata survives)."""
-    fs = pytsk3.FS_Info(img, offset=offset)
-    f = fs.open_meta(inode=inode)
-    size = f.info.meta.size if max_bytes is None else min(max_bytes, f.info.meta.size)
-    out, off = bytearray(), 0
-    while off < size:
-        chunk = f.read_random(off, min(1 << 20, size - off))
-        if not chunk:
-            break
-        out += chunk
-        off += len(chunk)
-    return bytes(out)
+    """A whole file in memory, for files whose size is known to be small."""
+    return b"".join(pieces(img, offset, inode, max_bytes))
 
 
 def recover(img, offset, inodes, out_dir, source_path, errors=None):
@@ -405,21 +548,26 @@ def recover(img, offset, inodes, out_dir, source_path, errors=None):
     results = []
     try:
         names = {f.info.meta.addr: p for p, f in walk(fs) if f.info.meta}
-    except OSError:  # no folder tree left: the inodes can still be read, only their names are unknown
+    except UNREADABLE:  # no folder tree left: the inodes can still be read, only their names are unknown
         names = {}
     for ino in inodes:
+        rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
+        dst = safety.safe_join(out_dir, f"{ino}_{rel}")
         try:
-            data = read_file(img, offset, ino)
-        except (OSError, OverflowError) as x:
+            try:
+                claimed, free = fs.open_meta(inode=ino).info.meta.size, shutil.disk_usage(out_dir).free
+            except (*UNREADABLE, OverflowError) as x:
+                raise Unread(str(x)) from x
+            if claimed > free:  # a crafted entry can claim any size: this one is left out, the others still fit
+                raise Unread(f"{claimed:,}바이트라고 적혀 있어 저장할 공간이 모자랍니다(남은 공간 {free:,}바이트) / claims {claimed:,} bytes, only {free:,} are free")
+            _, size, sha, head, tail = safety.save_result(dst, pieces(img, offset, ino), source_path)
+        except Unread as x:
             if errors is None:
                 raise
             errors.append(f"{names.get(ino) or f'inode {ino}'}: {x}"[:300])
             continue
-        rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
-        dst = safety.safe_join(out_dir, f"{ino}_{rel}")
-        safety.write_result(dst, data, source_path)
-        results.append({"inode": ino, "path": names.get(ino), "out": str(dst), "size": len(data),
-                        "sha256": hashlib.sha256(data).hexdigest(), "valid": validate_bytes(rel, data)})
+        results.append({"inode": ino, "path": names.get(ino), "out": str(dst), "size": size,
+                        "sha256": sha, "valid": validate_bytes(rel, head if size <= 1024 else head + tail)})
     return results
 
 
@@ -552,6 +700,6 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
     return {"fs": FS_NAMES.get(int(fs.info.ftype), "?"), "offset": offset, "block_size": bs, "block_count": hi - lo,
             "fs_block_count": bc, "window": [lo, hi], "used_end": used_end,
             "first_block": first + lo, "blocks_per_cell": per, "classes": MAP_CLASSES, "cells": counts,
-            "files": live, "deleted": [{k: d[k] for k in ("path", "inode", "size", "grade", "runs", "reasons",
+            "files": live, "deleted": [{k: d.get(k) for k in ("path", "inode", "size", "grade", "runs", "reasons",
                                                          "deleted", "reallocated", "mtime")} for d in deleted],
             "source": source}
