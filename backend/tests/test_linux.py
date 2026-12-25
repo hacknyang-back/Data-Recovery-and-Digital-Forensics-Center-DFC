@@ -6,6 +6,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -598,6 +600,30 @@ def test_the_name_of_a_disk_that_was_replaced_protects_nothing(tmp_path, undo):
     dev = attach(undo, "-r", img)
     assert safety.registered_disks(dev, 32 << 20) == {Path(dev).name}
     assert safety.registered_disks(dev, 64 << 20) == set() == safety.registered_disks("/dev/not-there", 1)
+
+
+def test_the_disk_a_tool_reads_from_cannot_be_unmounted(tmp_path, undo):
+    """The system did not see the tool use it, called the USB stick safe to remove, and the tool went on reading from it."""
+    img, media, out = tmp_path / "usb.img", tmp_path / "media", tmp_path / "out"
+    media.mkdir()
+    out.mkdir()
+    made("mount", "--bind", str(media), str(media))
+    undo.append(["umount", str(media)])
+    made("mount", "--make-shared", str(media))
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    made("mkfs.ext4", "-q", str(img))
+    mount(undo, attach(undo, img), media / "usb")
+    ev = media / "usb" / "ev.dd"
+    ev.write_bytes(b"evidence")
+    t = threading.Thread(target=lambda: engines.run_on(ev, ["/bin/sh", "-c", "echo up > up; exec sleep 4"], writes=out, cwd=out, timeout=20))
+    t.start()
+    while not (out / "up").exists():
+        time.sleep(0.05)
+    assert "busy" in subprocess.run(["umount", str(ev.parent)], capture_output=True, text=True).stderr
+    t.join()
+    subprocess.run(["umount", str(ev.parent)], check=True)
+    undo.remove(["umount", str(ev.parent)])
 
 
 def test_a_disk_that_is_unmounted_while_a_tool_runs_is_released(tmp_path, undo):

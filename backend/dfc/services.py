@@ -351,7 +351,7 @@ def _pscan(params, ctx):
         try:
             c["preview_files"] = len(disk.list_files(fix, c["offset"]))
             c["opens"] = True
-        except OSError:
+        except disk.UNREADABLE:
             c["opens"] = False
     cross, cmd = None, None
     if engines.detect("testdisk")["available"]:  # independent second opinion from TestDisk (analyze only, no write)
@@ -501,7 +501,7 @@ def walk_noted(fs, errors, limits):
     """disk.walk() for an analysis with other parts: a folder tree that cannot be opened at all is an entry in `errors`."""
     try:
         yield from disk.walk(fs, limits=limits)
-    except OSError as x:
+    except disk.UNREADABLE as x:
         errors.append(f"폴더 목록 / folder tree: {x}")
 
 

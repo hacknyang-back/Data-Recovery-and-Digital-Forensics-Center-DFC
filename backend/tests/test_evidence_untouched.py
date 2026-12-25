@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -186,14 +187,14 @@ def test_a_tool_cannot_write_to_evidence_beside_its_results(tmp_path):
 @pytest.mark.skipif(not landlock(), reason="this kernel has no Landlock")
 @pytest.mark.parametrize("tool", ["photorec", "ddrescue", "ewf_tools"])
 def test_without_a_view_of_its_own_a_tool_still_cannot_reach_other_evidence(tmp_path, monkeypatch, tool):
-    """Ubuntu can forbid the view of its own. The tools then work in an empty folder, or may write to exactly two files."""
+    """Also without the view of its own. The tools work in an empty folder, or may write to exactly two files."""
     src, other, fake = tmp_path / "src.dd", tmp_path / "other.dd", tmp_path / "tool"
     src.write_bytes(b"x" * 5120)
     other.write_bytes(b"other evidence")
     fake.write_text(f"""#!/bin/sh
 echo changed > {other}; echo changed > {src}; rm -f {other} {src}; echo x > {tmp_path}/new
 case {tool} in
-  photorec) mkdir recup.1; echo good > recup.1/f0.txt; echo "<dfxml><fileobject><filename>f0.txt</filename><filesize>5</filesize></fileobject></dfxml>" > recup.1/report.xml;;
+  photorec) mkdir recup.1; echo log > photorec.log; echo good > recup.1/f0.txt; echo "<dfxml><fileobject><filename>f0.txt</filename><filesize>5</filesize></fileobject></dfxml>" > recup.1/report.xml;;
   ddrescue) while [ $# -gt 3 ]; do shift; done; cat "$1" > "$2"; printf '0x0 + 1\n0x0 0x1400 +\n' > "$3";;
   ewf_tools) while [ "$1" != -t ]; do shift; done; echo one > "$2.E01"; echo two > "$2.E02";;
 esac
@@ -201,6 +202,8 @@ esac
     fake.chmod(0o755)
     monkeypatch.setattr(adapters, "require", lambda name: {"path": str(fake), "version": "0"})
     monkeypatch.setattr(engines, "_files_of", lambda e: [])  # no view of its own
+    for n in ("photorec.log", "photorec.1.log"):  # left by a run that found nothing
+        (tmp_path / n).write_text("old")
     for _ in range(2 if tool == "photorec" else 1):
         if tool == "photorec":
             files, _ = adapters.photorec_carve(str(src), tmp_path)
@@ -215,6 +218,7 @@ esac
     assert not list(tmp_path.glob(".dfc-*"))
     if tool == "photorec":
         assert {p.name for p in tmp_path.glob("recup.*")} == {"recup.1", "recup.2"}  # the results of a run before stay
+        assert [(tmp_path / f"photorec{n}.log").read_text() for n in ("", ".1", ".2", ".3")] == ["old", "old", "log\n", "log\n"]
 
 
 @pytest.mark.skipif(not winplat.IS_WINDOWS, reason="Win32 behaviour")
@@ -331,9 +335,48 @@ def test_an_image_in_many_parts(tmp_path, monkeypatch):
     want = b"".join(bytes([i % 251]) * 10 for i in range(700))
     assert img.read(0, 7000) == want and img.read(3995, 20) == want[3995:4015] and img.read(5, 1) == b"\0"
     if not winplat.IS_WINDOWS:
-        assert len(img._open) == 3
+        assert len(img._files._open) == 3
         assert engines.run_on(first, ["/bin/sh", "-c", "echo ran", str(first)], timeout=20).stdout == "ran\n"
     img.close()
+
+
+@linux_only
+@pytest.mark.skipif(not engines.detect("ewf_tools")["available"], reason="ewf-tools not installed")
+def test_an_e01_in_many_segments(tmp_path, monkeypatch):
+    """With more segments than may be open at once libewf opened them by itself, and noted it in each of them."""
+    monkeypatch.setattr(disk, "OPEN_FILES", 2)
+    raw = tmp_path / "raw.dd"
+    raw.write_bytes(os.urandom(5 << 20))
+    subprocess.run(["ewfacquire", "-u", "-q", "-S", "1048576", "-c", "none", "-t", str(tmp_path / "ev"), str(raw)], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+    segments = sorted(tmp_path.glob("ev.E*"))
+    assert len(segments) >= 5
+    for p in segments:
+        forget_reading(p)
+    img = disk.open_image(str(segments[0]))
+    assert img.read(0, 5 << 20) == raw.read_bytes() and len(img._files._open) == 2
+    img.close()
+    assert not notes_reading(tmp_path) or all(os.stat(p).st_atime_ns == LONG_AGO for p in segments)
+
+
+def test_many_threads_read_one_image(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk, "OPEN_FILES", 2)
+    for i in range(12):
+        (tmp_path / f"ev.{i + 1:03d}").write_bytes(bytes([i]) * 1000)
+    paths = [str(tmp_path / f"ev.{i + 1:03d}") for i in range(12)]
+    img, whole = disk.FileImg(*paths), b"".join(bytes([i]) * 1000 for i in range(12))
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(lambda at: img.read(at, 700) == whole[at:at + 700], [i * 37 % 12000 for i in range(4000)]))
+    img.close()
+
+
+@linux_only
+def test_a_part_that_cannot_be_read_is_said_at_once(tmp_path):
+    for n in "12":
+        (tmp_path / f"ev.00{n}").write_bytes(bytes(1000))
+    (tmp_path / "ev.002").chmod(0)
+    if os.geteuid():
+        with pytest.raises(PermissionError):
+            disk.open_image(str(tmp_path / "ev.001"))
 
 
 def test_a_file_that_turns_up_later_is_no_part_of_the_evidence(tmp_path):
@@ -489,6 +532,27 @@ def test_an_unreadable_entry_does_not_end_the_recovery(tmp_path):
     assert len(errors) == 1
 
 
+@pytest.mark.skipif(not (shutil.which("mkfs.ext4") and shutil.which("debugfs")), reason="e2fsprogs not installed")
+def test_a_bad_place_of_the_image_does_not_end_the_recovery(tmp_path):
+    """An image on a failing disk: the files that can be read are still recovered."""
+    img, errors, content = tmp_path / "ev.dd", [], [os.urandom(3 << 20) for _ in range(3)]
+    img.write_bytes(bytes(32 << 20))
+    subprocess.run(["mkfs.ext4", "-q", "-F", str(img)], check=True)
+    for n, b in enumerate(content):
+        (tmp_path / f"f{n}").write_bytes(b)
+        subprocess.run(["debugfs", "-w", "-R", f"write {tmp_path}/f{n} f{n}", str(img)], check=True, capture_output=True)
+    i, bad = disk.open_image(str(img)), img.read_bytes().index(content[1][2 << 20:][:4096])
+    files, read = [f["inode"] for f in disk.list_files(i, 0) if f.get("size") == 3 << 20], i.read
+
+    def failing(at, size):
+        if at <= bad < at + size:
+            raise OSError(5, "Input/output error")
+        return read(at, size)
+    i.read = failing
+    assert [x["inode"] for x in disk.recover(i, 0, files, tmp_path / "out", str(img), errors)] == [files[0], files[2]]
+    assert len(errors) == 1 and len(list((tmp_path / "out").iterdir())) == 2
+
+
 def test_a_file_that_cannot_fit_is_left_out_and_named(tmp_path, monkeypatch):
     img, m = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)
     i = disk.open_image(str(img))
@@ -514,6 +578,10 @@ def test_a_copy_that_was_only_partly_written_is_an_error(monkeypatch):
 
 def test_the_block_map_of_a_file_without_a_time(monkeypatch):
     """The map answered with "internal error" for images whose deleted entries have no times left."""
+    try:
+        engines.run([engines.which("blkls") or sys.executable, "-V"])
+    except OSError:  # Wine cannot start it; the map is then made from the files alone, as without the tool
+        monkeypatch.setattr(engines, "which", lambda name: None)
     img, _ = labfactory.build(labfactory.load_recipe("lab-fat-basic"))
     eid, _ = add(case(), img)
     off = next(f["offset"] for f in c.get(f"/api/evidence/{eid}/fs").json()["filesystems"] if f["fs"])

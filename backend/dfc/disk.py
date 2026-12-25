@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import shutil
+import threading
 from pathlib import Path
 
 import pytsk3
@@ -15,6 +16,59 @@ SECTOR = 512
 
 
 OPEN_FILES = 100  # of one image at a time: a process may have 1,024
+UNREADABLE = (OSError, RuntimeError)  # pytsk3 hands on an error of reading (EwfImg, FileImg) as a RuntimeError
+
+
+class _Files:
+    """The files of one image, open only as far as they are needed."""
+
+    def __init__(self, paths):
+        self._open, self._lock = {}, threading.Lock()
+        self.parts = [_Part(self, p, os.path.getsize(p)) for p in paths]
+        try:
+            for p in self.parts:  # one that cannot be opened is said now, not in the middle of an analysis
+                self.read(p.path, 0, 0)
+        except BaseException:
+            self.close()
+            raise
+
+    def read(self, path, offset, size):
+        with self._lock:  # another thread may be closing this very file
+            f = self._open.get(path)
+            if not f:
+                if len(self._open) >= OPEN_FILES:
+                    self._open.pop(next(iter(self._open))).close()
+                f = self._open[path] = safety.evidence_file(path)
+            f.seek(offset)
+            return f.read(size)
+
+    def close(self):
+        with self._lock:
+            while self._open:
+                self._open.popitem()[1].close()
+
+
+class _Part:
+    """One of these files, with what libewf asks of a Python file."""
+
+    def __init__(self, files, path, size):
+        self._files, self.path, self.size, self._at = files, path, size, 0
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        self._at = offset + (0, self._at, self.size)[whence]
+
+    def tell(self):
+        return self._at
+
+    get_offset = tell
+
+    def get_size(self):
+        return self.size
+
+    def read(self, size=-1):
+        b = self._files.read(self.path, self._at, self.size - self._at if size is None or size < 0 else size)
+        self._at += len(b)
+        return b
 
 
 class EwfImg(pytsk3.Img_Info):
@@ -22,19 +76,18 @@ class EwfImg(pytsk3.Img_Info):
 
     def __init__(self, path):
         import pyewf
-        self._h, self._files = pyewf.handle(), []
-        parts = pyewf.glob(str(path))
-        if safety.IS_WINDOWS or len(parts) > OPEN_FILES:  # libewf opens and closes them as it needs them
+        self._h, self._files, parts = pyewf.handle(), None, pyewf.glob(str(path))
+        if safety.IS_WINDOWS:
             self._h.open(parts)
-        else:
-            self._files = [safety.evidence_file(os.path.realpath(p)) for p in parts]
-            self._h.open_file_objects(self._files)
+        else:  # libewf would change their access times
+            self._files = _Files([os.path.realpath(p) for p in parts])
+            self._h.open_file_objects(self._files.parts)
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
         self._h.close()
-        for f in self._files:
-            f.close()
+        if self._files:
+            self._files.close()
 
     def read(self, offset, size):
         self._h.seek(offset)
@@ -49,38 +102,24 @@ class FileImg(pytsk3.Img_Info):
     for a raw device and reports a nonsense size. Used on Linux because TSK's own reading changes the access time of the file."""
 
     def __init__(self, *paths):
-        self._files, self._size, self._open = [], 0, {}
-        for p in paths:
-            n = os.path.getsize(p)
-            self._files.append((self._size, self._size + n, p))
-            self._size += n
-        self._file(paths[0])
+        self._files, self._size, self._starts = _Files(paths), 0, []
+        for p in self._files.parts:
+            self._starts.append(self._size)
+            self._size += p.size
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
-        while self._open:
-            self._open.popitem()[1].close()
-
-    def _file(self, path):
-        f = self._open.get(path)
-        if not f:
-            if len(self._open) >= OPEN_FILES:
-                self._open.pop(next(iter(self._open))).close()
-            f = self._open[path] = safety.evidence_file(path)
-        return f
+        self._files.close()
 
     def read(self, offset, size):
         got = []
-        first = bisect.bisect_right(self._files, offset, key=lambda x: x[0]) - 1
-        for start, end, path in self._files[max(0, first):]:
+        for i in range(max(0, bisect.bisect_right(self._starts, offset) - 1), len(self._starts)):
             if size <= 0:
                 break
-            if start <= offset < end:
-                f = self._file(path)
-                f.seek(offset - start)
-                b = f.read(min(size, end - offset))
-                got.append(b)
-                offset, size = offset + len(b), size - len(b)
+            p, at = self._files.parts[i], offset - self._starts[i]
+            if 0 <= at < p.size:
+                got.append(self._files.read(p.path, at, min(size, p.size - at)))
+                offset, size = offset + len(got[-1]), size - len(got[-1])
         return got[0] if len(got) == 1 else b"".join(got)
 
     def get_size(self):
@@ -213,7 +252,7 @@ def volumes(img):
     """Partition table via TSK volume system; empty list -> filesystem starts at offset 0."""
     try:
         vs = pytsk3.Volume_Info(img)
-    except OSError:
+    except UNREADABLE:
         return {"scheme": None, "block_size": SECTOR, "partitions": []}
     scheme = {pytsk3.TSK_VS_TYPE_DOS: "MBR", pytsk3.TSK_VS_TYPE_GPT: "GPT"}.get(vs.info.vstype, str(vs.info.vstype))
     parts = []
@@ -236,7 +275,7 @@ def filesystems(img):
             i = fs.info
             entry.update(fs=FS_NAMES.get(int(i.ftype), str(i.ftype)), block_size=i.block_size,
                          block_count=i.block_count, root_inum=i.root_inum)
-        except OSError:
+        except UNREADABLE:
             pass
         out.append(entry)
     return {"volume": vi, "filesystems": out, "size": img.get_size()}
@@ -287,7 +326,7 @@ def _resolve_deleted(fs, f):
         return f
     try:
         m = fs.open_meta(inode=addr)
-    except OSError:
+    except UNREADABLE:
         return f
     if m.info.meta and not m.info.meta.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:
         return _Joined(f, m)
@@ -334,7 +373,7 @@ def walk(fs, limit=WALK_LIMIT, limits=None):
                 seen.add(f.info.meta.addr)
                 try:
                     stack.append((path, f.as_directory()))
-                except OSError:
+                except UNREADABLE:
                     if f.info.meta.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:  # what is left of a deleted folder often cannot be read
                         unread.append(path)
     if unread and limits is not None:
@@ -488,7 +527,7 @@ def pieces(img, offset, inode, max_bytes=None):
                 break
             yield chunk
             off += len(chunk)
-    except (OSError, OverflowError) as x:
+    except (*UNREADABLE, OverflowError) as x:
         raise Unread(str(x)) from x
 
 
@@ -506,7 +545,7 @@ def recover(img, offset, inodes, out_dir, source_path, errors=None):
     results = []
     try:
         names = {f.info.meta.addr: p for p, f in walk(fs) if f.info.meta}
-    except OSError:  # no folder tree left: the inodes can still be read, only their names are unknown
+    except UNREADABLE:  # no folder tree left: the inodes can still be read, only their names are unknown
         names = {}
     for ino in inodes:
         rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
@@ -514,7 +553,7 @@ def recover(img, offset, inodes, out_dir, source_path, errors=None):
         try:
             try:
                 claimed, free = fs.open_meta(inode=ino).info.meta.size, shutil.disk_usage(out_dir).free
-            except (OSError, OverflowError) as x:
+            except (*UNREADABLE, OverflowError) as x:
                 raise Unread(str(x)) from x
             if claimed > free:  # a crafted entry can claim any size: this one is left out, the others still fit
                 raise Unread(f"{claimed:,}바이트라고 적혀 있어 저장할 공간이 모자랍니다(남은 공간 {free:,}바이트) / claims {claimed:,} bytes, only {free:,} are free")

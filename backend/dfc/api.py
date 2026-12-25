@@ -110,7 +110,7 @@ def _ev(eid):
 def _img(e):
     try:
         return disk.open_image(e["path"])
-    except OSError as x:
+    except disk.UNREADABLE as x:
         raise HTTPException(422, f"이미지를 열 수 없음: {x}")
 
 
@@ -223,7 +223,7 @@ def blockmap(eid: int, offset: int = 0, cells: int = 1024, start: int = 0, end: 
     try:
         m = disk.block_map(_img(e), offset, cells, image_path=e["path"] if e["kind"] == "raw" else None,
                            start=start, end=end or None)
-    except OSError as x:
+    except disk.UNREADABLE as x:
         raise HTTPException(422, f"파일시스템을 열 수 없음: {x}")
     if e.get("sha256"):
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +235,7 @@ def blockmap(eid: int, offset: int = 0, cells: int = 1024, start: int = 0, end: 
 def files(eid: int, offset: int = 0, deleted: bool = False):
     try:
         return JSONResponse(disk.list_files(_img(_ev(eid)), offset, deleted))  # plain data: skip the slow re-encoding
-    except OSError as x:
+    except disk.UNREADABLE as x:
         raise HTTPException(422, f"파일시스템을 열 수 없음: {x}")
 
 
@@ -243,7 +243,7 @@ def files(eid: int, offset: int = 0, deleted: bool = False):
 def deleted(eid: int, offset: int = 0):
     try:
         return disk.deleted_with_recoverability(_img(_ev(eid)), offset)
-    except OSError as x:
+    except disk.UNREADABLE as x:
         raise HTTPException(422, f"파일시스템을 열 수 없음: {x}")
 
 
@@ -466,7 +466,7 @@ def _timeline(params, ctx):
                 assumed.append(services.fat_time_note(f"{e['label']} · {f['fs']}"))
             try:
                 found = disk.list_files(img, f["offset"], limits=limits)
-            except OSError as x:  # this file system cannot be listed; the others can
+            except disk.UNREADABLE as x:  # this file system cannot be listed; the others can
                 unread.append(f"{f['fs']} @ {f['offset']}: {x}"[:300])
                 continue
             for x in found:

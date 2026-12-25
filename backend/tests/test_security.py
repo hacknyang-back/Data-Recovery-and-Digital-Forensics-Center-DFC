@@ -88,7 +88,9 @@ def test_a_journal_that_names_one_value_again_and_again(monkeypatch):
     limits, big = [], "y" * (1 << 20)
     one = linux.journal_entries(journal([{"MESSAGE": big, "N": str(i)} for i in range(50)]), limits=limits)
     assert len(one) == 50  # in memory it is there once
-    assert 25 < len(linux.shown(one, limits)) < 32 and "MB" in limits[-1]
+    table = linux.shown(one, limits, 32 << 20)
+    assert len(table) == 50 and len(table[0]["fields"]["MESSAGE"]) < 3000 and "MB" in limits[-1]  # shortened, but all are there
+    assert 0 < len(linux.shown(one, limits, 50_000)) < 50 and "MB" in limits[-1]
     monkeypatch.setattr(linux, "JOURNAL_LIMIT", 10 << 20)
     different = journal([{"MESSAGE": str(i) + big[:1 << 19]} for i in range(40)])
     assert 15 < len(linux.journal_entries(different, limits=limits)) < 25 and "10 MB" in limits[-1]  # what was read until then is kept

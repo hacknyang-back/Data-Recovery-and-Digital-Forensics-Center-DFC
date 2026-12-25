@@ -1,5 +1,7 @@
 """Adapters for external engines (separate processes only). Each returns structured data plus the exact command."""
+import contextlib
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -67,7 +69,9 @@ def _photorec(exe, src, out_dir, work, types, timeout):
                 new[name] = out_dir / f"recup.{first + i}"
                 os.rename(p, new[name])
             if (log := work / "photorec.log").exists():
-                _move_new(log, out_dir / (log.name if not os.path.lexists(out_dir / log.name) else f"photorec.{first}.log"))
+                names = itertools.chain([log.name], (f"photorec.{n}.log" for n in itertools.count(first)))
+                with contextlib.suppress(OSError):  # the results count, not its log
+                    _move_new(log, out_dir / next(n for n in names if not os.path.lexists(out_dir / n)))
     rep = next((p / "report.xml" for p in new.values() if (p / "report.xml").exists()), None)
     if not rep:
         raise RuntimeError(f"PhotoRec produced no report: {r.stderr[-300:]}")

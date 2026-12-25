@@ -136,9 +136,33 @@ def writes_only_in(places, args, evidence=None):
         return args
     limits = {"writes": [str(p) for p in ([places] if isinstance(places, (str, Path)) else places or [])],
               "evidence": [os.path.realpath(p) for p in _files_of(evidence)] if evidence else []}
-    if len(json.dumps(limits)) > 100_000:  # longer than an argument can be: an image in more than a thousand parts
+    held = {*limits["writes"], *map(os.path.dirname, limits["evidence"])}
+    if len(json.dumps(limits, ensure_ascii=False).encode(errors="surrogateescape")) > 120_000:  # longer than an argument can be: an image in very many parts
         limits["evidence"] = []
-    return [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), json.dumps(limits), *args]
+    cmd = _Limited([sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), json.dumps(limits, ensure_ascii=False), *args])
+    cmd.held = held
+    return cmd
+
+
+class _Limited(list):
+    held = ()  # folders on whose disks the command works
+
+
+@contextmanager
+def _in_use(folders):
+    """Their disks cannot be unmounted meanwhile. The engine has its own view of the mounts, so the system would not see it using them and
+    would call a USB stick safe to remove."""
+    fds = []
+    try:
+        for p in folders:
+            try:
+                fds.append(os.open(p, os.O_PATH | os.O_CLOEXEC))
+            except OSError:  # not there: the engine will say so
+                pass
+        yield
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def run(args, timeout=600, env=None, **kw):
@@ -150,10 +174,11 @@ def run(args, timeout=600, env=None, **kw):
     if "input" not in kw:
         kw["stdin"] = subprocess.DEVNULL  # an engine that asks a question must fail, not wait for ever
     env = {**tool_env(), **(env or {})}
-    args = [str(a) for a in args]
+    held, args = getattr(args, "held", ()), [str(a) for a in args]
     if IS_WINDOWS:
         env["CYGWIN"], args = _as_written(args)
-    return subprocess.run(args, capture_output=True, timeout=timeout, env=env, **kw)
+    with _in_use(held):
+        return subprocess.run(args, capture_output=True, timeout=timeout, env=env, **kw)
 
 
 def _as_written(args):
