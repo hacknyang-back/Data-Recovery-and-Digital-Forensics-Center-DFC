@@ -12,3 +12,5 @@
 [data-theme="dark"] {
   --hn-brand: #F2B233; --hn-brand-strong: #E0A020; --hn-brand-soft: #2E2410; --hn-brand-text: #F5C25A; --hn-brand-ring: rgba(242, 178, 51, .45);
 }
+/* The pages of Ember, Arena and One screen and the menu of Classic are too dark for amber-700 (2.3-2.9:1). DFC's own accent-ink there. */
+[data-design="ember"][data-theme="light"], [data-skin="dense"][data-theme="light"], [data-design="classic"][data-theme="light"] .side { --hn-brand: #8A5A00; }

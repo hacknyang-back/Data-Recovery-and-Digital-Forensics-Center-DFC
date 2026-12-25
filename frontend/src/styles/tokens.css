@@ -1,7 +1,7 @@
 /* HackNyang DFC tokens — see docs/DESIGN.md. Both themes are hand-picked, never an automatic inversion. */
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 @import "@fontsource-variable/jetbrains-mono";
-/* HackNyang Shared Foundation 1.0.0 (vendored unchanged by its tools/vendor.py) + DFC's five brand slots */
+/* HackNyang Shared Foundation 1.3.0 (vendored unchanged by its tools/vendor.py) + DFC's five brand slots */
 @import "../vendor/hn/dist/hn-tokens.css";
 @import "../brand/hn-brand.css";
 
@@ -20,12 +20,13 @@
 
   --font-ui: "Pretendard Variable", Pretendard, "Noto Sans CJK KR", "Noto Sans KR", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
-  --r-s: 6px; --r: 10px; --r-l: 14px;
+  --r-s: 6px; --r: 10px; --r-ctl: 8px; --r-card: 12px; --r-chip: 11px;
+  --h-top: 52px;
   --dur: 180ms; --ease: cubic-bezier(.2, .7, .2, 1);
 }
 
-/* Surfaces, text, lines, soft state colours, radii and shadows follow the four HSF modes
-   (<html data-design="ember|classic" data-theme="light|dark">). DFC keeps its own domain colours above:
+/* Surfaces, text, lines, soft state colours, radii and shadows follow the HSF look
+   (<html data-design="ember|classic" data-theme="light|dark">, and data-skin="arena|dense" on top: styles/look-*.css). DFC keeps its own domain colours above:
    amber, recovery grades A–D, real/sim, and the lens, which stays dark in every mode. */
 :root {
   --bg: var(--hn-bg-page); --surface: var(--hn-bg-surface); --surface-2: var(--hn-bg-head); --surface-3: var(--hn-bg-muted);
@@ -36,7 +37,7 @@
   --warn-soft: var(--hn-warn-soft); --warn-ink: var(--hn-warn);
   --shadow-1: var(--hn-shadow-1); --shadow-2: var(--hn-shadow-2);
   --r-l: var(--hn-r-panel);
-  /* side menu: light sidebar in Classic, dark rail in Ember */
+  /* side menu: light sidebar in Classic, dark rail in Ember and Arena, dark frame in One screen */
   --nav-bg: var(--hn-bg-side); --nav-2: var(--hn-bg-hover); --nav-on: var(--hn-bg-active); --nav-line: var(--hn-line);
   --nav-text: var(--hn-text-nav); --nav-dim: var(--hn-text-3); --nav-strong: var(--hn-text); --nav-brand: var(--hn-brand-text);
   --nav-sim: var(--sim-ink);

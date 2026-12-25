@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AREAS, GROUPS, area, areaHref } from "./areas";
 import { Cat } from "./brand/Cat";
 import { Icon } from "./brand/Icons";
+import { LOOKS } from "./look";
 import { fmtBytes, fmtDur, JOB_NAMES, jobAction, jobState, useApi, useCase, useHash, useJob, usePlatform, useSt, useT } from "./lib";
 import Bench from "./pages/Bench";
 import { CasePage, CasesPage, EvidencePage, ReportsPage } from "./pages/CaseViews";
@@ -70,8 +71,7 @@ export default function App() {
           </div>)}
         </nav>
         <div className="foot"><span>v0.4.0</span>
-          <div className="seg" role="radiogroup" aria-label={t("디자인", "Design")}>{(["classic", "ember"] as const).map((d) =>
-            <button key={d} role="radio" aria-checked={st.design === d} className={st.design === d ? "on" : ""} onClick={() => st.setDesign(d)}>{d === "ember" ? "Ember" : "Classic"}</button>)}</div>
+          <Looks />
           <span>by HackNyang</span></div>
       </aside>
       {nav && <div className="overlay" style={{ zIndex: 55, background: "rgba(5,9,14,.4)" }} onClick={() => setNav(false)} />}
@@ -92,6 +92,43 @@ export default function App() {
       {pal && <Palette close={() => setPal(false)} />}
     </div>
   );
+}
+
+/** Choice of the four looks. It stays open while they are tried, and says so when one cannot be loaded. */
+function Looks() {
+  const st = useSt();
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const now = LOOKS.findIndex((l) => l.id === st.design);
+  const close = () => { setOpen(false); box.current?.querySelector("button")?.focus(); };
+  useEffect(() => {
+    if (!open) return;
+    setFailed(false);
+    box.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
+    const f = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    addEventListener("mousedown", f); return () => removeEventListener("mousedown", f);
+  }, [open]);
+  const pick = async (i: number) => { setFailed(false); setFailed(!(await st.setDesign(LOOKS[(i + LOOKS.length) % LOOKS.length].id))); };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); close(); }
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...box.current!.querySelectorAll<HTMLElement>("[role=radio]")], i = (all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length;
+    all[i].focus(); pick(i);
+  };
+  return <div className="looks" ref={box}>
+    <button className="looks-btn" aria-haspopup="dialog" aria-expanded={open} aria-label={`${t("디자인", "Design")}: ${t(...LOOKS[now].name)}`} onClick={() => setOpen(!open)}>
+      <Icon name="layers" size={14} />{t(...LOOKS[now].name)}</button>
+    {open && <div className="looks-pop" role="dialog" aria-label={t("디자인 고르기", "Choose a design")} onKeyDown={keys}>
+      <div role="radiogroup" aria-label={t("디자인", "Design")}>{LOOKS.map((l, i) =>
+        <button key={l.id} role="radio" aria-checked={i === now} aria-label={t(...l.name)} aria-describedby={`look-${l.id}`} tabIndex={i === now ? 0 : -1} onClick={() => pick(i)}>
+          <i className={`thumb ${l.id}`} aria-hidden="true"><i /><i /><i /></i><span><b>{t(...l.name)}</b><small id={`look-${l.id}`}>{t(...l.note)}</small></span></button>)}</div>
+      {failed && <p className="err small" role="alert">{t("디자인 파일을 불러오지 못해 지금 모습을 그대로 둡니다.", "The file of this design could not be loaded. The page stays as it is.")}</p>}
+    </div>}
+  </div>;
 }
 
 /** Case / evidence switcher: the one place that sets what every screen works on. */

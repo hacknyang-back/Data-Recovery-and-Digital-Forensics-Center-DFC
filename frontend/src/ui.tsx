@@ -137,9 +137,10 @@ export function Split({ id, init, min = 220, children, style }: { id: string; in
 const Frag = ({ children }: { children: ReactNode }) => <>{children}</>;
 
 /** Virtualized table: renders only visible rows, so 100k results stay smooth. */
-export function VTable<R>({ rows, cols, rowH = 34, height = 480, onRow, selected, empty }: {
+export function VTable<R>({ rows, cols, rowH: wanted, height = 480, onRow, selected, empty }: {
   rows: R[]; cols: { h: ReactNode; w: string; r: (x: R) => ReactNode; cls?: string }[]; rowH?: number; height?: number | string;
   onRow?: (x: R, i: number) => void; selected?: (x: R) => boolean; empty?: ReactNode }) {
+  const rowH = wanted ?? (useSt().design === "dense" ? 28 : 34);
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [vh, setVh] = useState(600);

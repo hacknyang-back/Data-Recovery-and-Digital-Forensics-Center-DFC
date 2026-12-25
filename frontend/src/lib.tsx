@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./brand/Icons";
+import { type Look, wear, worn } from "./look";
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const r = await fetch(path, {
@@ -84,7 +85,7 @@ export function useJob(id: number | null) {
 
 type Lang = "ko" | "en";
 type State = {
-  lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; design: string; setDesign: (d: string) => void;
+  lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; design: Look; setDesign: (d: Look) => Promise<boolean>;
   learn: boolean; setLearn: (b: boolean) => void;
   caseId: number | null; setCaseId: (n: number | null) => void;
   evId: number | null; setEvId: (n: number | null) => void;
@@ -100,17 +101,24 @@ function persisted<T>(key: string, init: T, store: Storage = localStorage): [T, 
   });
   return [v, (x: T) => { store.setItem("dfc." + key, typeof x === "string" ? x : JSON.stringify(x)); setV(x); }];
 }
+/** Read before the first picture too (main.tsx): dfc.theme, stored plain or, by 0.3.0, as JSON. */
+export const savedTheme = () => (/dark|light/.exec(localStorage.getItem("dfc.theme") ?? "")?.[0] ?? sysTheme());
 const sysTheme = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 export function StateProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = persisted<Lang>("lang", navigator.language.startsWith("ko") ? "ko" : "en");
-  const [theme, setTheme] = persisted("theme", sysTheme());
-  const [design, setDesign] = persisted("design", "classic");
+  const [theme, setTheme] = persisted("theme", savedTheme());
+  const [design, showDesign] = useState(worn);  // a saved look whose file is missing is not the one on the page
+  const setDesign = async (d: Look) => {
+    const ok = await wear(d);
+    if (ok) { localStorage.setItem("dfc.design", d); showDesign(d); }
+    return ok !== false;
+  };
   const [learn, setLearn] = persisted("learn", false);
   const [caseId, setCaseId] = persisted<number | null>("case", null);
   const [evId, setEvId] = persisted<number | null>("ev", null);
   const [tracked, setTracked] = persisted<number[]>("jobs", [], sessionStorage);
   const [bump, setBump] = useState(0);
-  useEffect(() => { const d = document.documentElement.dataset; d.theme = theme; d.design = design; document.documentElement.lang = lang; }, [theme, design, lang]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.lang = lang; }, [theme, lang]);
   const track = (id: number) => setTracked([...tracked.filter((x) => x !== id), id].slice(-6));
   const untrack = (id: number) => setTracked(tracked.filter((x) => x !== id));
   return <Ctx.Provider value={{ lang, setLang, theme, setTheme, design, setDesign, learn, setLearn, caseId, setCaseId, evId, setEvId,

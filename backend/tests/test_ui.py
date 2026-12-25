@@ -93,8 +93,8 @@ def test_screens_in_a_browser(server):
              "events": len(api(f"/api/cases/{cid}/timeline?limit=1000000")), "areas": [a for a, _ in found], "href": {a: h or f"/pro/{a}" for a, h in found}}
     (home / "setup.json").write_text(json.dumps(setup, ensure_ascii=False), encoding="utf-8")
     r = subprocess.run([NODE, str(Path(__file__).with_name("ui_check.cjs")), url, str(home / "setup.json")], capture_output=True, text=True,
-                       encoding="utf-8", env=node_env(), timeout=300)
+                       encoding="utf-8", env=node_env(), timeout=600)
     assert r.returncode == 0, r.stderr[-2000:]
     got = json.loads(r.stdout)
     assert not got["problems"], "\n".join(got["problems"][:40])
-    assert got["pages"] == len(found) * 4 and got["facts"]["concepts"] >= 10
+    assert got["pages"] == len(found) * 8 and got["facts"]["concepts"] >= 10
