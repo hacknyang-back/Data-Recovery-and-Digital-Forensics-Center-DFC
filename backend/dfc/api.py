@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db, disk, edu, engines, jobs, network, safety, services, templates, winplat
+from . import config, db, disk, edu, engines, jobs, network, peer, safety, services, templates, winplat
 
 from contextlib import asynccontextmanager
 
@@ -27,7 +27,24 @@ async def _lifespan(_app):
     yield
 
 
-app = FastAPI(title="HackNyang DFC", version=config.VERSION, lifespan=_lifespan)
+# no /docs and /redoc: those pages load a script from another server into the address that can read every case. /openapi.json stays
+app = FastAPI(title="HackNyang DFC", version=config.VERSION, lifespan=_lifespan, docs_url=None, redoc_url=None)
+
+# The screen needs nothing from elsewhere. Should a name from the evidence ever end up in the page as markup, no script in it runs and
+# nothing can be sent to another server. Styles: the report brings its own.
+_CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+
+
+@app.middleware("http")
+async def protect_answers(request: Request, call_next):
+    r = await call_next(request)
+    r.headers.setdefault("Content-Security-Policy", _CSP)  # a recovered file has a stricter one
+    r.headers.setdefault("X-Content-Type-Options", "nosniff")
+    r.headers.setdefault("Referrer-Policy", "same-origin")
+    if request.scope["path"].startswith("/api/"):
+        r.headers.setdefault("Cache-Control", "no-store")  # case data does not stay in the browser's folder
+    return r
 
 
 _key = None
@@ -55,6 +72,11 @@ async def check_browser_origin(request: Request, call_next):
         allowed = {f"http://{host}"} | (set() if _key else {f"http://{host.partition(':')[0]}:5760"})
         if origin not in allowed:
             return JSONResponse({"detail": "untrusted browser origin"}, status_code=403)
+    # a picture or a frame on some web page can address DFC too, without an Origin: it sees no answer, but would start the work
+    if request.scope["path"].startswith("/api/") and request.headers.get("sec-fetch-site", "none") not in ("same-origin", "none"):
+        return JSONResponse({"detail": "untrusted browser origin"}, status_code=403)
+    if not _key and not peer.may_use(request.client, request.scope.get("server")):
+        return JSONResponse({"detail": "DFC를 켠 계정에서만 쓸 수 있습니다 / only the account that started DFC may use it"}, status_code=403)
     if _key:
         name, key = _key
         given = request.query_params.get("key", "")
@@ -244,7 +266,13 @@ def hexview(eid: int, offset: int = 0, length: int = 512, template: str | None =
 @app.get("/api/evidence/{eid}/search_bytes")
 def search_bytes(eid: int, q: str, hex: bool = False, start: int = 0, limit: int = 50):
     img = _img(_ev(eid))
-    needle = bytes.fromhex(q) if hex else q.encode()
+    try:
+        needle = bytes.fromhex(q) if hex else q.encode()
+    except ValueError:
+        raise HTTPException(400, "16진수가 아닙니다 / not hexadecimal")
+    if not needle:
+        raise HTTPException(400, "찾을 내용이 필요합니다 / nothing to search for")
+    start, limit = max(0, start), max(1, min(limit, 1000))
     size, hits, off, chunk = img.get_size(), [], start, 8 << 20
     while off < size and len(hits) < limit:  # shortcut: synchronous scan; move to a job for >1 GB images
         buf = img.read(off, min(chunk + len(needle), size - off))
@@ -288,6 +316,7 @@ def triage(eid: int):
                 facts.append({"ko": f"SMART 조회 실패(권한 필요할 수 있음): {str(smart['error'])[:120]}", "en": f"SMART query failed (may need permissions): {str(smart['error'])[:120]}"})
             else:
                 facts.append({"ko": "SMART 정상", "en": "SMART OK"})
+    facts += safety.surroundings(e["path"], e["is_device"])
     info = disk.filesystems(_img(e))
     if not info["volume"]["partitions"] and not any(f["fs"] for f in info["filesystems"]):
         steps.append({"do": "partition_scan", "why": {"ko": "파티션 테이블과 파일시스템을 찾지 못함 → 손실 파티션 탐색", "en": "No partition table or file system found → search for lost partitions"}})
@@ -551,14 +580,18 @@ def utc_text(ts):
     return (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=int(ts))).isoformat() + "Z"
 
 
+def as_text(s):
+    """A cell that a spreadsheet program shows and does not run: a file name or a web address of the evidence can start like a formula."""
+    return "'" + s if s and s.lstrip()[:1] in ("=", "+", "-", "@") or s and s[0] in "\t\r\n" else s
+
+
 @app.get("/api/cases/{cid}/timeline.csv")
 def export_csv(cid: int):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts_utc", "source", "type", "description", "evidence"])
     for r in events(cid, limit=-1):
-        w.writerow([utc_text(r["ts"]), r["source"], r["type"],
-                    r["description"], r["evidence_label"]])
+        w.writerow([utc_text(r["ts"]), r["source"], r["type"], as_text(r["description"]), as_text(r["evidence_label"])])
     # an attachment: shown in place, the text would replace the whole screen of DFC
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f"attachment; filename=dfc-case-{cid}-timeline.csv"})

@@ -9,6 +9,7 @@ It stops when the owner closes its stdin (--parent-pipe, used by the desktop win
 the token from <data>/runtime.json (used by stop.ps1), or on Ctrl+C.
 """
 import hmac
+import ipaddress
 import json
 import logging
 import logging.handlers
@@ -163,6 +164,44 @@ def main(port=None, parent_pipe=False):
         runtime_file().unlink(missing_ok=True)
         lock.release()
         return 4
+
+
+def serve():
+    """`python -m dfc serve`, what scripts/run.sh starts: in the foreground, at the configured address, until Ctrl+C."""
+    if not winplat.IS_WINDOWS:
+        os.umask(0o077)
+    try:
+        address = ipaddress.ip_address("127.0.0.1" if config.HOST == "localhost" else config.HOST)
+    except ValueError:
+        return _refuse(f"DFC_HOST에는 이 PC의 IP 주소를 적으세요 / DFC_HOST must be an IP address of this PC: {config.HOST}")
+    if address.is_unspecified:
+        return _refuse("DFC_HOST=0.0.0.0은 모든 네트워크에 사건 자료를 엽니다. 쓸 네트워크의 주소 하나를 적으세요 / "
+                       "this would open the cases to every network: give the one address that is meant")
+    try:
+        config.ensure_dirs()
+        lock = InstanceLock(config.DATA_DIR / "dfc.lock")
+    except AlreadyRunning:
+        return _refuse(f"같은 자료 폴더를 쓰는 DFC가 이미 켜져 있습니다 / another DFC is running with this data folder: {config.DATA_DIR}", 3)
+    except OSError as x:
+        return _refuse(f"자료 폴더를 쓸 수 없습니다 / data folder not writable: {config.DATA_DIR}: {x}", 4)
+    try:
+        _private_temp()
+        import uvicorn
+        from . import api
+        if not address.is_loopback:  # reachable by others: only who has this address with its key gets in
+            key = secrets.token_urlsafe(32)
+            api.require_key(key, config.PORT)
+            print(f"다른 PC에서도 닿는 주소입니다. 아래 주소를 아는 사람만 열 수 있고, 내용은 암호화되지 않습니다 / reachable from other PCs, only with "
+                  f"this address, and not encrypted:\n  http://{config.HOST}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
+        uvicorn.run(api.app, host=config.HOST, port=config.PORT, access_log=address.is_loopback)
+        return 0
+    finally:
+        lock.release()
+
+
+def _refuse(why, code=4):
+    print(why, file=sys.stderr)
+    return code
 
 
 def _serve(sock, lock, log, parent_pipe):

@@ -171,12 +171,17 @@ def persistence(fs):
     return items
 
 
-_SUS = re.compile(r"(/tmp/|/dev/shm/|/var/tmp/|curl .*\|\s*(ba)?sh|wget .*\|\s*(ba)?sh|base64 -d|nc -e|bash -i|"
+_SUS = re.compile(r"(/tmp/|/dev/shm/|/var/tmp/|base64 -d|nc -e|bash -i|"
                   r"/dev/tcp/|\.(x|hidden)/|xmrig|miner|history -c|unset HISTFILE|useradd .*-u 0\b|-o -u 0\b|chattr \+i)", re.I)
 
 
+_FETCH, _TO_SHELL = re.compile(r"(curl|wget) ", re.I), re.compile(r"\|\s*(ba)?sh", re.I)
+
+
 def _sus(s):
-    return bool(_SUS.search(s))
+    # "curl ... | sh" in two steps: as one pattern the time grows with the square of the line, and a line can be 64 MB long
+    fetch = _FETCH.search(s)
+    return bool(_SUS.search(s) or fetch and _TO_SHELL.search(s, fetch.end()))
 
 
 def shell_history(fs):
@@ -260,9 +265,14 @@ INCOMPAT_COMPRESSED_XZ, INCOMPAT_COMPRESSED_LZ4, INCOMPAT_KEYED_HASH, INCOMPAT_C
     1, 2, 4, 8, 16
 
 
+FIELD_LIMIT = 1 << 20  # one value; what is longer is cut
+JOURNAL_LIMIT = 512 << 20  # all values of the entries together
+
+
 def journal_entries(data: bytes, limit=100_000):
     """Parse entries -> [{ts, fields}] walking ENTRY objects; compressed DATA payloads are decoded when the codec
-    is available (xz via stdlib, zstd/lz4 if their modules exist) else marked."""
+    is available (xz via stdlib, zstd/lz4 if their modules exist) else marked. A few bytes in the file can stand for
+    gigabytes, compressed or named again and again, so both one value and all of them have a limit."""
     if data[:8] != b"LPKSHHRH":
         raise ValueError("not a journal file")
     incompat = struct.unpack_from("<I", data, 12)[0]
@@ -270,7 +280,7 @@ def journal_entries(data: bytes, limit=100_000):
     header_size = struct.unpack_from("<Q", data, 88)[0]
     arena = struct.unpack_from("<Q", data, 96)[0]
     end = min(len(data), header_size + arena)
-    out, off = [], header_size
+    out, off, values, total = [], header_size, {}, 0
     while off + 16 <= end and len(out) < limit:
         typ, flags = data[off], data[off + 1]
         size = struct.unpack_from("<Q", data, off + 8)[0]
@@ -285,10 +295,16 @@ def journal_entries(data: bytes, limit=100_000):
                 ref = struct.unpack_from("<I" if compact else "<Q", data, p)[0]
                 if not ref:
                     continue
-                kv = _journal_data(data, ref, compact)
-                if kv and b"=" in kv:
-                    k, v = kv.split(b"=", 1)
-                    fields[k.decode(errors="replace")] = v.decode(errors="replace")
+                if ref not in values:
+                    kv = _journal_data(data, ref, compact)
+                    values[ref] = tuple(x.decode(errors="replace") for x in kv.split(b"=", 1)) if kv and b"=" in kv else None
+                if values[ref]:
+                    k, v = values[ref]
+                    fields[k] = v
+                    total += len(v)
+            if total > JOURNAL_LIMIT:
+                raise ValueError(f"저널의 내용이 {JOURNAL_LIMIT >> 20} MB를 넘어 멈췄습니다(압축 폭탄일 수 있음) / the entries hold more than "
+                                 f"{JOURNAL_LIMIT >> 20} MB, stopped (possibly a decompression bomb)")
             out.append({"ts": realtime / 1e6, "ts_us": realtime, "fields": fields})
         off += (size + 7) & ~7
     return out
@@ -303,18 +319,20 @@ def _journal_data(data, off, compact):
     raw = data[payload_off:off + size]
     if flags & 1:  # xz
         import lzma
-        return lzma.decompress(raw)
+        return lzma.LZMADecompressor(memlimit=128 << 20).decompress(raw, max_length=FIELD_LIMIT)
     if flags & 4:  # zstd
         try:
             import zstandard
-            return zstandard.ZstdDecompressor().decompress(raw, max_output_size=1 << 20)
+            return zstandard.ZstdDecompressor(max_window_size=128 << 20).stream_reader(raw).read(FIELD_LIMIT)
         except ImportError:
             return b"_COMPRESSED=zstd"
     if flags & 2:  # lz4: 8-byte size prefix + block
         try:
             import lz4.block
             n = struct.unpack_from("<Q", raw, 0)[0]
+            if n > FIELD_LIMIT:
+                return b"_COMPRESSED=lz4"
             return lz4.block.decompress(raw[8:], uncompressed_size=n)
         except ImportError:
             return b"_COMPRESSED=lz4"
-    return bytes(raw)
+    return bytes(raw[:FIELD_LIMIT])

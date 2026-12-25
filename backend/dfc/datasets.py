@@ -2,6 +2,7 @@
 import hashlib
 import lzma
 import os
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -78,14 +79,22 @@ def fetch(name):
     if dst.exists():
         return dst
     root().mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_suffix(".part")
+    with tempfile.TemporaryDirectory(prefix=".fetch-", dir=root()) as td:  # under its own name only when it is complete
+        ready = _fetch(name, url, sha, xz, Path(td))
+        (root() / f"{name}.SOURCE.txt").write_text(f"{src}\n{home}\nlicense: {lic}\nurl: {url}\nsha256: {sha}\n",
+                                                    encoding="utf-8")
+        os.replace(ready, dst)
+    return dst
+
+
+def _fetch(name, url, sha, xz, folder):
+    tmp, dst = folder / "download", folder / "ready"
     h = hashlib.sha256()
     with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as out:  # noqa: S310 - fixed URL above
         while b := r.read(4 << 20):  # streamed: memory samples are hundreds of MB
             h.update(b)
             out.write(b)
     if h.hexdigest() != sha:
-        tmp.unlink()
         raise ValueError(f"{name}: hash mismatch {h.hexdigest()} (expected {sha}) — refusing")
     if xz == "zip":
         import zipfile
@@ -96,14 +105,10 @@ def fetch(name):
             with z.open(member) as src, open(dst, "wb") as out:
                 while b := src.read(4 << 20):
                     out.write(b)
-        tmp.unlink()
     elif xz:
         dst.write_bytes(lzma.decompress(tmp.read_bytes()))
-        tmp.unlink()
     else:
-        tmp.rename(dst)
-    (root() / f"{name}.SOURCE.txt").write_text(f"{src}\n{home}\nlicense: {lic}\nurl: {url}\nsha256: {sha}\n",
-                                                encoding="utf-8")
+        return tmp
     return dst
 
 

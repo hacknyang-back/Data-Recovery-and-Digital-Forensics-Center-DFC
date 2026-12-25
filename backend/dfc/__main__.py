@@ -27,8 +27,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     if a.cmd == "serve":
-        import uvicorn
-        uvicorn.run("dfc.api:app", host=config.HOST, port=config.PORT)
+        from . import appserver
+        sys.exit(appserver.serve())
     elif a.cmd == "app":
         from . import appserver
         sys.exit(appserver.main(a.port, a.parent_pipe))
