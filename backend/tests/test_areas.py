@@ -361,6 +361,7 @@ def test_the_easy_wizards_end_with_the_original_files(wizard):
         got = run("recover_deleted", cid, evidence_id=eid, offset=off, inodes=[d["inode"] for d in rows if d["grade"] == "A"])["result"]["files"]
         pictures = {f["sha256"] for f in m["files"] if f["sha256"] in want and f["path"].lower().endswith(tuple(w["types"]))}
         assert pictures and pictures <= {f["sha256"] for f in got}
+    jobs.wait(c.post(f"/api/evidence/{st['evidence_id']}/verify").json()["job"])  # the hash of a new evidence comes from a job of its own
     assert sha(e["path"]) == before == c.get(f"/api/evidence/{st['evidence_id']}").json()["sha256"]
 
 
