@@ -12,7 +12,8 @@
   .stat:not([style*="box-shadow"])::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hn-line-strong); }
   .side nav a, .side .tile, .prov, .thumb, .seal, .steps > div, .prose code, .side nav a .st, .ctx-pop button.item, .palette a, textarea.in { border-radius: 0; }
   .side nav a.on { clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
-  .side nav a.on::before { left: 0; top: 0; bottom: 0; border-radius: 0; }
+  .side nav a.on::before { left: 0; top: 0; bottom: 0; width: 12px; border-radius: 0; } /* the slant leaves a strip of it */
+  .side nav a.on { padding-left: 18px; --nav-sim: #DCCBFF; }
   .side nav a:focus-visible { outline-offset: -4px; }
   .tabs { gap: 0; }
   .tabs button { padding: 0 20px; border-radius: 0; font-weight: 640; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
@@ -20,6 +21,7 @@
   .tabs button.on:focus-visible { outline-color: var(--hn-on-ink); }
   .top .seg button.on, .page .seg button.on { background: var(--hn-ink); color: var(--hn-on-ink); }
   .chip:not(button) { padding: 0 11px; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+  .chip:not(button):focus-visible { outline-offset: -3px; }
   .grade, .grade.lg, .bar, .meter { border-radius: 0; }
   .bar { height: 8px; }
   .bar > i { background-image: repeating-linear-gradient(90deg, transparent 0 9px, var(--surface) 9px 11px); }

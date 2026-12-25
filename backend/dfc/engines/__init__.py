@@ -1,5 +1,6 @@
 """Engine adapter registry: detect presence/version/license; missing engines show install guidance, never vanish."""
 import importlib
+import json
 import os
 import re
 import shutil
@@ -96,30 +97,46 @@ def short_path(path):
 
 def run_on(src, args, writes=None, **kw):
     """run() for an argument list that names the evidence `src`; the caller keeps the real path for provenance. The engine cannot write
-    to the evidence, whatever is in it: a parser of hostile files can have a hole. Linux: it can write in the folder `writes` and
-    nowhere else. Windows: nobody can open the evidence for writing while the engine runs."""
+    to the evidence, whatever is in it: a parser of hostile files can have a hole. Linux: it can write to `writes` (a folder, or a list
+    of folders and files) and nowhere else. Windows: nobody can open the evidence for writing while the engine runs."""
     with short_path(src) as p, _nobody_writes(p):
-        return run(writes_only_in(writes, [p if a == str(src) else a for a in args]), **kw)
+        return run(writes_only_in(writes, [p if a == str(src) else a for a in args], src), **kw)
 
 
 @contextmanager
 def _nobody_writes(path):
-    hold = winplat.deny_writes(path)
+    held = []
     try:
-        hold.__enter__()
-    except OSError:  # another program has it open for writing already, or it is no file: the engine only reads, as before
-        yield
-        return
-    try:
+        for p in _files_of(path) if IS_WINDOWS else ():
+            hold = winplat.deny_writes(p)
+            try:
+                hold.__enter__()
+                held.append(hold)
+            except OSError:  # another program has it open for writing already, or it is no file: the engine only reads, as before
+                pass
         yield
     finally:
-        hold.__exit__(None, None, None)
+        for hold in held:
+            hold.__exit__(None, None, None)
 
 
-def writes_only_in(folder, args):
-    """Command line that runs `args` without write access to anything outside `folder`, or to anything at all without one
-    (Linux; see readonly.py)."""
-    return args if IS_WINDOWS else [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), str(folder or ""), *args]
+def _files_of(evidence):
+    from .. import disk
+    try:
+        return disk.parts(evidence)
+    except (OSError, ValueError):  # not readable: the engine will say so
+        return [str(evidence)]
+
+
+def writes_only_in(places, args, evidence=None):
+    """Command line that runs `args` without write access to anything but `places` (a folder, or a list of folders and files), or to
+    anything at all without one. Where the system allows it, the files of the evidence are read-only for it even inside such a folder,
+    and reading them leaves no trace (Linux; see readonly.py)."""
+    if IS_WINDOWS:
+        return args
+    limits = {"writes": [str(p) for p in ([places] if isinstance(places, (str, Path)) else places or [])],
+              "evidence": [os.path.realpath(p) for p in _files_of(evidence)] if evidence else []}
+    return [sys.executable, "-I", "-S", str(Path(__file__).with_name("readonly.py")), json.dumps(limits), *args]
 
 
 def run(args, timeout=600, env=None, **kw):

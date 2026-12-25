@@ -16,7 +16,7 @@ from .engines import adapters
 
 
 def registered_files():
-    """Every evidence file, with the further parts of an E01 (.E02 ...)."""
+    """Every evidence file, with the further parts of an image (.E02, .002 ...)."""
     return [r["path"] for r in db.q("SELECT path FROM evidence WHERE is_device=0 UNION SELECT path FROM evidence_parts")]
 
 
@@ -72,11 +72,8 @@ def evidence(eid):
 
 
 def _parts(e):
-    """The files of an E01 after the first (.E02 ...). The hash of the evidence is the one of its first file, as `sha256sum` gives it."""
-    if e["kind"] != "e01":
-        return []
-    import pyewf
-    return [p for p in pyewf.glob(e["path"]) if os.path.normcase(p) != os.path.normcase(e["path"])]
+    """The files of an image after the first (.E02, .002 ...). The hash of the evidence is the one of its first file, as `sha256sum` gives it."""
+    return disk.parts(e["path"])[1:] if e["kind"] in ("e01", "raw") else []
 
 
 def _check_parts(e, hashes):
@@ -89,8 +86,8 @@ def _check_parts(e, hashes):
             c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)",
                           [(e["id"], p, n, h) for p, n, h in hashes])
         custody(e["id"], "hash parts", json.dumps({os.path.basename(p): h for p, _, h in hashes}))
-        return True, [f"E01의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
-                      "E01 were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
+        return True, [f"이 증거의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
+                      "evidence were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
     was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known}, {os.path.normcase(p): h for p, _, h in hashes}
     wrong = sorted(os.path.basename(p) for p in was.keys() | now.keys() if was.get(p) != now.get(p))
     return not wrong, [f"등록할 때와 다른 파일: {', '.join(wrong[:20])} / files that differ from when they were registered"] * bool(wrong)
@@ -563,9 +560,9 @@ def _artifacts(params, ctx):
                            f"{p['ImageFileName']} pid={p['PID']} ppid={p['PPID']} {p.get('Args') or ''}", src))
         prov = r.pop("provenance")
     elif kind == "journal":
-        ents = linux.journal_entries(_whole(e["path"]))
-        res["journal"] = ents[:20000]
         res["limits"] = []
+        ents = linux.journal_entries(_whole(e["path"]), limits=res["limits"])
+        res["journal"] = ents[:20000]
         if len(ents) >= 100_000:
             res["limits"].append("저널은 처음 100,000개까지만 읽습니다 / only the first 100,000 journal entries were read")
         if len(ents) > 20000:

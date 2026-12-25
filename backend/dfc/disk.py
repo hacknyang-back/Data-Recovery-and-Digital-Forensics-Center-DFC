@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+import shutil
 from pathlib import Path
 
 import pytsk3
@@ -40,20 +41,31 @@ class EwfImg(pytsk3.Img_Info):
 
 
 class FileImg(pytsk3.Img_Info):
-    r"""Plain image read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
+    r"""Plain image, also one in several parts, read through Python. Used on Windows for \\?\ paths (beyond 260 characters): TSK takes that prefix
     for a raw device and reports a nonsense size. Used on Linux because TSK's own reading changes the access time of the file."""
 
-    def __init__(self, path):
-        self._f = safety.evidence_file(path)
-        self._size = os.fstat(self._f.fileno()).st_size
+    def __init__(self, *paths):
+        self._files, self._size = [], 0
+        for p in paths:
+            f = safety.evidence_file(p)
+            n = os.fstat(f.fileno()).st_size
+            self._files.append((self._size, self._size + n, f))
+            self._size += n
         super().__init__(url="", type=pytsk3.TSK_IMG_TYPE_EXTERNAL)
 
     def close(self):
-        self._f.close()
+        for *_, f in self._files:
+            f.close()
 
     def read(self, offset, size):
-        self._f.seek(offset)
-        return self._f.read(size)
+        got = []
+        for start, end, f in self._files:
+            if start <= offset < end and size > 0:
+                f.seek(offset - start)
+                b = f.read(min(size, end - offset))
+                got.append(b)
+                offset, size = offset + len(b), size - len(b)
+        return got[0] if len(got) == 1 else b"".join(got)
 
     def get_size(self):
         return self._size
@@ -68,21 +80,62 @@ def open_image(path):
             return FileImg(p)
     if p.lower().endswith((".e01", ".ex01")):
         return EwfImg(p)
-    if not safety.IS_WINDOWS and _one_plain_file(p):
-        return FileImg(p)
+    if not safety.IS_WINDOWS and (parts := _raw_parts(p)):
+        return FileImg(*parts)
     return pytsk3.Img_Info(p)
 
 
-def _one_plain_file(p):
-    """False for what only TSK can put together: a device, a virtual disk (VMDK, VHD), AFF, an image in several parts (.001, .aa ...)."""
-    if not os.path.isfile(p) or re.search(r"(\.(0*[01]|asb|dmg|bin)|aa)$", p, re.I):
-        return False
+def _raw_parts(p):
+    """The files of a raw image in order: one, or all parts (.001 .002, _001, .aa .ab, .bin with (2).bin, .dmg with .002.dmgpart). None for
+    what only TSK can put together: a device, a virtual disk (VMDK, VHD), AFF. TSK decides whether files belong together: when its
+    size is another one, it reads the image itself."""
+    if not os.path.isfile(p):
+        return None
     with safety.evidence_file(p) as f:
         head = f.read(512)
         f.seek(max(0, os.fstat(f.fileno()).st_size - 512))
         tail = f.read(512)
-    return not head.startswith((b"KDMV", b"COWD", b"# Disk DescriptorFile", b"vhdxfile", b"conectix", b"QFI\xfb", b"AFF", b"EVF")) \
-        and b"conectix" not in tail
+    if head.startswith((b"KDMV", b"COWD", b"# Disk DescriptorFile", b"vhdxfile", b"conectix", b"QFI\xfb", b"AFF", b"EVF")) or b"conectix" in tail:
+        return None
+    files = [p]
+    if m := re.fullmatch(r"(.*[._])(0+1?)", p, re.S):
+        name = lambda i: f"{m[1]}{int(m[2]) + i:0{len(m[2])}d}"
+    elif m := re.fullmatch(r"(.*?)(a{2,3}|A{2,3})", p, re.S):
+        a, n = ord(m[2][0]), len(m[2])
+        name = lambda i: m[1] + "".join(chr(a + i // 26 ** k % 26) for k in reversed(range(n))) if i < 26 ** n else None
+    elif m := re.fullmatch(r"(.*)\.(bin|dmg)", p, re.S | re.I):
+        name = lambda i: f"{m[1]}({i + 1}).{m[2]}" if m[2].lower() == "bin" else f"{m[1]}.{i + 1:03d}.dmgpart"
+    else:
+        name = lambda i: None
+    while (more := name(len(files))) and os.path.isfile(more):
+        files.append(more)
+    try:
+        whole = pytsk3.Img_Info(p, pytsk3.TSK_IMG_TYPE_RAW).get_size()
+    except OSError:  # an empty file
+        return files
+    return next((x for x in (files, [p]) if whole == sum(map(os.path.getsize, x))), None)
+
+
+def parts(path):
+    """Every file that belongs to this evidence, itself first: the segments of an E01, the parts of a raw image, the extents that the
+    description of a virtual disk (VMDK) names in its own folder."""
+    p = str(path)
+    if safety.is_block_device(p):
+        return [p]
+    with safety.evidence_file(p) as f:
+        head = f.read(1 << 16)
+    if head.startswith((b"EVF\x09\r\n\xff\x00", b"EVF2\r\n\x81\x00")):
+        import pyewf
+        try:
+            found = pyewf.glob(p)
+        except OSError:  # a name that is no .E01
+            found = []
+        return [p, *(x for x in found if os.path.normcase(x) != os.path.normcase(p))]
+    if head.startswith(b"# Disk DescriptorFile"):
+        names = re.findall(rb'^(?:RW|RDONLY) \d+ \w+ "([^"/\\:]+)"', head, re.M)
+        found = [os.path.join(os.path.dirname(p), n.decode(errors="surrogateescape")) for n in names]
+        return [p, *(x for x in dict.fromkeys(found) if os.path.isfile(x) and x != p)]
+    return _raw_parts(p) or [p]
 
 
 def is_container(path):
@@ -443,6 +496,9 @@ def recover(img, offset, inodes, out_dir, source_path, errors=None):
         rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
         dst = safety.safe_join(out_dir, f"{ino}_{rel}")
         try:
+            claimed, free = fs.open_meta(inode=ino).info.meta.size, shutil.disk_usage(out_dir).free
+            if claimed > free:  # a crafted entry can claim any size: this one is left out, the others still fit
+                raise Unread(f"{claimed:,}바이트라고 적혀 있어 저장할 공간이 모자랍니다(남은 공간 {free:,}바이트) / claims {claimed:,} bytes, only {free:,} are free")
             _, size, sha, head, tail = safety.save_result(dst, pieces(img, offset, ino), source_path)
         except Unread as x:
             if errors is None:

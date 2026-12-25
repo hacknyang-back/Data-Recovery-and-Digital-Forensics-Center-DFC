@@ -171,9 +171,9 @@ def serve():
     if not winplat.IS_WINDOWS:
         os.umask(0o077)
     try:
-        address = ipaddress.ip_address("127.0.0.1" if config.HOST == "localhost" else config.HOST)
+        address = ipaddress.IPv4Address("127.0.0.1" if config.HOST == "localhost" else config.HOST)
     except ValueError:
-        return _refuse(f"DFC_HOST에는 이 PC의 IP 주소를 적으세요 / DFC_HOST must be an IP address of this PC: {config.HOST}")
+        return _refuse(f"DFC_HOST에는 이 PC의 IPv4 주소를 적으세요 / DFC_HOST must be an IPv4 address of this PC: {config.HOST}")
     if address.is_unspecified:
         return _refuse("DFC_HOST=0.0.0.0은 모든 네트워크에 사건 자료를 엽니다. 쓸 네트워크의 주소 하나를 적으세요 / "
                        "this would open the cases to every network: give the one address that is meant")
@@ -192,8 +192,8 @@ def serve():
             key = secrets.token_urlsafe(32)
             api.require_key(key, config.PORT)
             print(f"다른 PC에서도 닿는 주소입니다. 아래 주소를 아는 사람만 열 수 있고, 내용은 암호화되지 않습니다 / reachable from other PCs, only with "
-                  f"this address, and not encrypted:\n  http://{config.HOST}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
-        uvicorn.run(api.app, host=config.HOST, port=config.PORT, access_log=address.is_loopback)
+                  f"this address, and not encrypted:\n  http://{address}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
+        uvicorn.run(api.app, host=str(address), port=config.PORT, access_log=address.is_loopback)
         return 0
     finally:
         lock.release()

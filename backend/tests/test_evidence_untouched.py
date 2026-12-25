@@ -2,9 +2,12 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -147,15 +150,74 @@ def test_no_tool_can_write_to_the_evidence(tmp_path):
     out.mkdir()
     r = engines.run_on(ev, ["/bin/sh", "-c", 'echo changed > "$0"; echo x > "$1/result"; echo x > "$2/elsewhere"; true', str(ev), str(out), str(tmp_path)],
                        timeout=20, writes=out)
-    assert ev.read_bytes() == b"evidence" and r.stderr.count("Permission denied") == 2
+    assert ev.read_bytes() == b"evidence" and len(re.findall("Permission denied|Read-only file system", r.stderr)) == 2
     assert (out / "result").exists() and not (tmp_path / "elsewhere").exists()
     engines.run_on(ev, ["/bin/sh", "-c", 'echo changed > "$0"; rm -f "$0"; true', str(ev)], timeout=20)
     assert ev.read_bytes() == b"evidence"
 
 
+def own_view():
+    """Whether this system lets DFC mount the evidence read-only for a tool."""
+    if winplat.IS_WINDOWS:
+        return False
+    with tempfile.NamedTemporaryFile() as f:
+        r = subprocess.run([sys.executable, "-I", "-S", readonly.__file__, json.dumps({"writes": [], "evidence": [f.name]}), "/bin/sh", "-c", 'grep -c "$0" /proc/self/mountinfo', f.name],
+                           capture_output=True, text=True)
+    return r.stdout.strip() == "1"
+
+
+@pytest.mark.skipif(not own_view(), reason="this system does not allow it")
+def test_a_tool_cannot_write_to_evidence_beside_its_results(tmp_path):
+    """Copies of a case lie in one folder: the registered first one beside the next, and the tool may write in that folder. All parts count."""
+    parts = [tmp_path / "ev.001", tmp_path / "ev.002"]
+    for p in parts:
+        p.write_bytes(b"evidence")
+        forget_reading(p)
+    engines.run_on(parts[0], ["/bin/sh", "-c", 'cat "$0" ev.002 > /dev/null; for f in "$0" ev.002; do echo changed > $f; rm -f $f; mv result $f; done; echo x > result; true', str(parts[0])],
+                   timeout=20, writes=tmp_path, cwd=tmp_path)
+    assert (tmp_path / "result").exists()
+    assert [(p.read_bytes() if os.stat(p).st_atime_ns == LONG_AGO else "read") for p in parts] == [b"evidence"] * 2 or not notes_reading(tmp_path)
+    mounts = Path("/proc/self/mountinfo").read_text()
+    assert str(tmp_path) not in mounts  # nothing of it is seen outside the tool
+
+
+@linux_only
+@pytest.mark.skipif(not landlock(), reason="this kernel has no Landlock")
+@pytest.mark.parametrize("tool", ["photorec", "ddrescue", "ewf_tools"])
+def test_without_a_view_of_its_own_a_tool_still_cannot_reach_other_evidence(tmp_path, monkeypatch, tool):
+    """Ubuntu can forbid the view of its own. The tools then work in an empty folder, or may write to exactly two files."""
+    src, other, fake = tmp_path / "src.dd", tmp_path / "other.dd", tmp_path / "tool"
+    src.write_bytes(b"x" * 5120)
+    other.write_bytes(b"other evidence")
+    fake.write_text(f"""#!/bin/sh
+echo changed > {other}; echo changed > {src}; rm -f {other} {src}; echo x > {tmp_path}/new
+case {tool} in
+  photorec) mkdir recup.1; echo good > recup.1/f0.txt; echo "<dfxml><fileobject><filename>f0.txt</filename><filesize>5</filesize></fileobject></dfxml>" > recup.1/report.xml;;
+  ddrescue) while [ $# -gt 3 ]; do shift; done; cat "$1" > "$2"; printf '0x0 + 1\n0x0 0x1400 +\n' > "$3";;
+  ewf_tools) while [ "$1" != -t ]; do shift; done; echo one > "$2.E01"; echo two > "$2.E02";;
+esac
+""")
+    fake.chmod(0o755)
+    monkeypatch.setattr(adapters, "require", lambda name: {"path": str(fake), "version": "0"})
+    monkeypatch.setattr(engines, "_files_of", lambda e: [])  # no view of its own
+    for _ in range(2 if tool == "photorec" else 1):
+        if tool == "photorec":
+            files, _ = adapters.photorec_carve(str(src), tmp_path)
+            assert [Path(f["out"]).read_text() for f in files] == ["good\n"]
+        elif tool == "ddrescue":
+            adapters.ddrescue_image(str(src), tmp_path / "copy.dd")
+            assert (tmp_path / "copy.dd").read_bytes() == src.read_bytes()
+        else:
+            adapters.ewf_acquire(str(src), tmp_path / "copy")
+            assert (tmp_path / "copy.E02").read_text() == "two\n"
+    assert other.read_bytes() == b"other evidence" and src.read_bytes() == b"x" * 5120 and not (tmp_path / "new").exists()
+    assert not list(tmp_path.glob(".dfc-*"))
+    if tool == "photorec":
+        assert {p.name for p in tmp_path.glob("recup.*")} == {"recup.1", "recup.2"}  # the results of a run before stay
+
+
 @pytest.mark.skipif(not winplat.IS_WINDOWS, reason="Win32 behaviour")
 def test_nobody_writes_to_the_evidence_while_a_tool_reads_it(tmp_path):
-    import sys
     ev = tmp_path / "ev.dd"
     ev.write_bytes(b"evidence")
     code = "import sys\ntry: open(sys.argv[1], 'r+b').write(b'changed')\nexcept OSError as x: print(type(x).__name__)"
@@ -234,7 +296,47 @@ def test_the_name_of_a_lab_is_not_a_path(bad):
         labfactory.load_recipe(bad)
 
 
-# ---------------- an E01 in several files ----------------
+# ---------------- an image in several files ----------------
+NAMES = [["a.001", "a.002", "a.003"], ["b.000", "b.001"], ["c_001", "c_002"], ["d_000", "d_001"], ["e.aa", "e.ab"], ["f.AAA", "f.AAB"], ["xaa", "xab"], ["h.01", "h.02"],
+         ["k.dmg", "k.002.dmgpart"], ["l.bin", "l(2).bin"], ["i.1", "i.2"], ["n.0001", "n.0002"], ["paaa", "paab"], ["s.dd", "s.002"], ["one.001"], ["one.bin"]]
+
+
+@pytest.mark.parametrize("names", NAMES, ids=lambda n: n[0])
+def test_an_image_in_parts_is_read_whole(tmp_path, names):
+    """DFC reads the parts itself, so that no trace stays on their disk. It must find the same ones as The Sleuth Kit."""
+    content = [os.urandom(70_000 + i) for i in range(len(names))]
+    for n, b in zip(names, content):
+        (tmp_path / n).write_bytes(b)
+        forget_reading(tmp_path / n)
+    img, tsk = disk.open_image(str(tmp_path / names[0])), disk.pytsk3.Img_Info(str(tmp_path / names[0]))
+    size = tsk.get_size()
+    assert img.get_size() == size
+    if not winplat.IS_WINDOWS and notes_reading(tmp_path):
+        img.read(0, size)
+        assert all(os.stat(tmp_path / n).st_atime_ns == LONG_AGO for n in names)
+    for off, n in ((0, size), (69_990, 20), (size - 5, 5), (size - 5, 50), (size, 10), (70_000, 1)):
+        assert img.read(off, n) == b"".join(content)[:size][off:off + n], (off, n)
+
+
+@pytest.mark.parametrize("kind", ["raw", "vmdk"])
+def test_a_change_in_a_later_file_is_found(tmp_path, kind):
+    """Only ev.001 was hashed: a change in ev.002 passed the check."""
+    if kind == "raw":
+        first, second = tmp_path / "ev.001", tmp_path / "ev.002"
+        first.write_bytes(bytes(1 << 20))
+    else:
+        first, second = tmp_path / "ev.vmdk", tmp_path / "ev-flat.vmdk"
+        first.write_text('# Disk DescriptorFile\nversion=1\ncreateType="monolithicFlat"\nRW 2048 FLAT "ev-flat.vmdk" 0\nRW 1 FLAT "../elsewhere" 0\n')
+    second.write_bytes(bytes(1 << 20))
+    cid = case()
+    eid, _ = add(cid, first)
+    assert run("hash_evidence", cid, eid)["result"]["verify"] is True
+    assert str(second) in services.registered_files()
+    second.write_bytes(bytes((1 << 20) - 1) + b"x")
+    j = run("hash_evidence", cid, eid)
+    assert j["result"]["verify"] is False and second.name in json.dumps(j["result"])
+
+
 def e01(folder):
     raw = folder / "raw.dd"
     raw.write_bytes(os.urandom(3 << 20))
@@ -302,6 +404,17 @@ def test_a_recovered_file_is_not_collected_in_memory(tmp_path):
     tracemalloc.stop()
     assert r[0]["size"] == 96 << 20 and Path(r[0]["out"]).stat().st_size == 96 << 20
     assert peak < 24 << 20, f"{peak >> 20} MiB"
+
+
+def test_a_file_that_cannot_fit_is_left_out_and_named(tmp_path, monkeypatch):
+    img, m = labfactory.build(labfactory.load_recipe("lab-fat-basic"), tmp_path)
+    i = disk.open_image(str(img))
+    off = next(f["offset"] for f in disk.filesystems(i)["filesystems"] if f["fs"])
+    files = sorted((f for f in disk.list_files(i, off) if f.get("size")), key=lambda f: f["size"])
+    small, big, errors = files[0], files[-1], []
+    monkeypatch.setattr(disk.shutil, "disk_usage", lambda p: type("Usage", (), {"free": big["size"] - 1}))
+    r = disk.recover(i, off, [big["inode"], small["inode"]], tmp_path / "out", str(img), errors)
+    assert [x["inode"] for x in r] == [small["inode"]] and len(errors) == 1 and f"{big['size']:,}" in errors[0]
 
 
 def test_a_copy_that_was_only_partly_written_is_an_error(monkeypatch):

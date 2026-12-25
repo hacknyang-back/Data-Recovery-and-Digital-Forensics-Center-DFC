@@ -85,7 +85,7 @@ export function useJob(id: number | null) {
 
 type Lang = "ko" | "en";
 type State = {
-  lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; design: Look; setDesign: (d: Look) => Promise<boolean>;
+  lang: Lang; setLang: (l: Lang) => void; theme: string; setTheme: (t: string) => void; design: Look; setDesign: (d: Look) => Promise<boolean | null>;
   learn: boolean; setLearn: (b: boolean) => void;
   caseId: number | null; setCaseId: (n: number | null) => void;
   evId: number | null; setEvId: (n: number | null) => void;
@@ -111,7 +111,7 @@ export function StateProvider({ children }: { children: ReactNode }) {
   const setDesign = async (d: Look) => {
     const ok = await wear(d);
     if (ok) { localStorage.setItem("dfc.design", d); showDesign(d); }
-    return ok !== false;
+    return ok;
   };
   const [learn, setLearn] = persisted("learn", false);
   const [caseId, setCaseId] = persisted<number | null>("case", null);

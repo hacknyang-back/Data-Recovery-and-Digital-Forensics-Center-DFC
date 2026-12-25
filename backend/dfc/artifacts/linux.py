@@ -235,14 +235,15 @@ def analyze(img, offset, year=None, errors=None, limits=None):
     for d in list_dir(fs, "/var/log/journal"):
         for n in list_dir(fs, f"/var/log/journal/{d}"):
             if n.endswith(".journal"):
-                p = f"/var/log/journal/{d}/{n}"
+                p, short = f"/var/log/journal/{d}/{n}", []
                 try:
                     data = read_path(fs, p, limit=256 << 20) or b""
-                    got = journal_entries(data, limit=20000)
+                    got = journal_entries(data, limit=20000, limits=short)
                 except Exception as x:  # damaged journal: named, the others are still read
                     errors.append(f"{p}: {str(x) or type(x).__name__}")
                     continue
                 journals += got
+                limits += [f"{p}: {x}" for x in short]
                 if len(got) == 20000 or len(data) == 256 << 20:
                     limits.append(f"{p}: 저널은 파일마다 처음 20,000개(256 MB)까지만 읽습니다 / journal files are read up to 20,000 entries (256 MB)")
     packages = dpkg_log(fs)
@@ -269,10 +270,10 @@ FIELD_LIMIT = 1 << 20  # one value; what is longer is cut
 JOURNAL_LIMIT = 512 << 20  # all values of the entries together
 
 
-def journal_entries(data: bytes, limit=100_000):
+def journal_entries(data: bytes, limit=100_000, limits=None):
     """Parse entries -> [{ts, fields}] walking ENTRY objects; compressed DATA payloads are decoded when the codec
     is available (xz via stdlib, zstd/lz4 if their modules exist) else marked. A few bytes in the file can stand for
-    gigabytes, compressed or named again and again, so both one value and all of them have a limit."""
+    gigabytes, compressed or named again and again, so both one value and all of them have a limit; `limits` says when one was met."""
     if data[:8] != b"LPKSHHRH":
         raise ValueError("not a journal file")
     incompat = struct.unpack_from("<I", data, 12)[0]
@@ -280,7 +281,7 @@ def journal_entries(data: bytes, limit=100_000):
     header_size = struct.unpack_from("<Q", data, 88)[0]
     arena = struct.unpack_from("<Q", data, 96)[0]
     end = min(len(data), header_size + arena)
-    out, off, values, total = [], header_size, {}, 0
+    out, off, values, total, cut = [], header_size, {}, 0, 0
     while off + 16 <= end and len(out) < limit:
         typ, flags = data[off], data[off + 1]
         size = struct.unpack_from("<Q", data, off + 8)[0]
@@ -297,16 +298,21 @@ def journal_entries(data: bytes, limit=100_000):
                     continue
                 if ref not in values:
                     kv = _journal_data(data, ref, compact)
+                    cut += bool(kv) and len(kv) >= FIELD_LIMIT
                     values[ref] = tuple(x.decode(errors="replace") for x in kv.split(b"=", 1)) if kv and b"=" in kv else None
                 if values[ref]:
                     k, v = values[ref]
                     fields[k] = v
                     total += len(v)
             if total > JOURNAL_LIMIT:
-                raise ValueError(f"저널의 내용이 {JOURNAL_LIMIT >> 20} MB를 넘어 멈췄습니다(압축 폭탄일 수 있음) / the entries hold more than "
-                                 f"{JOURNAL_LIMIT >> 20} MB, stopped (possibly a decompression bomb)")
+                if limits is not None:
+                    limits.append(f"저널의 내용이 {JOURNAL_LIMIT >> 20} MB를 넘어 처음 {len(out):,}개까지만 읽었습니다(압축 폭탄일 수 있음) / the entries hold "
+                                  f"more than {JOURNAL_LIMIT >> 20} MB: only the first {len(out):,} were read (possibly a decompression bomb)")
+                break
             out.append({"ts": realtime / 1e6, "ts_us": realtime, "fields": fields})
         off += (size + 7) & ~7
+    if cut and limits is not None:
+        limits.append(f"저널의 긴 값 {cut:,}개는 처음 {FIELD_LIMIT >> 20} MB까지만 읽었습니다 / {cut:,} long values were read up to {FIELD_LIMIT >> 20} MB")
     return out
 
 

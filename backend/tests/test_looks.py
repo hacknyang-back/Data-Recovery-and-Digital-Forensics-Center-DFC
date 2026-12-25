@@ -113,6 +113,8 @@ def test_every_text_is_readable(look, theme):
     assert too_weak(t, [("--hn-brand", "--bg"), ("--hn-brand", "--surface"), ("--nav-brand", "--nav-bg")], 3) == []
     side = colours(look, theme, ".side")
     assert too_weak(side, [("--hn-brand", "--nav-bg"), *[("--hn-brand", "--nav-on")] * bool(LOOKS[look][1])], 3) == [], "menu"
+    current = {**t, **colours(look, theme, ".side nav a.on")}
+    assert too_weak(current, [("--nav-sim", "--nav-on")], 4.5) == [], "current menu item"
     top = colours(look, theme, ".top")
     pairs = [(a, b) for a in INK[0] for b in ("--surface", "--surface-2")] + [w for w in WORDS if not re.search("danger|warn", w[0])]
     assert too_weak(top, [*pairs, ("--text", "--surface-3")], 4.5) == [], "top bar"

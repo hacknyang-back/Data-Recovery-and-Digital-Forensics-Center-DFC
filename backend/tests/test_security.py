@@ -49,7 +49,7 @@ def test_carving_ends_when_the_results_outgrow_the_disk(tmp_path, monkeypatch):
     """Headers that share one footer each give a file up to it: 1 MB of evidence can fill any disk with results."""
     img = tmp_path / "ev.dd"
     img.write_bytes((b"\xff\xd8\xff\xe0" + b"\x00" * 508) * 400 + b"\xff\xd9" + bytes(510))
-    monkeypatch.setattr(carve, "_output_limit", lambda size: 4 * size, raising=False)
+    monkeypatch.setattr(carve, "_output_limit", lambda size, out: 4 * size, raising=False)
     cid = case("bomb")
     eid, _ = add(cid, img)
     j = jobs.wait(c.post("/api/jobs", json={"kind": "carve", "case_id": cid, "params": {"evidence_id": eid, "types": ["jpg"]}}).json()["id"])
@@ -58,14 +58,15 @@ def test_carving_ends_when_the_results_outgrow_the_disk(tmp_path, monkeypatch):
     assert j["result"]["limits"]  # and it says that it stopped
 
 
-def test_a_header_of_one_byte_is_refused(tmp_path):
+@pytest.mark.parametrize("header", ["00", "0000"])
+def test_a_header_of_one_byte_is_refused(tmp_path, header):
     img = tmp_path / "ev.dd"
     img.write_bytes(bytes(4096))
     cid = case()
     eid, _ = add(cid, img)
     j = jobs.wait(c.post("/api/jobs", json={"kind": "carve", "case_id": cid, "params": {
-        "evidence_id": eid, "types": [], "custom": [{"name": "x", "header": "00", "footer": "", "max": 100}]}}).json()["id"])
-    assert j["status"] == "failed"
+        "evidence_id": eid, "types": [], "custom": [{"name": "x", "header_hex": header, "max": 100}]}}).json()["id"])
+    assert j["status"] == ("failed" if header == "00" else "done"), j
 
 
 def test_a_compressed_journal_entry_cannot_grow_without_end():
@@ -86,8 +87,9 @@ def test_a_journal_that_names_one_value_again_and_again(monkeypatch):
     big = "y" * (1 << 20)
     one = journal([{"MESSAGE": big, "N": str(i)} for i in range(50)])
     monkeypatch.setattr(linux, "JOURNAL_LIMIT", 10 << 20, raising=False)
-    with pytest.raises(ValueError, match="MB"):
-        linux.journal_entries(one)
+    limits = []
+    assert 5 < len(linux.journal_entries(one, limits=limits)) < 15  # what was read until then is kept
+    assert "MB" in limits[0]
     assert len(linux.journal_entries(journal([{"MESSAGE": "a"}, {"MESSAGE": "a"}]))) == 2
 
 
@@ -244,7 +246,7 @@ def test_a_second_dfc_does_not_touch_the_jobs_of_the_first(server):
     assert "이미 켜져" in second.log.read_text(encoding="utf-8", errors="replace")
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "example.com", "0"])
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "example.com", "0", "::1"])
 def test_dfc_is_never_open_to_every_network(server, host):
     """With DFC_HOST=0.0.0.0 anybody in the network read the cases without a password: a forged Host header was enough."""
     start, _, _ = server
@@ -254,6 +256,15 @@ def test_dfc_is_never_open_to_every_network(server, host):
     except subprocess.TimeoutExpired:
         pytest.fail("it runs")
     assert "DFC_HOST" in p.log.read_text(encoding="utf-8", errors="replace")
+
+
+def test_the_account_that_started_dfc_gets_in(server):
+    start, port, _ = server
+    for host in ("127.0.0.1", "localhost"):
+        p = start(DFC_HOST=host)
+        assert urllib.request.urlopen(f"http://127.0.0.1:{port}/api/cases", timeout=5).status == 200, p.log.read_text()
+        p.terminate()
+        p.wait(20)
 
 
 def own_address():
@@ -296,7 +307,6 @@ def test_another_account_of_this_pc_gets_nothing(server):
     if os.geteuid() != 0 or not shutil.which("setpriv"):
         pytest.skip("needs root, to become somebody else")
     start, port, _ = server
-    # DFC runs as an ordinary account here, the other end once as the same and once as another one
     code = "import urllib.request as u, urllib.error as e\ntry: print(u.urlopen('http://127.0.0.1:%d/api/cases', timeout=5).status)\nexcept e.HTTPError as x: print(x.code)" % port
     start()
 

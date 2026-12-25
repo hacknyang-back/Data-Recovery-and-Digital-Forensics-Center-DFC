@@ -183,7 +183,7 @@ def test_a_confined_engine_can_only_write_in_its_own_folder(tmp_path):
 
 
 def test_without_landlock_the_command_still_runs(tmp_path):
-    code = (f"import sys; sys.argv = ['x', {str(tmp_path)!r}]; import ctypes, runpy\n"
+    code = (f"import sys; sys.argv = ['x', [{str(tmp_path)!r}]]; import ctypes, runpy\n"
             f"m = runpy.run_path({str(READONLY)!r})\n"
             "class Old:\n    def syscall(self, *a): return -1\n"
             "ctypes.CDLL = lambda *a, **k: Old()\n"

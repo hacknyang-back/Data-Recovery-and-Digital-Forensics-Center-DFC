@@ -110,19 +110,21 @@ function Looks() {
     const f = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     addEventListener("mousedown", f); return () => removeEventListener("mousedown", f);
   }, [open]);
-  const pick = async (i: number) => { setFailed(false); setFailed(!(await st.setDesign(LOOKS[(i + LOOKS.length) % LOOKS.length].id))); };
+  const pick = async (i: number) => { setFailed(false); if ((await st.setDesign(LOOKS[i].id)) === false) setFailed(true); };
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); close(); }
+    if (!(e.target as HTMLElement).closest(".looks-pop")) return;
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (!step) return;
     e.preventDefault();
     const all = [...box.current!.querySelectorAll<HTMLElement>("[role=radio]")], i = (all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length;
     all[i].focus(); pick(i);
   };
-  return <div className="looks" ref={box}>
+  const left = (e: React.FocusEvent) => { if (e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false); };
+  return <div className="looks" ref={box} onBlur={left} onKeyDown={open ? keys : undefined}>
     <button className="looks-btn" aria-haspopup="dialog" aria-expanded={open} aria-label={`${t("디자인", "Design")}: ${t(...LOOKS[now].name)}`} onClick={() => setOpen(!open)}>
       <Icon name="layers" size={14} />{t(...LOOKS[now].name)}</button>
-    {open && <div className="looks-pop" role="dialog" aria-label={t("디자인 고르기", "Choose a design")} onKeyDown={keys}>
+    {open && <div className="looks-pop" role="dialog" aria-label={t("디자인 고르기", "Choose a design")}>
       <div role="radiogroup" aria-label={t("디자인", "Design")}>{LOOKS.map((l, i) =>
         <button key={l.id} role="radio" aria-checked={i === now} aria-label={t(...l.name)} aria-describedby={`look-${l.id}`} tabIndex={i === now ? 0 : -1} onClick={() => pick(i)}>
           <i className={`thumb ${l.id}`} aria-hidden="true"><i /><i /><i /></i><span><b>{t(...l.name)}</b><small id={`look-${l.id}`}>{t(...l.note)}</small></span></button>)}</div>
