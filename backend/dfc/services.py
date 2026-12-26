@@ -48,15 +48,14 @@ def add_evidence(case_id, path, label=None):
     if not os.access(p, os.R_OK):
         raise PermissionError(p)
     kind = disk.image_kind(p)
-    if not in_own_folder(p):  # what DFC took out of evidence itself cannot hold DFC's folder
-        safety.refuse_own_data(p, is_dev)
+    unsure = [] if in_own_folder(p) else safety.refuse_own_data(p, is_dev)  # what DFC took out of evidence itself cannot hold DFC's folder
     size = p.stat().st_size if not is_dev else disk.open_image(p).get_size()
     eid = db.ex("INSERT INTO evidence(case_id,label,path,kind,size,is_device,added) VALUES(?,?,?,?,?,?,?)",
                 (case_id, label or p.name, str(p), kind, size, int(is_dev), time.time()))
     if kind in IN_PARTS:  # now, not with their hashes: until those are known a file could turn up and be taken for one of them
         _note_parts(eid, [(q, os.path.getsize(q), "") for q in disk.parts(str(p))[1:]])
     custody(eid, "acquire/register", f"registered {p} ({kind}, {size} bytes)")
-    for n in [*safety.surroundings(p, is_dev), *disk.not_unpacked(p, kind)]:
+    for n in [*unsure, *safety.surroundings(p, is_dev), *disk.not_unpacked(p, kind)]:
         custody(eid, "notice", f"{n['ko']} / {n['en']}")
     db.audit(case_id, "evidence.add", evidence=eid, path=str(p))
     jid = jobs.submit("hash_evidence", {"evidence_id": eid}, case_id)
@@ -149,9 +148,9 @@ def check_integrity(eid, current: dict, parts=True):
 @jobs.kind("hash_evidence", cancellable=True)
 def _hash(params, ctx):
     e = evidence(params["evidence_id"])
-    if not e["sha256"]:  # the first time these files are what is registered; later a difference is the finding
-        as_registered(e)
     try:
+        if not e["sha256"]:  # the first time these files are what is registered; later a difference is the finding
+            as_registered(e)
         files = [e["path"], *_parts(e)]
         sizes = [e["size"], *(os.path.getsize(p) for p in files[1:])]
         total, done, hashes = sum(sizes) or 1, 0, []
@@ -210,14 +209,13 @@ def _carve(params, ctx):
         prov = ctx.works_with({"engine": "DFC carver", "version": config.VERSION, "search": carve.engine_name(),
                                "command": f"carve types={params.get('types') or 'all'}", "input_sha256": e["sha256"]})
         try:
-            res = carve.carve_to_dir(e["path"], out, limits, types=params.get("types"), custom=params.get("custom"),
+            res = carve.carve_to_dir(e["path"], out, limits, record=prov, resumed=not params.get("out_dir"), types=params.get("types"), custom=params.get("custom"),
                                      progress=lambda p: ctx.progress(p, "carving"), should_stop=ctx.should_stop)
         except (safety.SafetyError, ValueError):  # refused before the first byte was read
             raise
         except Exception as x:
             why = f"끝까지 찾지 못했습니다. 그때까지 꺼낸 파일은 완성되지 않은 결과로 폴더에 남아 있습니다 / stopped on the way; what was carved so far is in the folder, marked as not complete: {type(x).__name__}: {x}"
             raise jobs.Incomplete(why, {"files": [], "stats": {}, "out_dir": str(out), "limits": [*limits, why]}) from x
-        prov["completed"] = not (out / carve.UNFINISHED).exists()
     stats = {}
     for r in res:
         stats.setdefault(r["type"], {"count": 0, "valid": 0})
@@ -407,7 +405,10 @@ def _pscan(params, ctx):
     for c in found:  # verify each candidate by actually opening it through an overlay (nothing written)
         # an MBR entry holds 32-bit numbers: a larger partition is read in place, its offset is all the preview needs
         fits = max(c["start_lba"], c["sectors"]) <= 0xFFFFFFFF
-        fix = disk.PatchedImg(img, {0: disk.mbr_with_partition(img, c["start_lba"], c["sectors"])}) if fits else img
+        try:
+            fix = disk.PatchedImg(img, {0: disk.mbr_with_partition(img, c["start_lba"], c["sectors"])}) if fits else img
+        except disk.UNREADABLE:  # the first sector cannot be read
+            fix = img
         try:
             c["preview_files"] = len(disk.list_files(fix, c["offset"]))
             c["opens"] = True
@@ -584,7 +585,8 @@ def _whole(path):
 
 
 def _stoppable(params):
-    e = db.one("SELECT kind FROM evidence WHERE id=?", (params.get("evidence_id"),))  # none: that job fails, and stays in the list
+    n = params.get("evidence_id")  # none, or no number that the database can hold: that job fails, and stays in the list
+    e = db.one("SELECT kind FROM evidence WHERE id=?", (n,)) if isinstance(n, int) and abs(n) < 1 << 63 else None
     return bool(e) and e["kind"] in ("evtx", "registry", "raw", "e01", "device")
 
 

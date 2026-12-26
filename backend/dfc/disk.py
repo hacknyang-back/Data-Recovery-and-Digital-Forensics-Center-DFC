@@ -204,8 +204,11 @@ def not_unpacked(path, kind):
     (A VHD of fixed size is the disk itself with a note at its end: nothing to unpack.)"""
     if kind != "raw" or safety.is_block_device(path):
         return []
-    with safety.evidence_file(path) as f:
-        head = f.read(68)
+    try:
+        with safety.evidence_file(path) as f:
+            head = f.read(68)
+    except OSError:  # moved or unplugged: whoever opens it next says so
+        return []
     name = next((n for magic, n in _VIRTUAL.items() if head.startswith(magic, 64 if n == "VDI" else 0)), None)
     try:
         if not name or abs(open_image(path).get_size() - os.path.getsize(path)) >= SECTOR:  # another size: unpacked. (TSK leaves out a last half sector)

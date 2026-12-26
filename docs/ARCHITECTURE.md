@@ -45,3 +45,8 @@
     one running DFC (`appserver.py`).
 12. **Everything read from evidence has a limit** (2026-12-25): of a value, of a file, of the results compared with the free space. At a limit DFC
     stops, keeps what it has and says what is missing.
+13. **Searching a whole image** (2026-12-27). `carve.py` reads 2 MiB blocks with a few threads and looks for every signature in one pass (YARA, which was
+    already a dependency; without it plain Python gives the same answer). Where a file ends is found by following its structure, within limits. Places
+    that cannot be read are left out and named; the job record says which engine searched and whether it reached the end (`completed`). A carving job
+    that did not finish leaves a marker beside its files, and the next run moves them aside. A Rust module was faster at carving and was not taken:
+    on Linux it would have added a toolchain to the installation. Measurements: `docs/PERFORMANCE_v0.6.0.md`, code: branch `candidate/rust-scan`.

@@ -66,7 +66,7 @@ class Ctx:
 
     def works_with(self, provenance):
         """Recorded before the work begins, so that a job that is cut off also says what did it. Only the end of the job says `completed`."""
-        db.ex("UPDATE jobs SET provenance=?, result=NULL, updated=? WHERE id=?", (json.dumps({**provenance, "completed": False}), time.time(), self.id))
+        db.ex("UPDATE jobs SET provenance=?, result=NULL, updated=? WHERE id=?", (json.dumps(provenance := {**provenance, "completed": False}), time.time(), self.id))
         return provenance
 
     def should_stop(self):

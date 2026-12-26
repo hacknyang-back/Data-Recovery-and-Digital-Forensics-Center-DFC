@@ -334,18 +334,21 @@ class Shown:
 
     def __init__(self, room=SHOWN_LIMIT):
         self.room, self.kept, self.count, self.cutting = room, [], 0, False  # kept: (entry, size)
+        self.until = float("inf")  # the time of the first entry that did not fit: no later one is shown, or the table would have a hole there
 
     def add(self, entries):
         self.count += len(entries)
+        entries = [e for e in entries if e["ts"] < self.until]
         rows = self.kept + self._measured(entries)
         if not self.cutting and sum(n for _, n in rows) > self.room:
             self.cutting = True
             rows = self._measured([e for e, _ in self.kept]) + self._measured(entries)
         rows.sort(key=lambda r: r[0]["ts"])
         room = self.room
-        for i, (_, n) in enumerate(rows):
+        for i, (e, n) in enumerate(rows):
             room -= n
             if room < 0:
+                self.until = e["ts"]
                 del rows[i:]
                 break
         self.kept = rows

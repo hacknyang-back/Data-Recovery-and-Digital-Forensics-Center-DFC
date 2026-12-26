@@ -4,6 +4,7 @@ Both read the source once from front to back in blocks. Where a block cannot be 
 searched, and the places nobody saw are named in `limits`. How this got its shape, with numbers: docs/PERFORMANCE_v0.6.0.md."""
 import hashlib
 import os
+import re
 import shutil
 import threading
 from array import array
@@ -158,30 +159,31 @@ def _blocks(src, work, chunk, extra=0, start=0, should_stop=None):
 
 
 # ---------------- finding headers ----------------
-def _plain_finder(marks, chunk):
+def _plain_finder(marks, chunk, jpeg=()):
     def find(buf):
         hits = []
         for t, what in enumerate(marks):
             i = buf.find(what)
             while i != -1 and i < chunk:
-                if what != SIGNATURES["jpg"][0] or buf[i + 3:i + 4] and buf[i + 3] in JPEG_NEXT:
+                if t not in jpeg or buf[i + 3:i + 4] and buf[i + 3] in JPEG_NEXT:
                     hits.append(i << 8 | t)
                 i = buf.find(what, i + 1)
         return array("Q", sorted(hits))
     return find
 
 
-def _finder(src, marks, chunk):
-    """Every place in a block where one of `marks` stands, in order, as position << 8 | number of the mark. YARA looks for all of them in one
+def _finder(src, marks, chunk, jpeg=()):
+    """Every place in a block where one of `marks` stands, in order, as position << 8 | number of the mark. The marks numbered in `jpeg` only count
+    before a likely marker (a header that a user typed counts as it is). YARA looks for all of them in one
     pass and without holding the interpreter, so blocks are searched side by side."""
-    plain = _plain_finder(marks, chunk)
+    plain = _plain_finder(marks, chunk, jpeg)
     try:
         import yara
     except ImportError:
         return lambda off, n: plain(src(off, n))
     tail = f" ( {' | '.join(f'{b:02X}' for b in JPEG_NEXT)} )"
     rules = yara.compile(source="rule h { strings: %s condition: any of them }" % " ".join(
-        f"$h{i} = {{ {m.hex(' ')}{tail if m == SIGNATURES['jpg'][0] else ''} }}" for i, m in enumerate(marks)))
+        f"$h{i} = {{ {m.hex(' ')}{tail if i in jpeg else ''} }}" for i, m in enumerate(marks)))
 
     def find(off, n):
         buf, hits = src(off, n), []
@@ -234,13 +236,14 @@ class _TooMuch(Exception):
 
 class _Walker:
     """Follows the structure of a file to its end: the footer bytes may also occur inside (the thumbnail in a photo, a picture in a ZIP).
-    Each method returns the end, or None where the structure breaks off. All of them together have one allowance of steps and bytes."""
-    WINDOW = 64 << 10
+    Each method returns the end, or None where the structure breaks off. All of them together have one allowance of steps and bytes.
+    `eoi(lo, hi)` gives the first end mark of a JPEG between two places."""
+    WINDOW, FILL = 64 << 10, 1024
 
-    def __init__(self, src):
+    def __init__(self, src, eoi=None):
         self.src, self.buf, self.at = src, b"", 0
         self.steps, self.bytes = 2_000_000 + src.size // 64, (256 << 20) + 4 * src.size
-        self.eoi = _Next(src, src.size, SIGNATURES["jpg"][1])
+        self.eoi = eoi
 
     def get(self, off, n):
         self.steps -= 1
@@ -258,16 +261,19 @@ class _Walker:
             b = self.get(p, 4)
             if b[0] != 0xFF:
                 return None
-            if b[1] == 0xFF:  # fill byte
-                p += 1
+            if b[1] == 0xFF:  # fill bytes. Erased flash memory is megabytes of them: no file
+                b = self.get(p, self.FILL + 2)
+                if (n := len(b) - len(b.lstrip(b"\xff"))) > self.FILL:
+                    return None
+                p += n - 1
                 continue
             n = b[2] << 8 | b[3]
             if n < 2 or b[1] < 0xC0 or 0xD0 <= b[1] <= 0xD9:
                 return None
             p += 2 + n
             if b[1] == 0xDA:  # the picture data follows, where FF only stands before 00 or a restart marker
-                j = self.eoi.after(p, end)
-                return j and j + 2
+                j = self.eoi(p, end - 1)
+                return None if j is None else j + 2
         return None
 
     def png(self, pos, end):
@@ -314,7 +320,14 @@ class _Walker:
         size, off, directory_end = int.from_bytes(b[12:16], "little"), int.from_bytes(b[16:20], "little"), j
         if off == 0xFFFFFFFF and j >= 76 and (b64 := self.get(j - 76, 56))[:4] == b"PK\x06\x06":  # ZIP64
             size, off, directory_end = int.from_bytes(b64[40:48], "little"), int.from_bytes(b64[48:56], "little"), j - 76
-        return directory_end - size - off, j + 22 + int.from_bytes(b[20:22], "little")
+        directory = directory_end - size
+        start = directory - off
+        if off and start >= 0 and self.get(start, 4) != b"PK\3\4":  # behind a program that unpacks it, places can count from the start of that program
+            entry = self.get(directory, 46)
+            first = start + int.from_bytes(entry[42:46], "little")
+            if entry[:4] == b"PK\1\2" and first < directory and self.get(first, 4) == b"PK\3\4":
+                start = first
+        return start, j + 22 + int.from_bytes(b[20:22], "little")
 
 
 class _Marks:
@@ -369,6 +382,10 @@ class _Marks:
         return a[i - 1] if i and a[i - 1] >= lo else None
 
 
+COPIES = 1000  # places written down for one file
+ZIPS = 200_000  # ends of ZIPs held at once; 50 MB of real ones have no room for as many
+
+
 def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, should_stop=None, start=0, limits=None):
     """Yield carved hits. `read(off, n)` reads the source. custom: [{name, header_hex, footer_hex, max}].
     `copies` of a hit is filled while the search goes on: the other places where the same bytes are."""
@@ -384,15 +401,22 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
     own, names, marks = {c["name"] for c in custom or []}, list(sigs), [s[0] for s in sigs.values()]
     ours = lambda t: t in sigs and t not in own  # noqa: E731
     mark = {}  # footers that are collected on the way, by type, and the headers of PDFs
-    for t in ("pdf", "zip"):
+    for t in ("jpg", "pdf", "zip"):
         if ours(t):
             mark[t] = len(marks)
             marks.append(sigs[t][1])
     footers = {t: _Next(src, size, s[1]) for t, s in sigs.items() if s[1] and t not in mark}
     longest = max(4, *map(len, marks))
-    walker, seen, zips, parsed, zip_end, broken_zip = _Walker(src), {}, {}, 0, 0, None
-    scan = _Marks(((off, hits, off + chunk) for off, hits in _blocks(src, _finder(src, marks, chunk), chunk, longest, start, should_stop)),
-                  len(names), [*mark.values(), *([names.index("pdf")] if "pdf" in mark else [])])
+    first = lambda m, lo, hi: next(scan.between(m, lo, hi), None)  # noqa: E731
+    walker, seen, zips, parsed, zip_end, broken_zip = _Walker(src, lambda lo, hi: first(mark["jpg"], lo, hi)), {}, {}, 0, 0, None
+    crowded = False  # a file was in more places than are written down
+
+    def searched():
+        for off, hits in _blocks(src, _finder(src, marks, chunk, {names.index("jpg")} if ours("jpg") else ()), chunk, longest, start, should_stop):
+            if progress:
+                progress(min(1.0, off / size))
+            yield off, hits, off + chunk
+    scan = _Marks(searched(), len(names), [*mark.values(), *([names.index("pdf")] if "pdf" in mark else [])])
 
     def gave_up(pos):
         nonlocal walker
@@ -408,6 +432,11 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
             for j in scan.between(mark["zip"], max(pos, parsed), end):
                 parsed = j + 1
                 if z := walker.zip(j):
+                    if len(zips) >= ZIPS:
+                        for old in [a for a in zips if a < pos]:
+                            del zips[old]
+                        if len(zips) >= ZIPS:
+                            raise _TooMuch
                     zips.setdefault(*z)
                     if z[0] == pos:
                         break
@@ -444,7 +473,7 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
             except _TooMuch:
                 gave_up(pos)
         if t != "zip":
-            j = footers[t].after(pos + len(hdr), end)
+            j = first(mark["jpg"], pos + len(hdr), end - 1) if t == "jpg" else footers[t].after(pos + len(hdr), end)
             return None if j is None else (j + len(ftr) + extra, False)
         if pos < zip_end:
             return None  # one of the files in the ZIP that was found before
@@ -455,19 +484,20 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
         return min(end, j + 22), False
 
     for pos, k in scan.headers():
-        if should_stop and should_stop():
-            return
-        if progress:
-            progress(min(1.0, pos / size))
         t = names[k]
-        if not (found := extent(pos, t)):
+        found = extent(pos, t)
+        if should_stop and should_stop():  # after the look ahead: where that was cut short, the end is not the end
+            return
+        if not found:
             continue
         end, whole = found
         data = src(pos, end - pos)
         h = hashlib.sha256(data).hexdigest()
         if h in seen:
-            if len(seen[h]) < 1000:
+            if len(seen[h]) < COPIES:
                 seen[h].append(pos)
+            else:
+                crowded = True
             continue
         seen[h] = []
         valid = disk.validate_bytes(f"x.{t}", data)
@@ -478,6 +508,8 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
         yield {"offset": pos, "sector": pos // 512, "type": t, "size": len(data), "sha256": h, "valid": valid, "copies": seen[h], "data": data}
     if progress and not (should_stop and should_stop()):
         progress(1.0)
+    if crowded and limits is not None:
+        limits.append(f"같은 파일이 있는 다른 위치는 파일마다 처음 {COPIES:,}곳까지만 적었습니다 / of the other places of one file only the first {COPIES:,} are listed")
     src.report(limits)
 
 
@@ -488,6 +520,7 @@ def _output_limit(size, out):
 
 
 UNFINISHED = "_UNFINISHED_완성되지_않음.txt"
+LIMITED = "_LIMITED_일부만_꺼냄.txt"  # the search was ended by the limit for results: the job is done, and its files stay where its record says
 _LIST = "--- 이 작업이 쓴 파일 / files written by this job ---"
 _open_folders, _folders = set(), threading.Lock()
 
@@ -508,9 +541,18 @@ def _set_aside(out):
     os.replace(note, old / UNFINISHED)
 
 
-def carve_to_dir(src_path, out_dir, limits=None, **kw):
+def _name_leftovers(out, src_path):
+    """v0.5.2 and before left no note: its files are known by their names."""
+    names = [f.name for f in out.iterdir() if re.fullmatch(r"\d{5}_0x[0-9a-f]+\.\S+", f.name)]
+    if names and not (out / UNFINISHED).exists():
+        safety.write_result(out / UNFINISHED, f"앞의 버전에서 끝나지 않은 작업의 파일입니다 / files of a job that an earlier version did not finish\n\n{_LIST}\n"
+                            .encode() + "".join(f"{n}\n" for n in names).encode(), src_path)
+
+
+def carve_to_dir(src_path, out_dir, limits=None, record=None, resumed=False, **kw):
     """Files are written as they are found. Until the search has reached its end a note lies beside them that says so and names them: it is
-    still there after a failure, a cancelled job or a power cut."""
+    still there after a failure, a cancelled job or a power cut. `record["completed"]` turns True at the end of the source. `resumed`: the folder
+    is that of this one job, so what is in it comes from an attempt that did not reach its end."""
     out = safety.check_output_dir(out_dir, src_path)
     out.mkdir(parents=True, exist_ok=True)
     with _folders:
@@ -518,28 +560,31 @@ def carve_to_dir(src_path, out_dir, limits=None, **kw):
             raise safety.SafetyError(f"다른 작업이 이 폴더에 결과를 쓰고 있습니다 / another job is writing its results to this folder: {out.name}")
         _open_folders.add(out)
     try:
-        return _carve_into(out, src_path, [] if limits is None else limits, kw.pop("should_stop", None), kw)
+        if resumed:
+            _name_leftovers(out, src_path)
+        return _carve_into(out, src_path, [] if limits is None else limits, {} if record is None else record, kw.pop("should_stop", None), kw)
     finally:
         with _folders:
             _open_folders.discard(out)
 
 
-def _carve_into(out, src_path, limits, stop, kw):
+def _carve_into(out, src_path, limits, record, stop, kw):
     _set_aside(out)
     note = safety.write_result(out / UNFINISHED, "이 폴더의 결과는 끝까지 찾은 것이 아닙니다. 작업이 도중에 멈췄거나 아직 돌고 있습니다.\n"
                                f"The results in this folder are not complete: the job stopped on the way or is still running.\n\n{_LIST}\n".encode(), src_path)
     src = source(src_path)
-    results, limit = [], _output_limit(src.size, out)
+    results, limit, cut = [], _output_limit(src.size, out), None
     room = limit
     try:
         with open(note, "a", encoding="utf-8", newline="\n") as names:
             for i, hit in enumerate(carve(src, src.size, limits=limits, should_stop=stop, **kw)):
                 room -= hit["size"]
                 if room < 0:
-                    limits.append(f"결과가 {limit >> 20:,} MB를 넘어 {hit['offset']:,}바이트 위치에서 멈췄습니다 / stopped at byte {hit['offset']:,}: the results are more "
-                                  f"than {limit >> 20:,} MB")
+                    cut = (f"결과가 {limit >> 20:,} MB를 넘어 {hit['offset']:,}바이트 위치에서 멈췄습니다 / stopped at byte {hit['offset']:,}: the results are more "
+                           f"than {limit >> 20:,} MB")
+                    limits.append(cut)
                     src.report(limits)
-                    return results
+                    break
                 dst = safety.safe_join(out, f"{i:05d}_{hit['offset']:#x}.{hit['type']}")
                 if not dst.exists():
                     names.write(dst.name + "\n")
@@ -549,8 +594,13 @@ def _carve_into(out, src_path, limits, stop, kw):
                 results.append(hit)
     finally:
         src.close()
-    if not (stop and stop()):
+    if cut:
         note.unlink()
+        if not (out / LIMITED).exists():
+            safety.write_result(out / LIMITED, f"{cut}\n".encode(), src_path)
+    elif not (stop and stop()):
+        note.unlink()
+        record["completed"] = True
     return results
 
 
@@ -610,7 +660,9 @@ def _boot_sector(src, s, lba):
         return None
     here, evidence = proof(off), ["부트 섹터 시그니처 55AA"]
     start = off
-    if backup != off and not here and hidden != lba and (proof(backup) or backup >= 0 and hidden * SECTOR == backup):
+    if backup < 0 and not here and proof(backup):
+        return {"offset": backup}  # what it belongs to starts outside of this image
+    if backup != off and backup >= 0 and not here and hidden != lba and (proof(backup) or hidden * SECTOR == backup):
         start, here = backup, proof(backup)
         evidence = [f"백업 부트 섹터(LBA {lba})에서 시작 위치를 계산 / start computed from a backup boot sector"]
     if here:
@@ -648,7 +700,10 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
     for off, hits in _blocks(src, _sector_finder(src), chunk, should_stop=should_stop):
         base, sector = off // SECTOR, lambda h: src(off + (h >> 1) * SECTOR, SECTOR)
         for i, s in ((h >> 1, sector(h)) for h in hits if not h & 1):
-            if (c := _boot_sector(src, s, base + i)) and len(found) + len(ext) < CANDIDATES:
+            c = _boot_sector(src, s, base + i)
+            if c and c["offset"] < 0:
+                outside += 1
+            elif c and len(found) + len(ext) < CANDIDATES:
                 old = found.setdefault((c["offset"], c["fs"]), c)
                 if len(c["evidence"]) > len(old["evidence"]):
                     old["evidence"] = c["evidence"]
@@ -685,8 +740,8 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
             evidence[0] += " (이 위치를 뒷받침하는 다른 근거가 없음: 저널에 남은 사본일 수 있음 / nothing else supports this place: it may be a copy in a journal)"
             found[start, "ext"]["confidence"] = "low"
     if outside and limits is not None:
-        limits.append(f"이 이미지 밖에서 시작하는 ext 파일시스템의 백업 슈퍼블록 {outside:,}개는 후보에 넣지 않았습니다 / {outside:,} backup superblocks belong to ext file "
-                      "systems that start outside this image; they are not listed")
+        limits.append(f"이 이미지 밖에서 시작하는 파일시스템의 백업(부트 섹터, 슈퍼블록) {outside:,}개는 후보에 넣지 않았습니다 / {outside:,} backup boot sectors or superblocks belong to "
+                      "file systems that start outside this image; they are not listed")
     src.report(limits)
     out = sorted(found.values(), key=lambda c: (c["start_lba"], c["fs"]))
     for c in out:

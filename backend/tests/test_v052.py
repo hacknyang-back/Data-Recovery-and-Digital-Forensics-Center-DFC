@@ -387,6 +387,18 @@ def test_journals_added_one_by_one_give_the_same_table():
         assert len(together) == 1000 if room > 32 << 20 else len(together) < 1000
 
 
+def test_no_later_journal_fills_the_place_of_what_did_not_fit():
+    """The table says "the first N": the small late entries of another journal stood behind a hole of hours."""
+    first = [{"ts": i, "ts_us": i, "fields": {"M": "x" * 1500}} for i in range(1000)]
+    late = [{"ts": 5000 + i, "ts_us": i, "fields": {"M": "y"}} for i in range(50)]
+    table = linux.Shown(1 << 20)
+    table.add(first)
+    table.add(late)
+    rows = table.rows(said := [])
+    assert 0 < len(rows) < 1000 and [e["ts"] for e in rows] == list(range(len(rows))) and f"{1050:,}" in said[-1]
+    assert rows == linux.shown(first + late, [], 1 << 20)
+
+
 def test_entries_that_name_the_same_values_for_ever(monkeypatch):
     monkeypatch.setattr(linux, "NAMED_LIMIT", 1000)
     limits = []
@@ -402,7 +414,7 @@ def test_every_table_of_one_analysis_has_its_room():
     assert linux.fitting(rows[:5], "auth.log", none := [], 1 << 20) == rows[:5] and not none
 
 
-@pytest.mark.parametrize("params", [{"evidence_id": 999_999}, {}])
+@pytest.mark.parametrize("params", [{"evidence_id": 999_999}, {}, {"evidence_id": [1]}, {"evidence_id": 1 << 70}])
 def test_a_job_on_evidence_that_is_not_there_only_fails(params):
     """From then on the list of jobs, the case and its report answered 500."""
     cid = case()
@@ -500,3 +512,25 @@ def test_the_key_is_not_in_the_access_log(server):  # noqa: F811
     p.wait(20)
     log = p.log.read_text(encoding="utf-8", errors="replace")
     assert log.count(key) == 1 and '"GET /' in log
+
+
+def test_when_nobody_can_tell_where_the_data_folder_is_that_is_said(tmp_path, monkeypatch):
+    """Evidence that may hold DFC's own folder was accepted without a word."""
+    (tmp_path / "a.dd").write_bytes(bytes(4096))
+    if safety.IS_WINDOWS:
+        monkeypatch.setattr(safety.winplat, "backing_files", lambda p: ([], False))
+    else:
+        real = safety._Below.path
+        monkeypatch.setattr(safety._Below, "path", lambda self, p: (real(self, p), self.virtual.add("fuse"))[0])
+    eid = c.post(f"/api/cases/{case()}/evidence", json={"path": str(tmp_path / "a.dd")}).json()["id"]
+    assert any(x["action"] == "notice" and "data folder" in x["detail"] for x in c.get(f"/api/evidence/{eid}").json()["custody"])
+
+
+def test_evidence_that_is_gone_before_its_first_hash_leaves_a_record(tmp_path):
+    p = tmp_path / "a.dd"
+    p.write_bytes(bytes(4096))
+    eid = services.db.ex("INSERT INTO evidence(case_id,label,path,kind,size,is_device,added) VALUES(?,?,?,?,?,?,?)", (case(), "a", str(p), "raw", 4096, 0, 0))
+    p.unlink()
+    j = jobs.wait(jobs.submit("hash_evidence", {"evidence_id": eid}))
+    assert j["status"] == "failed" and any(x["action"] == "hash failed" for x in c.get(f"/api/evidence/{eid}").json()["custody"])
+    assert c.get(f"/api/evidence/{eid}/triage").status_code < 500

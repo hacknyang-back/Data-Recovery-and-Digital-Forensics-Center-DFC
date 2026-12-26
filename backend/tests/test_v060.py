@@ -304,3 +304,130 @@ def test_structures_made_to_be_expensive():
             if i > 200:
                 break
         assert time.perf_counter() - t < 120
+
+
+# ---------------- what the review found ----------------
+def test_headers_that_send_the_search_back_and_forth():
+    """38 KB of JPEG headers, half of them pointing behind the next end mark, read 20 MB again for each: 30 seconds instead of 0.1."""
+    here, behind = b"\xff\xd8\xff\xe0\0\2\xff\xda\0\2", 60_000  # the picture data begins at once, or at `behind`, after the only end mark
+    img = b"".join(here + b"\xff\xd8\xff\xe0" + (behind - at - 14).to_bytes(2, "big") for at in range(0, 38_000, 16))
+    img = img.ljust(behind - 10, b"\0") + b"\xff\xd9" + bytes(8) + b"\xff\xda\0\2" + bytes(20 << 20)
+    t = time.perf_counter()
+    for _ in carve.carve(lambda o, n: img[o:o + n], len(img), limits=[]):
+        pass
+    assert time.perf_counter() - t < 15
+
+
+def test_a_backup_whose_volume_starts_outside_of_the_image():
+    """The answer was a partition at a negative place, and the job failed with everything it had found."""
+    rng = random.Random(5)
+    disk_ = bytearray(6000 * 512)
+    outer = corpus.put_partition(disk_, 0, 5000, "NTFS", rng)
+    inner = corpus.put_partition(disk_, 5000, 900, "FAT32", rng)
+    boot = bytes(disk_[:512])
+    mft = int.from_bytes(boot[48:56], "little") * boot[13] * int.from_bytes(boot[11:13], "little")
+    gone = mft // 512  # the image begins at the $MFT
+    img, limits = bytes(disk_[gone * 512:]), []
+    found = carve.scan_partitions(lambda o, n: img[o:o + n], len(img), limits=limits)
+    assert outer and [(p["start_lba"], p["fs"]) for p in found] == [(inner["start_lba"] - gone, "FAT32")] and "start outside" in limits[0]
+
+
+def test_an_unreadable_first_sector_does_not_cost_the_partitions(tmp_path, monkeypatch):
+    img = bytearray(3000 * 512)
+    corpus.put_partition(img, 100, 1000, "FAT32", random.Random(1))
+    (tmp_path / "a.dd").write_bytes(img)
+    cid = case()
+    eid = add(cid, tmp_path / "a.dd")[0]
+
+    def fails(*a, **k):
+        raise OSError(5, "I/O error")
+    monkeypatch.setattr(disk, "mbr_with_partition", fails)
+    j = run("partition_scan", cid, eid)
+    assert j["status"] == "done" and [p["start_lba"] for p in j["result"]["candidates"]] == [100], j
+
+
+@pytest.mark.parametrize("yara", [True, False])
+def test_a_header_that_a_user_typed_is_taken_as_it_is(monkeypatch, yara):
+    if not yara:
+        monkeypatch.setitem(sys.modules, "yara", None)
+    img = bytes(700) + b"\xff\xd8\xff\xe2" + b"x" * 100 + b"\xff\xd9" + bytes(700)
+    own = [{"name": "mine", "header_hex": "ffd8ff", "footer_hex": "ffd9"}]
+    for types in (["jpg"], ["png"]):
+        hits = list(carve.carve(lambda o, n: img[o:o + n], len(img), types=types, custom=own))
+        assert [(h["type"], h["offset"], h["size"]) for h in hits] == [("mine", 700, 106)]
+
+
+def test_erased_flash_behind_a_broken_photo():
+    rng = random.Random(3)
+    photo = corpus.jpg(rng, 20_000, "thumbnail")
+    img = b"\xff\xd8\xff\xe0\0\2" + b"\xff" * (12 << 20) + photo + bytes(5000)
+    limits, at = [], len(img) - 5000 - len(photo)
+    hits = {h["offset"]: h for h in carve.carve(lambda o, n: img[o:o + n], len(img), limits=limits)}
+    assert hits[at]["data"] == photo and hits[at]["valid"]["ok"] and not limits
+
+
+@pytest.mark.parametrize("count_from_the_program", [True, False])
+def test_a_zip_behind_a_program(count_from_the_program):
+    b = corpus.archive(random.Random(4), 5000)
+    program = b"MZ" + bytes(3000)
+    if count_from_the_program:  # as zipapp and self-extracting files do
+        b, z = bytearray(b), len(program)
+        end = b.rindex(b"PK\5\6")
+        n, at = int.from_bytes(b[end + 10:end + 12], "little"), int.from_bytes(b[end + 16:end + 20], "little")
+        b[end + 16:end + 20] = (at + z).to_bytes(4, "little")
+        for _ in range(n):
+            b[at + 42:at + 46] = (int.from_bytes(b[at + 42:at + 46], "little") + z).to_bytes(4, "little")
+            at += 46 + sum(int.from_bytes(b[at + k:at + k + 2], "little") for k in (28, 30, 32))
+    img = program + bytes(b) + bytes(900)
+    [hit] = [h for h in carve.carve(lambda o, n: img[o:o + n], len(img), types=["zip"]) if h["offset"] == len(program)]
+    assert hit["data"] == bytes(b) and hit["valid"]["ok"], hit["valid"]
+
+
+def test_progress_where_there_is_nothing_to_find():
+    seen = []
+    assert not list(carve.carve(lambda o, n: bytes(n), 40 << 20, progress=seen.append))
+    assert len(seen) > 10 and seen == sorted(seen) and seen[-1] == 1.0
+
+
+def test_a_search_stopped_while_it_looked_ahead_gives_no_cut_file():
+    img = b"%PDF-1.4\n" + bytes(1000) + b"%%EOF\n" + bytes(30 << 20) + b"%%EOF\n"
+    stop = []
+
+    def read(o, n):
+        if o > 20 << 20:
+            stop.append(1)
+        return img[o:o + n]
+    assert not [h for h in carve.carve(read, len(img), chunk=1 << 20, should_stop=lambda: bool(stop)) if h["size"] < len(img)]
+
+
+def test_places_that_are_not_listed_are_mentioned():
+    one = corpus.png(random.Random(1), 300)
+    img, limits = one * (carve.COPIES + 5), []
+    [hit] = carve.carve(lambda o, n: img[o:o + n], len(img), limits=limits)
+    assert len(hit["copies"]) == carve.COPIES and any("first 1,000" in x for x in limits)
+
+
+def test_a_job_ended_by_the_limit_keeps_its_files(evidence, tmp_path, monkeypatch):
+    """The next job in the same folder moved them away, and the record of the first pointed to nothing."""
+    cid, eid, _, _ = evidence
+    out = str(tmp_path / "out")
+    with monkeypatch.context() as m:
+        m.setattr(carve, "_output_limit", lambda size, out: 30_000)
+        j = run("carve", cid, eid, out_dir=out)
+    assert j["status"] == "done" and j["provenance"]["completed"] is False and j["result"]["limits"]
+    assert carve.LIMITED in files_in(tmp_path / "out") and carve.UNFINISHED not in files_in(tmp_path / "out")
+    assert run("carve", cid, eid, out_dir=out)["provenance"]["completed"] is True
+    assert all(os.path.exists(f["out"]) for f in j["result"]["files"])
+
+
+def test_files_of_an_unfinished_job_of_the_version_before(evidence):
+    """v0.5.2 left no note. Resumed with this version, its half results stood among the new ones."""
+    cid, eid, _, _ = evidence
+    jid = db.ex("INSERT INTO jobs(case_id, kind, params, status, created, updated) VALUES(?,?,?,?,?,?)", (cid, "carve", json.dumps({"evidence_id": eid}), "interrupted", 0, 0))
+    out = config.DATA_DIR / "cases" / str(cid) / "carved" / f"job{jid}"
+    out.mkdir(parents=True)
+    (out / "00077_0x1234.jpg").write_bytes(b"half")
+    jobs.resume(jid)
+    j = jobs.wait(jid)
+    assert j["status"] == "done" and files_in(out) == sorted(os.path.basename(f["out"]) for f in j["result"]["files"])
+    assert [f.read_bytes() for f in out.rglob("00077_0x1234.jpg")] == [b"half"]

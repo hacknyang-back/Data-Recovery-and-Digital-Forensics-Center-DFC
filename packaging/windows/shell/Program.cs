@@ -238,9 +238,10 @@ sealed class MainForm : Form
     /// <summary>While the window is minimized the page keeps running, jobs too, but the browser may hand back its memory.</summary>
     void Spare()
     {
-        if (web == null || web.CoreWebView2 == null) return;
+        if (web == null) return;
         try
         {
+            if (web.CoreWebView2 == null) return;
             var want = WindowState == FormWindowState.Minimized ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
             if (web.CoreWebView2.MemoryUsageTargetLevel != want) web.CoreWebView2.MemoryUsageTargetLevel = want;
         }
