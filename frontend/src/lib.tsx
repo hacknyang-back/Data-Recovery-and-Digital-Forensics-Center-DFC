@@ -25,6 +25,9 @@ function get<T>(path: string): Promise<T> {
   return p;
 }
 
+/* Whose data an address gives: another evidence's or case's answer is never shown while the new one is on its way. */
+const ownerOf = (path: string | null) => /^\/api\/(?:evidence|cases)\/\d+/.exec(path ?? "")?.[0];
+
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,8 +35,8 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const seq = useRef(0);
   const okPath = useRef<string | null>(null);  // the path the shown data came from
   const load = useCallback(() => {
-    if (!path) { setData(null); return; }
     const my = ++seq.current;  // drop responses of superseded requests (fast evidence switching)
+    if (!path) { setData(null); setLoading(false); return; }
     setLoading(true); setError(null);
     // a failed read never leaves another path's (e.g. another evidence's) answer on screen; a failed refresh of the same path keeps it beside the error
     get<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
@@ -41,7 +44,8 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
       .finally(() => my === seq.current && setLoading(false));
   }, [path, ...deps]);
   useEffect(load, [load]);
-  return { data, error, loading, reload: load };
+  const other = !!path && data !== null && ownerOf(okPath.current) !== ownerOf(path);
+  return { data: other ? null : data, error, loading: loading || other, reload: load };
 }
 
 /* One shared poller per job: every screen showing job #n reads the same request (the dock and a page's
@@ -157,6 +161,7 @@ export function useSubmit(ofEvidence = true) {
   const [jid, setJid] = useState<number | null>(null);
   const [err, setErr] = useState("");
   const st = useSt();
+  useEffect(() => { if (ofEvidence) setErr(""); }, [st.evId]);
   const any = useJob(jid);
   // another evidence was chosen: this one's results must not stand under the other's name. They are back when it is chosen again.
   const job = ofEvidence && any?.params?.evidence_id != null && any.params.evidence_id !== st.evId ? null : any;

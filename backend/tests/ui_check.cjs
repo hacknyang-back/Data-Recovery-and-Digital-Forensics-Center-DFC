@@ -135,6 +135,17 @@ const FLOWS = {
       await p.waitForTimeout(300);
       check(hash, (await n()) === first && (hash !== "/pro/carving" || first > 0), `results are not back: ${await n()} of ${first}`);
     }
+    // While the new evidence is being read, the list of the old one is gone: "recover" would have sent its file numbers to the new one.
+    await p.go("/pro/deleted");
+    const rows = p.locator("main .vrow, main tbody tr");
+    await rows.first().waitFor();
+    const before = await rows.count();
+    await p.route(new RegExp(`/api/evidence/${ev[1]}/`), async (r) => { await new Promise((f) => setTimeout(f, 1200)); await r.continue().catch(() => {}); });
+    await choose("둘째 디스크");
+    await p.waitForTimeout(200);
+    check("/pro/deleted", !(await rows.count()), "the files of another disk are still listed");
+    await rows.first().waitFor();
+    check("/pro/deleted", (await rows.count()) === before, `${await rows.count()} rows of ${before}`);
   },
   async timeline(b) {
     const p = await open(b, { case: S.case, ev: S.disk });

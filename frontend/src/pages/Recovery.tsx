@@ -497,7 +497,9 @@ export function HexPage() {
   const [tpl, setTpl] = useState("");
   const [hover, setHover] = useState<any>(null);
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<number[] | null>(null);
+  const [search, setSearch] = useState<{ ev: number | null; hits: number[] | null }>({ ev: null, hits: null });
+  const hits = search.ev === evId ? search.hits : null;  // of this evidence
+  const setHits = (h: number[] | null) => setSearch({ ev: evId, hits: h });
   const [goto, setGoto] = useState("");
   const fs = useApi<any>(evId ? `/api/evidence/${evId}/fs` : null, [evId]);
   const { data, error } = useApi<any>(evId ? `/api/evidence/${evId}/hex?offset=${off}&length=512${tpl ? `&template=${tpl}` : ""}` : null, [evId, off, tpl]);
