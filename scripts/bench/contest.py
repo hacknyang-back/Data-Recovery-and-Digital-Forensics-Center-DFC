@@ -190,13 +190,13 @@ def once(name, what, path, warm):
                 else:
                     r = m.carve_to_dir(path, Path(td) / "out", limits)
             else:
-                src = m.source(path) if what != "save" else None
+                src, kw = m.source(path) if what != "save" else None, {"chunk": 4 << 20} if name == "rust" else {}  #저마다 가장 빨랐던 크기
                 if what == "carve":
-                    r = plain(m.carve(src, src.size, limits=limits))
+                    r = plain(m.carve(src, src.size, limits=limits, **kw))
                 elif what == "partitions":
-                    r = m.scan_partitions(src, src.size, limits=limits)
+                    r = m.scan_partitions(src, src.size, limits=limits, **kw)
                 else:
-                    r = m.carve_to_dir(path, Path(td) / "out", limits)
+                    r = m.carve_to_dir(path, Path(td) / "out", limits, **kw)
             sec = time.perf_counter() - t0
         out = {"found": len(r), "limits": limits, "score": None}
         truth = json.loads(Path(f"{path}.truth.json").read_text(encoding="utf-8"))
