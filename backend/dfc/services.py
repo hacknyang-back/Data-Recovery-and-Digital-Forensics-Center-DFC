@@ -395,7 +395,7 @@ def _pscan(params, ctx):
     e = as_registered(evidence(params["evidence_id"]))
     img = disk.open_image(e["path"])
     limits = []
-    prov = ctx.works_with({"engine": "DFC partition scanner", "version": config.VERSION, "search": carve.engine_name() if carve.engine() == "rust" else "Python",
+    prov = ctx.works_with({"engine": "DFC partition scanner", "version": config.VERSION, "search": "Python",
                            "command": "boot-sector/superblock scan per sector", "input_sha256": e["sha256"]})
     src = carve.source(e["path"])
     try:

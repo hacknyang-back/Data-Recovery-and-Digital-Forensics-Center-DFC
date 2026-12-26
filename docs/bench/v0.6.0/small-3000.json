@@ -1,0 +1,62 @@
+{
+ "images": 3000,
+ "scores": {
+  "carve old": {
+   "images": 2256,
+   "answers": 20601,
+   "exact": 9794,
+   "wrong": 7064,
+   "missed": 3743,
+   "extra_inside_a_file": 21439,
+   "extra_elsewhere": 2,
+   "extra_called_valid": 2
+  },
+  "partitions old": {
+   "images": 2256,
+   "answers": 1129,
+   "exact": 583,
+   "missed": 546,
+   "extra": 878
+  },
+  "carve python": {
+   "images": 3000,
+   "answers": 26689,
+   "exact": 26686,
+   "wrong": 2,
+   "missed": 1,
+   "extra_inside_a_file": 3631,
+   "extra_elsewhere": 2,
+   "extra_called_valid": 0
+  },
+  "partitions python": {
+   "images": 3000,
+   "answers": 1264,
+   "exact": 1264,
+   "missed": 0,
+   "extra": 1
+  },
+  "carve rust": {
+   "images": 3000,
+   "answers": 26689,
+   "exact": 26686,
+   "wrong": 2,
+   "missed": 1,
+   "extra_inside_a_file": 3631,
+   "extra_elsewhere": 2,
+   "extra_called_valid": 0
+  },
+  "partitions rust": {
+   "images": 3000,
+   "answers": 1264,
+   "exact": 1264,
+   "missed": 0,
+   "extra": 1
+  }
+ },
+ "stopped_by_a_read_error": {
+  "carve old": 744,
+  "partitions old": 744
+ },
+ "said_nothing_about_unread_places": {},
+ "python_and_rust_differ": []
+}

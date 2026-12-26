@@ -1,0 +1,220 @@
+{
+ "image": "random1.img",
+ "warm": false,
+ "times": 5,
+ "rows": {
+  "read none": {
+   "seconds": 0.571,
+   "all_seconds": [
+    0.587,
+    0.534,
+    0.551,
+    0.594,
+    0.571
+   ],
+   "cpu": 0.312,
+   "memory_mb": 30,
+   "reading": null,
+   "score": null,
+   "limits": null
+  },
+  "carve old": {
+   "seconds": 4.794,
+   "all_seconds": [
+    4.794,
+    5.162,
+    5.11,
+    4.639,
+    4.64
+   ],
+   "cpu": 4.719,
+   "memory_mb": 58,
+   "reading": 1.627,
+   "score": {
+    "answers": 283,
+    "exact": 136,
+    "wrong": 99,
+    "missed": 48,
+    "extra_inside_a_file": 291,
+    "extra_elsewhere": 4,
+    "extra_called_valid": 4
+   },
+   "limits": []
+  },
+  "carve python": {
+   "seconds": 1.039,
+   "all_seconds": [
+    1.069,
+    1.037,
+    1.039,
+    1.016,
+    1.039
+   ],
+   "cpu": 4.156,
+   "memory_mb": 46,
+   "reading": null,
+   "score": {
+    "answers": 283,
+    "exact": 283,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 33,
+    "extra_elsewhere": 4,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "carve rust": {
+   "seconds": 0.64,
+   "all_seconds": [
+    0.688,
+    0.636,
+    0.736,
+    0.634,
+    0.64
+   ],
+   "cpu": 0.891,
+   "memory_mb": 59,
+   "reading": null,
+   "score": {
+    "answers": 283,
+    "exact": 283,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 33,
+    "extra_elsewhere": 4,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "partitions old": {
+   "seconds": 3.919,
+   "all_seconds": [
+    3.942,
+    3.819,
+    3.919,
+    4.829,
+    3.903
+   ],
+   "cpu": 3.875,
+   "memory_mb": 26,
+   "reading": 2.165,
+   "score": {
+    "answers": 7,
+    "exact": 5,
+    "missed": 2,
+    "extra": 4
+   },
+   "limits": []
+  },
+  "partitions python": {
+   "seconds": 0.654,
+   "all_seconds": [
+    0.65,
+    0.61,
+    0.654,
+    0.654,
+    0.688
+   ],
+   "cpu": 0.641,
+   "memory_mb": 26,
+   "reading": null,
+   "score": {
+    "answers": 7,
+    "exact": 7,
+    "missed": 0,
+    "extra": 0
+   },
+   "limits": []
+  },
+  "partitions rust": {
+   "seconds": 0.543,
+   "all_seconds": [
+    0.539,
+    0.543,
+    0.55,
+    0.54,
+    0.547
+   ],
+   "cpu": 0.391,
+   "memory_mb": 48,
+   "reading": null,
+   "score": {
+    "answers": 7,
+    "exact": 7,
+    "missed": 0,
+    "extra": 0
+   },
+   "limits": []
+  },
+  "save old": {
+   "seconds": 6.839,
+   "all_seconds": [
+    6.382,
+    6.564,
+    6.839,
+    6.887,
+    8.703
+   ],
+   "cpu": 6.734,
+   "memory_mb": 58,
+   "reading": null,
+   "score": {
+    "answers": 283,
+    "exact": 136,
+    "wrong": 99,
+    "missed": 48,
+    "extra_inside_a_file": 291,
+    "extra_elsewhere": 4,
+    "extra_called_valid": 4
+   },
+   "limits": []
+  },
+  "save python": {
+   "seconds": 1.975,
+   "all_seconds": [
+    1.975,
+    1.965,
+    1.866,
+    2.169,
+    2.488
+   ],
+   "cpu": 5.0,
+   "memory_mb": 46,
+   "reading": null,
+   "score": {
+    "answers": 283,
+    "exact": 283,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 33,
+    "extra_elsewhere": 4,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "save rust": {
+   "seconds": 1.672,
+   "all_seconds": [
+    1.667,
+    1.672,
+    1.785,
+    2.401,
+    1.662
+   ],
+   "cpu": 2.0,
+   "memory_mb": 59,
+   "reading": null,
+   "score": {
+    "answers": 283,
+    "exact": 283,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 33,
+    "extra_elsewhere": 4,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  }
+ }
+}

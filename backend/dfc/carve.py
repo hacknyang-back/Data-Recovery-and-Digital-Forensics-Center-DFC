@@ -11,7 +11,7 @@ from bisect import bisect_left
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
-from . import disk, native, safety
+from . import disk, safety
 
 # type: (header, footer, extra bytes after footer, max size)
 SIGNATURES = {
@@ -23,7 +23,6 @@ SIGNATURES = {
 }
 JPEG_NEXT = b"\xe0\xe1\xdb\xee\xc0\xc4\xfe"  # FFD8FF followed by an unlikely marker: false positive
 CHUNK = 2 << 20
-ENGINE = "rust"  # or "python"; without the module it is always Python
 WORKERS = max(1, min(6, (os.cpu_count() or 2) - 1))
 SECTOR = 512
 
@@ -114,14 +113,8 @@ class Source:
                           f"{len(self.unread):,} places, {total:,} bytes in all, could not be read and were not examined (offset+length: {some}{more})")
 
 
-def engine():
-    return "rust" if ENGINE == "rust" and native.load() else "python"
-
-
 def engine_name():
     """For the record of a job: what did the looking."""
-    if engine() == "rust":
-        return f"dfc_scan {native.INTERFACE} (Rust)"
     try:
         import yara
         return f"YARA {yara.__version__}"
@@ -136,19 +129,10 @@ def source(path):
     if not safety.is_block_device(path) and disk._raw_parts(str(path)) == [str(path)]:
         f = os.fdopen(safety.open_evidence(path), "rb", buffering=0)
         if os.fstat(f.fileno()).st_size == size:
-            second = os.fdopen(safety.open_evidence(path), "rb", buffering=0) if engine() == "rust" else None
-
             def read(off, n):
                 f.seek(off)
                 return f.read(n)
-
-            def close():
-                f.close()
-                if second:
-                    second.close()
-            src = Source(read, size, close)
-            src.second = second
-            return src
+            return Source(read, size, f.close)
         f.close()
     return Source(img.read, size)
 
@@ -190,8 +174,6 @@ def _plain_finder(marks, chunk):
 def _finder(src, marks, chunk):
     """Every place in a block where one of `marks` stands, in order, as position << 8 | number of the mark. YARA looks for all of them in one
     pass and without holding the interpreter, so blocks are searched side by side."""
-    if engine() == "rust":
-        return native.Finder(src, marks, chunk, SIGNATURES["jpg"][0], JPEG_NEXT)
     plain = _plain_finder(marks, chunk)
     try:
         import yara
@@ -639,11 +621,8 @@ def _boot_sector(src, s, lba):
 CANDIDATES = 1000
 
 
-def _sector_finder(src, chunk):
+def _sector_finder(src):
     """Sectors that look like a FAT or NTFS boot sector, as number in the block << 1, and those with the ext magic, << 1 | 1."""
-    if engine() == "rust":
-        return native.Sectors(src, chunk)
-
     def pairs(buf, at, a, b):  # slices with a step do the looking: one byte of every sector, in one go
         first, second = buf[at::SECTOR], buf[at + 1::SECTOR]
         i = first.find(a)
@@ -666,7 +645,7 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
     src = read if isinstance(read, Source) else Source(read, size)
     found, ext = {}, {}  # (offset, fs) -> candidate; the same for ext, with the superblocks that lead there
     outside = 0
-    for off, hits in _blocks(src, _sector_finder(src, chunk), chunk, should_stop=should_stop):
+    for off, hits in _blocks(src, _sector_finder(src), chunk, should_stop=should_stop):
         base, sector = off // SECTOR, lambda h: src(off + (h >> 1) * SECTOR, SECTOR)
         for i, s in ((h >> 1, sector(h)) for h in hits if not h & 1):
             if (c := _boot_sector(src, s, base + i)) and len(found) + len(ext) < CANDIDATES:

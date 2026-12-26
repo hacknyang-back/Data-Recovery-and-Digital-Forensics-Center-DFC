@@ -3,7 +3,7 @@
     python scripts/bench/contest.py small 3000                          작은 이미지 3,000개로 정확도와 '셋이 같은 답인가'
     python scripts/bench/contest.py big data/bench/r1.img --times 5     큰 이미지 하나로 시간과 메모리
 
-후보: old = 태그 v0.5.2의 carve.py 그대로 / python = 지금 저장소의 carve.py / rust = 같은 carve.py에 Rust 모듈(없으면 건너뛰고 그렇게 적는다).
+후보: old = 태그 v0.5.2의 carve.py 그대로 / python = 지금 저장소의 carve.py / rust = 같은 carve.py에 Rust 모듈. 3파전에서 져서 가지 candidate/rust-scan에만 있다: 다른 곳에서는 건너뛴다.
 잰 것마다 새 프로세스에서 돌린다. 앞의 것이 남긴 메모리와 캐시가 뒤의 것을 돕지 않게 하기 위해서이다.
 "찬 것"은 재기 전에 Windows/Linux가 기억해 둔 파일 내용을 비우고, "데운 것"은 한 번 다 읽어 둔 뒤에 잰다(이미지가 메모리보다 작을 때).
 결과는 화면의 표와 --json 파일."""
@@ -34,11 +34,10 @@ def carver(name):
         exec(compile(src, "carve_v052.py", "exec"), m.__dict__)
         return m
     from dfc import carve
-    if hasattr(carve, "ENGINE"):
+    if hasattr(carve, "ENGINE"):  # 가지 candidate/rust-scan에서만
         carve.ENGINE = name
-        if name == "rust" and carve.engine() != "rust":
-            return None
-    return carve
+        return carve if name != "rust" or carve.engine() == "rust" else None
+    return carve if name == "python" else None
 
 
 # ---------------- 채점 ----------------
