@@ -36,6 +36,7 @@ class Source:
     def __init__(self, read, size, close=None):
         self._read, self.size, self.close = read, size, close or (lambda: None)
         self.unread, self.failed, self._lock = [], 0, threading.Lock()
+        self.stopped = False  # a search ended before the end of the source because of a limit
 
     def __call__(self, off, n):
         n = max(0, min(n, self.size - off))
@@ -99,6 +100,17 @@ class Source:
 
 def engine():
     return "rust" if ENGINE == "rust" and native.load() else "python"
+
+
+def engine_name():
+    """For the record of a job: what did the looking."""
+    if engine() == "rust":
+        return f"dfc_scan {native.INTERFACE} (Rust)"
+    try:
+        import yara
+        return f"YARA {yara.__version__}"
+    except ImportError:
+        return "Python"
 
 
 def source(path):
@@ -478,36 +490,68 @@ def _output_limit(size, out):
 
 
 UNFINISHED = "_UNFINISHED_완성되지_않음.txt"
+_LIST = "--- 이 작업이 쓴 파일 / files written by this job ---"
+_open_folders, _folders = set(), threading.Lock()
+
+
+def _set_aside(out):
+    """What an earlier job left here without reaching its end goes into a folder of its own: its files must not pass for results of the next one."""
+    note = out / UNFINISHED
+    if not note.exists():
+        return
+    names = note.read_text(encoding="utf-8", errors="replace").partition(_LIST)[2].splitlines()
+    n = next(n for n in range(1, 10**6) if not (out / f"UNFINISHED_완성되지_않음_{n}").exists())
+    old = out / f"UNFINISHED_완성되지_않음_{n}"
+    old.mkdir()
+    for name in filter(None, names):
+        f = out / name
+        if f.parent == out and f.is_file() and not f.is_symlink():
+            os.replace(f, old / name)
+    os.replace(note, old / UNFINISHED)
 
 
 def carve_to_dir(src_path, out_dir, limits=None, **kw):
-    """Files are written as they are found. Until the search has reached its end a note lies beside them that says so: it is still there
-    after a failure, a cancelled job or a power cut."""
+    """Files are written as they are found. Until the search has reached its end a note lies beside them that says so and names them: it is
+    still there after a failure, a cancelled job or a power cut."""
     out = safety.check_output_dir(out_dir, src_path)
     out.mkdir(parents=True, exist_ok=True)
-    limits = [] if limits is None else limits
-    note, stop = out / UNFINISHED, kw.pop("should_stop", None)
-    safety.write_result(note, "이 폴더의 결과는 끝까지 찾은 것이 아닙니다. 작업이 도중에 멈췄거나 아직 돌고 있습니다.\n"
-                        "The results in this folder are not complete: the job stopped on the way or is still running.\n".encode(), src_path)
+    with _folders:
+        if out in _open_folders:
+            raise safety.SafetyError(f"다른 작업이 이 폴더에 결과를 쓰고 있습니다 / another job is writing its results to this folder: {out.name}")
+        _open_folders.add(out)
+    try:
+        return _carve_into(out, src_path, [] if limits is None else limits, kw.pop("should_stop", None), kw)
+    finally:
+        with _folders:
+            _open_folders.discard(out)
+
+
+def _carve_into(out, src_path, limits, stop, kw):
+    _set_aside(out)
+    note = safety.write_result(out / UNFINISHED, "이 폴더의 결과는 끝까지 찾은 것이 아닙니다. 작업이 도중에 멈췄거나 아직 돌고 있습니다.\n"
+                               f"The results in this folder are not complete: the job stopped on the way or is still running.\n\n{_LIST}\n".encode(), src_path)
     src = source(src_path)
-    results, limit, ended = [], _output_limit(src.size, out), True
+    results, limit = [], _output_limit(src.size, out)
     room = limit
     try:
-        for i, hit in enumerate(carve(src, src.size, limits=limits, should_stop=stop, **kw)):
-            room -= hit["size"]
-            if room < 0:
-                limits.append(f"결과가 {limit >> 20:,} MB를 넘어 {hit['offset']:,}바이트 위치에서 멈췄습니다 / stopped at byte {hit['offset']:,}: the results are more "
-                              f"than {limit >> 20:,} MB")
-                src.report(limits)
-                ended = False
-                break
-            dst = safety.safe_join(out, f"{i:05d}_{hit['offset']:#x}.{hit['type']}")
-            safety.write_result(dst, hit.pop("data"), src_path)
-            hit["out"] = str(dst)
-            results.append(hit)
+        with open(note, "a", encoding="utf-8", newline="\n") as names:
+            for i, hit in enumerate(carve(src, src.size, limits=limits, should_stop=stop, **kw)):
+                room -= hit["size"]
+                if room < 0:
+                    limits.append(f"결과가 {limit >> 20:,} MB를 넘어 {hit['offset']:,}바이트 위치에서 멈췄습니다 / stopped at byte {hit['offset']:,}: the results are more "
+                                  f"than {limit >> 20:,} MB")
+                    src.report(limits)
+                    return results
+                dst = safety.safe_join(out, f"{i:05d}_{hit['offset']:#x}.{hit['type']}")
+                if not dst.exists():
+                    names.write(dst.name + "\n")
+                    names.flush()
+                safety.write_result(dst, hit.pop("data"), src_path)
+                hit["out"] = str(dst)
+                results.append(hit)
     finally:
         src.close()
-    if ended and not (stop and stop()):
+    if not (stop and stop()):
         note.unlink()
     return results
 
@@ -624,6 +668,7 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
         if progress:
             progress(min(1.0, (off + chunk) / size))
         if len(found) + len(ext) >= CANDIDATES:  # each one is opened afterwards
+            src.stopped = True
             if limits is not None:
                 limits.append(f"파티션 후보가 {CANDIDATES:,}개를 넘어 LBA {base + chunk // SECTOR:,}에서 멈췄습니다 / stopped at LBA {base + chunk // SECTOR:,} after {CANDIDATES:,} candidates")
             break

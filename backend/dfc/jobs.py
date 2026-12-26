@@ -18,6 +18,14 @@ class Cancelled(Exception):
     """Raised by a kind that stopped before it had a result worth keeping."""
 
 
+class Incomplete(Exception):
+    """A job that failed on the way: `result` says what is there all the same, and where. It is never started again by itself."""
+
+    def __init__(self, why, result):
+        super().__init__(why)
+        self.result = result
+
+
 _here = threading.local()  # .ctx: the job that this thread works on
 
 
@@ -55,6 +63,11 @@ class Ctx:
             self._last = now
             db.ex("UPDATE jobs SET progress=?, message=COALESCE(?, message), updated=? WHERE id=?",
                   (round(p, 4), msg, now, self.id))
+
+    def works_with(self, provenance):
+        """Recorded before the work begins, so that a job that is cut off also says what did it. Only the end of the job says `completed`."""
+        db.ex("UPDATE jobs SET provenance=?, result=NULL, updated=? WHERE id=?", (json.dumps({**provenance, "completed": False}), time.time(), self.id))
+        return provenance
 
     def should_stop(self):
         if self._stop.is_set():
@@ -119,8 +132,9 @@ def _work(jid):
                      status="cancelled", progress=None, message="stopped before a result")
     except Exception as e:  # failure reason is shown to the user, never swallowed
         traceback.print_exc()
-        why = f"{type(e).__name__}: {e}"
-        _until_saved(jid, lambda: db.ex("UPDATE jobs SET status='failed', message=?, updated=? WHERE id=?", (why, time.time(), jid)),
+        left = json.dumps(e.result, default=str) if isinstance(e, Incomplete) else None
+        why = str(e) if left else f"{type(e).__name__}: {e}"
+        _until_saved(jid, lambda: db.ex("UPDATE jobs SET status='failed', message=?, result=?, updated=? WHERE id=?", (why, left, time.time(), jid)),
                      status="failed", message=why)
     _until_saved(jid, lambda: db.audit(job["case_id"], "job.finish", job=jid, kind=job["kind"]))
 

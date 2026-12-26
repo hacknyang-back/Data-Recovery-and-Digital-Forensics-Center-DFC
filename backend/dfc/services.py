@@ -207,10 +207,17 @@ def _carve(params, ctx):
         res, cmd = adapters.photorec_carve(e["path"], out, params.get("types"))
         prov = engines.provenance("photorec", " ".join(cmd), e["sha256"])
     else:
-        res = carve.carve_to_dir(e["path"], out, limits, types=params.get("types"), custom=params.get("custom"),
-                                 progress=lambda p: ctx.progress(p, "carving"), should_stop=ctx.should_stop)
-        prov = {"engine": "DFC carver", "version": config.VERSION,
-                "command": f"carve types={params.get('types') or 'all'}", "input_sha256": e["sha256"]}
+        prov = ctx.works_with({"engine": "DFC carver", "version": config.VERSION, "search": carve.engine_name(),
+                               "command": f"carve types={params.get('types') or 'all'}", "input_sha256": e["sha256"]})
+        try:
+            res = carve.carve_to_dir(e["path"], out, limits, types=params.get("types"), custom=params.get("custom"),
+                                     progress=lambda p: ctx.progress(p, "carving"), should_stop=ctx.should_stop)
+        except (safety.SafetyError, ValueError):  # refused before the first byte was read
+            raise
+        except Exception as x:
+            why = f"끝까지 찾지 못했습니다. 그때까지 꺼낸 파일은 완성되지 않은 결과로 폴더에 남아 있습니다 / stopped on the way; what was carved so far is in the folder, marked as not complete: {type(x).__name__}: {x}"
+            raise jobs.Incomplete(why, {"files": [], "stats": {}, "out_dir": str(out), "limits": [*limits, why]}) from x
+        prov["completed"] = not (out / carve.UNFINISHED).exists()
     stats = {}
     for r in res:
         stats.setdefault(r["type"], {"count": 0, "valid": 0})
@@ -383,12 +390,20 @@ def _against_registered(res, e):
     return {"source_match": ok, "limits": [] if ok else [_other_hash("SHA-256")]}
 
 
-@jobs.kind("partition_scan")
+@jobs.kind("partition_scan", cancellable=True)
 def _pscan(params, ctx):
     e = as_registered(evidence(params["evidence_id"]))
     img = disk.open_image(e["path"])
     limits = []
-    found = carve.scan_partitions(img.read, img.get_size(), limits=limits)
+    prov = ctx.works_with({"engine": "DFC partition scanner", "version": config.VERSION, "search": carve.engine_name() if carve.engine() == "rust" else "Python",
+                           "command": "boot-sector/superblock scan per sector", "input_sha256": e["sha256"]})
+    src = carve.source(e["path"])
+    try:
+        found = carve.scan_partitions(src, src.size, limits=limits, progress=lambda p: ctx.progress(p / 2, "scanning"), should_stop=ctx.should_stop)
+    finally:
+        src.close()
+    if ctx.stopped:
+        raise jobs.Cancelled()
     for c in found:  # verify each candidate by actually opening it through an overlay (nothing written)
         # an MBR entry holds 32-bit numbers: a larger partition is read in place, its offset is all the preview needs
         fits = max(c["start_lba"], c["sectors"]) <= 0xFFFFFFFF
@@ -408,10 +423,9 @@ def _pscan(params, ctx):
                                            for t in cross)
         except Exception as x:  # cross-check failure must not hide our own result
             cross = [{"error": str(x)}]
-    return {"candidates": found, "testdisk": cross, "limits": limits}, {
-        "engine": "DFC partition scanner" + (" + TestDisk" if cmd else ""), "version": config.VERSION,
-        "command": "boot-sector/superblock scan per sector" + (f"; {' '.join(cmd)}" if cmd else ""),
-        "input_sha256": e["sha256"]}
+    if cmd:
+        prov.update(engine=prov["engine"] + " + TestDisk", command=f"{prov['command']}; {' '.join(cmd)}")
+    return {"candidates": found, "testdisk": cross, "limits": limits}, {**prov, "completed": not src.stopped}
 
 
 @jobs.kind("build_lab")
