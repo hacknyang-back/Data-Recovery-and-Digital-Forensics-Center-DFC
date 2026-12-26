@@ -1,0 +1,70 @@
+{
+ "partitions": {
+  "truth": 7,
+  "dfc": 7,
+  "testdisk": 2,
+  "testdisk_all": [
+   [
+    2048,
+    409600
+   ],
+   [
+    413696,
+    98304
+   ]
+  ],
+  "testdisk_not_in_dfc": [],
+  "dfc_not_in_truth": [],
+  "testdisk_missed": [
+   {
+    "fs": "FAT32",
+    "start_lba": 660992,
+    "sectors": 81920,
+    "front": true
+   },
+   {
+    "fs": "ext2/3/4",
+    "start_lba": 891904,
+    "sectors": 81920,
+    "front": true
+   },
+   {
+    "fs": "NTFS",
+    "start_lba": 1122816,
+    "sectors": 49152,
+    "front": false
+   },
+   {
+    "fs": "FAT32",
+    "start_lba": 1320960,
+    "sectors": 73728,
+    "front": false
+   },
+   {
+    "fs": "ext2/3/4",
+    "start_lba": 1543680,
+    "sectors": 49152,
+    "front": false
+   }
+  ]
+ },
+ "big_files": {
+  "truth": 259,
+  "dfc": 259,
+  "photorec": 214,
+  "both": 214,
+  "photorec_only": [],
+  "dfc_extra": 30,
+  "photorec_extra": 7
+ },
+ "small_files": {
+  "truth": 312,
+  "dfc": 312,
+  "photorec": 158,
+  "both": 158,
+  "dfc_extra": 40,
+  "photorec_extra": 45,
+  "images": 40,
+  "photorec_only": []
+ }
+}

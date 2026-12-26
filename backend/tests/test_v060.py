@@ -122,6 +122,18 @@ def test_a_job_records_its_engine_and_that_it_reached_the_end(evidence):
     assert sha(p) == before
 
 
+def test_the_case_names_its_files_by_number_and_lists_them_at_their_own_address(evidence):
+    """The case is read by every screen: with 5,000 carved files it carried all of them each time."""
+    cid, eid, _, _ = evidence
+    found = [run("carve", cid, eid, types=[t]) for t in ("jpg", "zip")]
+    whole = {j["id"]: j["result"]["files"] for j in found}
+    jobs = {j["id"]: j for j in c.get(f"/api/cases/{cid}").json()["jobs"] if j["kind"] == "carve"}
+    assert {i: j["result"]["n_files"] for i, j in jobs.items()} == {i: len(f) for i, f in whole.items()} and not any("files" in j["result"] for j in jobs.values())
+    listed = c.get(f"/api/cases/{cid}/files").json()
+    assert len(listed) == sum(map(len, whole.values())) > 0 and listed[0]["job"] == max(whole)
+    assert sorted((f["job"], f["out"]) for f in listed) == sorted((i, f["out"]) for i, fs in whole.items() for f in fs)
+
+
 def files_in(folder):
     return sorted(f.name for f in folder.iterdir() if f.is_file())
 
