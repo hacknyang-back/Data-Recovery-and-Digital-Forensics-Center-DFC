@@ -326,7 +326,8 @@ def smart(device):
     safety.require_device_access(device)
     exe = require("smartctl")["path"]
     cmd = [exe, "-a", "-j", str(device)]
-    r = run(cmd, timeout=60)
+    # It asks the drive through its device, which some drives only answer when that is opened for writing. Nothing else is open to it
+    r = run(writes_only_in(device, cmd), timeout=60)
     try:
         j = json.loads(r.stdout)
     except json.JSONDecodeError:

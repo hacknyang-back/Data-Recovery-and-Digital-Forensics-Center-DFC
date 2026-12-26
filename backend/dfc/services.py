@@ -48,15 +48,21 @@ def add_evidence(case_id, path, label=None):
     if not os.access(p, os.R_OK):
         raise PermissionError(p)
     kind = disk.image_kind(p)
+    if not in_own_folder(p):  # what DFC took out of evidence itself cannot hold DFC's folder
+        safety.refuse_own_data(p, is_dev)
     size = p.stat().st_size if not is_dev else disk.open_image(p).get_size()
     eid = db.ex("INSERT INTO evidence(case_id,label,path,kind,size,is_device,added) VALUES(?,?,?,?,?,?,?)",
                 (case_id, label or p.name, str(p), kind, size, int(is_dev), time.time()))
     custody(eid, "acquire/register", f"registered {p} ({kind}, {size} bytes)")
-    for n in safety.surroundings(p, is_dev):
+    for n in [*safety.surroundings(p, is_dev), *disk.not_unpacked(p, kind)]:
         custody(eid, "notice", f"{n['ko']} / {n['en']}")
     db.audit(case_id, "evidence.add", evidence=eid, path=str(p))
     jid = jobs.submit("hash_evidence", {"evidence_id": eid}, case_id)
     return eid, jid
+
+
+def in_own_folder(path):
+    return config.DATA_DIR in Path(winplat.strip_extended(str(path))).parents
 
 
 def custody(eid, action, detail=""):
@@ -73,22 +79,51 @@ def evidence(eid):
 
 def _parts(e):
     """The files of an image after the first (.E02, .002 ...). The hash of the evidence is the one of its first file, as `sha256sum` gives it."""
-    return disk.parts(e["path"])[1:] if e["kind"] in ("e01", "raw") else []
+    return disk.parts(e["path"])[1:] if e["kind"] in ("e01", "raw", "memory") else []
+
+
+def _known_parts(e):
+    """The further files that this evidence was registered with, None when nobody looked for them. Up to v0.5.1 "none" was noted for a memory
+    image without looking (with the size 0)."""
+    known = db.q("SELECT path, size, sha256 FROM evidence_parts WHERE evidence_id=?", (e["id"],))
+    if not known or e["kind"] == "memory" and any(not r["path"] and not r["size"] for r in known):
+        return None
+    return [r for r in known if r["path"]]
+
+
+def as_registered(e):
+    """The evidence, for reading. Every library and tool puts an image together from the files that lie there now. One that turned up beside it
+    later would be read as a part of the disk, and without one of its files the disk would just be shorter: neither is analysed."""
+    if not safety.IS_WINDOWS and not in_own_folder(e["path"]):  # registered by an older version that only gave notice. (Windows: asked once, when it is added)
+        safety.refuse_own_data(e["path"], e["is_device"])
+    known = _known_parts(e)
+    if e["is_device"] or known is None:
+        return e
+    was, now = ({os.path.normcase(p): os.path.basename(p) for p in ps} for ps in ([r["path"] for r in known], _parts(e)))
+    new, gone = ([names[p] for p in sorted(names.keys() - other.keys())][:20] for names, other in ((now, was), (was, now)))
+    if new:
+        raise safety.SafetyError(f"증거를 등록한 뒤에 생긴 파일이 같은 폴더에 있어, 이 이미지의 일부로 읽힙니다: {', '.join(new)}. 그 파일을 다른 폴더로 옮긴 뒤 다시 하세요 / a file that "
+                                 "was not there when this evidence was registered would be read as a part of the image: move it to another folder and try again")
+    if gone:
+        raise safety.SafetyError(f"증거를 등록할 때 있던 파일이 없습니다: {', '.join(gone)}. 그 파일을 제자리에 두고 다시 하세요 / a file of this evidence is missing: put it "
+                                 "back and try again")
+    return e
 
 
 def _check_parts(e, hashes):
     """(all as registered, notes). The first time, the parts are registered with the hashes they have now."""
-    known = db.q("SELECT path, sha256 FROM evidence_parts WHERE evidence_id=?", (e["id"],))
-    if not known:
-        with db.conn() as c:  # "none" is noted too: a file that turns up later would be read as a part of this image
+    known = _known_parts(e)
+    if known is None:
+        with db.conn() as c:  # "none" is noted too (size -1): a file that turns up later would be read as a part of this image
+            c.execute("DELETE FROM evidence_parts WHERE evidence_id=?", (e["id"],))
             c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)",
-                          [(e["id"], p, n, h) for p, n, h in hashes or [("", 0, "")]])
+                          [(e["id"], p, n, h) for p, n, h in hashes or [("", -1, "")]])
         if not hashes:
             return True, []
         custody(e["id"], "hash parts", json.dumps({os.path.basename(p): h for p, _, h in hashes}))
         return True, [f"이 증거의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
                       "evidence were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
-    was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known if r["path"]}, {os.path.normcase(p): h for p, _, h in hashes}
+    was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known}, {os.path.normcase(p): h for p, _, h in hashes}
     wrong = sorted(os.path.basename(p) for p in was.keys() | now.keys() if was.get(p) != now.get(p))
     return not wrong, [f"등록할 때와 다른 파일: {', '.join(wrong[:20])} / files that differ from when they were registered"] * bool(wrong)
 
@@ -132,7 +167,7 @@ def _hash(params, ctx):
 
 @jobs.kind("recover_deleted")
 def _recover(params, ctx):
-    e = evidence(params["evidence_id"])
+    e = as_registered(evidence(params["evidence_id"]))
     img = disk.open_image(e["path"])
     off = params["offset"]
     inodes = params.get("inodes") or [d["inode"] for d in disk.deleted_with_recoverability(img, off)
@@ -153,7 +188,7 @@ def _recover(params, ctx):
 
 @jobs.kind("carve", cancellable=lambda p: p.get("engine") != "photorec")
 def _carve(params, ctx):
-    e = evidence(params["evidence_id"])
+    e = as_registered(evidence(params["evidence_id"]))
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "carved" / f"job{ctx.id}")
     limits = []
     if params.get("engine") == "photorec":
@@ -176,7 +211,7 @@ def _carve(params, ctx):
 
 @jobs.kind("image", cancellable=lambda p: bool(p.get("simulate_lab")) or p.get("engine") not in ("e01", "ddrescue"))
 def _image(params, ctx):
-    e = evidence(params["evidence_id"])
+    e = as_registered(evidence(params["evidence_id"]))
     engine = params.get("engine") if not params.get("simulate_lab") else None
     if params.get("dest"):
         if params.get("fresh"):
@@ -340,7 +375,7 @@ def _against_registered(res, e):
 
 @jobs.kind("partition_scan")
 def _pscan(params, ctx):
-    e = evidence(params["evidence_id"])
+    e = as_registered(evidence(params["evidence_id"]))
     img = disk.open_image(e["path"])
     limits = []
     found = carve.scan_partitions(img.read, img.get_size(), limits=limits)
@@ -524,14 +559,14 @@ def _whole(path):
         return f.read()
 
 
-@jobs.kind("artifacts")
+@jobs.kind("artifacts", cancellable=lambda p: evidence(p["evidence_id"])["kind"] in ("evtx", "registry", "raw", "e01", "device"))
 def _artifacts(params, ctx):
-    from .artifacts import browser, linux, memory, windows
-    e = evidence(params["evidence_id"])
+    from .artifacts import apart, browser, linux, memory, windows
+    e = as_registered(evidence(params["evidence_id"]))
     kind, res, ev = e["kind"], {}, []
     src = f"ev{e['id']}"
     if kind == "evtx":
-        r = windows.evtx(e["path"])
+        r = apart.parse("evtx", e["path"])
         res["evtx"] = r
         res["limits"] = [f"처음 {r['count'] + r['parse_errors']:,}개 레코드까지만 읽었습니다 / only the first {r['count'] + r['parse_errors']:,} "
                          "records were read"] * r["cut"] + \
@@ -542,19 +577,22 @@ def _artifacts(params, ctx):
                 f"{x['user'] or ''} {x['ip'] or ''} {x['process'] or ''}".strip(), src) for x in r["records"]]
         prov = engines.provenance("evtx", f"python-evtx parse {e['path']}", e["sha256"])
     elif kind == "registry":
-        res["registry"] = windows.registry(e["path"])
+        res["registry"] = apart.parse("registry", e["path"])
         prov = engines.provenance("regipy", f"regipy run_relevant_plugins {e['path']}", e["sha256"])
     elif kind == "memory":
+        files = [e["path"], *_parts(e)]
         if engines.detect("volatility3")["available"]:
-            r = memory.analyze(e["path"], params.get("os", "windows"), params.get("plugins"),
-                               progress=lambda p, m: ctx.progress(0.8 * p, m))
+            with memory.one_file(files) as (dump, joined):
+                r = memory.analyze(dump, params.get("os", "windows"), params.get("plugins"),
+                                   progress=lambda p, m: ctx.progress(0.8 * p, m))
+            r["commands"][:0] = joined
         else:
             r = memory.without_volatility()
             r["provenance"]["input_sha256"] = e["sha256"]
             res["limits"] = [f"프로세스 분석은 {r['missing']}가 준비되지 않아 하지 않았습니다. 받는 방법: {r['install']} / "
                              f"processes were not analysed, {r['missing']} is not set up. How to get it: {r['install']}"]
         ctx.progress(0.8, "IOC scan")
-        r["ioc"] = memory.ioc_scan(e["path"], progress=lambda p: ctx.progress(0.8 + 0.2 * p, "IOC scan"))
+        r["ioc"] = memory.ioc_scan(*files, progress=lambda p: ctx.progress(0.8 + 0.2 * p, "IOC scan"))
         res["memory"] = r
         for p in r["results"].get("windows.pslist", []):
             if p.get("CreateTime"):
@@ -594,13 +632,14 @@ def _artifacts(params, ctx):
         img = disk.open_image(e["path"])
         fss = [f for f in disk.filesystems(img)["filesystems"] if f["fs"]]
         derived_dir = case_dir(e["case_id"]) / "derived"
+        room = linux.SHOWN_LIMIT // max(1, sum("EXT" in f["fs"] for f in fss))  # all their journals are stored in one result
         for i, f in enumerate(fss):
             off = f["offset"]
             ctx.progress(i / max(1, len(fss)), f"{f['fs']} @ {off}")
             errors, limits = Notes(), Notes()
             part = {"fs": f["fs"], "offset": off, "errors": errors, "limits": limits}
             if "EXT" in f["fs"]:
-                L = attempt(errors, "Linux", lambda: linux.analyze(img, off, params.get("year"), errors, limits))
+                L = attempt(errors, "Linux", lambda: linux.analyze(img, off, params.get("year"), errors, limits, room))
                 if L:
                     part["linux"] = L
                     ev += [(a["ts"], "linux", a["type"], a["raw"][:300], src) for a in L["auth"]]

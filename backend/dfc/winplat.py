@@ -411,6 +411,53 @@ def is_reparse(path) -> bool:
         return False
 
 
+def only_this_account(folder):
+    """Takes the rights that a folder inherited from where it lies away from it and everything in it: afterwards this account, the system and the
+    administrators of the PC can open it, nobody else. A folder whose rights somebody has set already is left alone. False when that is not possible
+    (FAT and exFAT know no rights)."""
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    ptr = ctypes.POINTER(ctypes.c_void_p)
+    adv.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, w.LPVOID, w.LPVOID, w.LPVOID, w.LPVOID, ptr]
+    adv.SetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, w.LPVOID, w.LPVOID, w.LPVOID, w.LPVOID]
+    adv.GetSecurityDescriptorControl.argtypes = [w.LPVOID, ctypes.POINTER(w.WORD), ctypes.POINTER(w.DWORD)]
+    adv.GetSecurityDescriptorDacl.argtypes = [w.LPVOID, ctypes.POINTER(w.BOOL), ptr, ctypes.POINTER(w.BOOL)]
+    adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [w.LPCWSTR, w.DWORD, ptr, w.LPVOID]
+    adv.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    adv.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, ctypes.POINTER(w.DWORD)]
+    adv.ConvertSidToStringSidW.argtypes = [w.LPVOID, ctypes.POINTER(w.LPWSTR)]
+    k32.LocalFree.argtypes, k32.LocalFree.restype = [w.LPVOID], w.LPVOID
+    path, sd = strip_extended(str(folder)), ctypes.c_void_p()
+    if adv.GetNamedSecurityInfoW(path, 1, 4, None, None, None, None, ctypes.byref(sd)):  # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+        return False
+    control, revision = w.WORD(), w.DWORD()
+    known = adv.GetSecurityDescriptorControl(sd, ctypes.byref(control), ctypes.byref(revision))
+    k32.LocalFree(sd)
+    if not known:
+        return False
+    if control.value & 0x1000:  # SE_DACL_PROTECTED: inherits nothing
+        return True
+    token, need = w.HANDLE(), w.DWORD()
+    if not adv.OpenProcessToken(k32.GetCurrentProcess(), 8, ctypes.byref(token)):  # TOKEN_QUERY
+        return False
+    try:
+        user, name = ctypes.create_string_buffer(256), w.LPWSTR()
+        if not adv.GetTokenInformation(token, 1, user, len(user), ctypes.byref(need)) or \
+                not adv.ConvertSidToStringSidW(ctypes.c_void_p.from_buffer(user), ctypes.byref(name)):  # TokenUser: begins with the address of the SID
+            return False
+    finally:
+        k32.CloseHandle(token)
+    rules = "D:P" + "".join(f"(A;OICI;FA;;;{who})" for who in ("SY", "BA", name.value))  # full control, for files and folders in it too
+    k32.LocalFree(name)
+    if not adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(rules, 1, ctypes.byref(sd), None):
+        return False
+    try:
+        there, default, dacl = w.BOOL(), w.BOOL(), ctypes.c_void_p()
+        return bool(adv.GetSecurityDescriptorDacl(sd, ctypes.byref(there), ctypes.byref(dacl), ctypes.byref(default))) and \
+            not adv.SetNamedSecurityInfoW(path, 1, 0x80000004, None, None, dacl, None)  # PROTECTED_DACL | DACL
+    finally:
+        k32.LocalFree(sd)
+
+
 def junction(link, target):
     """Folder alias that any account may create (symlinks need a privilege). Remove it with os.rmdir(link)."""
     import _winapi
@@ -420,16 +467,28 @@ def junction(link, target):
 _job = None
 
 
+def limit_memory(size):
+    """From here on this process cannot have more memory than that: what goes beyond is a MemoryError. For a process of its own only."""
+    if IS_WINDOWS:
+        return _in_job(0x100, size)  # PROCESS_MEMORY
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (size, size))
+    return True
+
+
 def own_process_tree():
     """Put this process in a kill-on-close job object: engines started by DFC cannot outlive it, even after a crash."""
+    return _in_job(0x2000) if IS_WINDOWS and not _job else bool(_job)  # KILL_ON_JOB_CLOSE
+
+
+def _in_job(flags, memory=0):
     global _job
-    if not IS_WINDOWS or _job:
-        return bool(_job)
     h = k32.CreateJobObjectW(None, None)
     if not h:
         return False
     info = ctypes.create_string_buffer(144)  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION (x64)
-    struct.pack_into("<I", info, 16, 0x2000)  # BasicLimitInformation.LimitFlags = KILL_ON_JOB_CLOSE
+    struct.pack_into("<I", info, 16, flags)  # BasicLimitInformation.LimitFlags
+    struct.pack_into("<Q", info, 112, memory)  # ProcessMemoryLimit
     if not k32.SetInformationJobObject(h, 9, info, len(info)) or \
             not k32.AssignProcessToJobObject(h, k32.GetCurrentProcess()):
         k32.CloseHandle(h)

@@ -2,8 +2,11 @@
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 from .. import engines, safety
@@ -45,6 +48,25 @@ def vol(dump, plugin, timeout=1800):
             err += (" — 이 메모리에 맞는 심볼을 찾지 못했습니다. 처음 분석할 때는 Microsoft 심볼 서버에 접속해야 합니다 / no symbols for this "
                     "memory image; the first analysis needs access to Microsoft's symbol server")
     return _flatten(rows), cmd, err
+
+
+@contextmanager
+def one_file(files):
+    """(path, commands) of a memory image for Volatility, which opens one file: of an image in several parts, a copy that lasts as long as it is used."""
+    if len(files) == 1:
+        yield files[0], []
+        return
+    size = sum(map(os.path.getsize, files))
+    with tempfile.TemporaryDirectory(prefix="dfc-") as td:
+        if shutil.disk_usage(td).free < size + (1 << 30):
+            raise OSError(f"나뉜 메모리 이미지를 하나로 이으려면 자료 폴더의 디스크에 {(size >> 30) + 2:,} GB가 비어 있어야 합니다 / joining the parts of this memory image needs "
+                          f"{(size >> 30) + 2:,} GB of free space on the disk of the data folder")
+        whole = os.path.join(td, "memory.raw")
+        with open(whole, "wb") as out:
+            for p in files:
+                with safety.evidence_file(p) as f:
+                    shutil.copyfileobj(f, out, 4 << 20)
+        yield whole, [f"join {' + '.join(map(os.path.basename, files))} -> {whole}"]
 
 
 def _flatten(rows):
@@ -132,38 +154,44 @@ def ip_confidence(ip):
     return {"confidence": "high", "why": {"ko": {"private": "사설", "loopback": "루프백", "public": "공인"}[kind], "en": kind}}
 
 
-def ioc_scan(dump, chunk=16 << 20, top=200, progress=None):
-    """Stream the dump (bounded memory) and count URL/IP/e-mail strings and embedded PE headers."""
-    size = os.path.getsize(dump)
+def _pieces(files, chunk):
+    for p in files:
+        with safety.evidence_file(p) as f:
+            while b := f.read(chunk):
+                yield b
+    yield b""
+
+
+def ioc_scan(*files, chunk=16 << 20, top=200, progress=None):
+    """Stream the dump (bounded memory; of an image in several files, all of them) and count URL/IP/e-mail strings and embedded PE headers."""
+    size = sum(map(os.path.getsize, files))
     counts = {k: Counter() for k in _PAT}
     pe_offsets = []
     tail = 1024  # > longest possible match, so a match starting before the cut is never truncated
-    with safety.evidence_file(dump) as f:
-        off, overlap = 0, b""
-        while True:
-            buf = f.read(chunk)
-            data = overlap + buf
-            base = off - len(overlap)
-            cut = len(data) if not buf else len(data) - tail  # matches starting at/after cut wait for next window
-            for k, rx in _PAT.items():
-                for m in rx.finditer(data):
-                    if m.start() >= cut:
-                        break
-                    if k == "pe_header":
-                        if len(pe_offsets) < 1000:
-                            pe_offsets.append(base + m.start())
-                        counts[k]["PE"] += 1
-                    else:
-                        v = m.group().decode("latin-1")
-                        if k == "ipv4" and v.startswith(("0.", "255.")):
-                            continue  # not a host address
-                        counts[k][v] += 1
-            if not buf:
-                break
-            overlap = data[cut:]
-            off += len(buf)
-            if progress:
-                progress(off / size)
+    off, overlap = 0, b""
+    for buf in _pieces(files, chunk):
+        data = overlap + buf
+        base = off - len(overlap)
+        cut = len(data) if not buf else max(0, len(data) - tail)  # matches starting at/after cut wait for next window
+        for k, rx in _PAT.items():
+            for m in rx.finditer(data):
+                if m.start() >= cut:
+                    break
+                if k == "pe_header":
+                    if len(pe_offsets) < 1000:
+                        pe_offsets.append(base + m.start())
+                    counts[k]["PE"] += 1
+                else:
+                    v = m.group().decode("latin-1")
+                    if k == "ipv4" and v.startswith(("0.", "255.")):
+                        continue  # not a host address
+                    counts[k][v] += 1
+        if not buf:
+            break
+        overlap = data[cut:]
+        off += len(buf)
+        if progress:
+            progress(off / size)
     ips = [{"ip": ip, "n": n, **ip_confidence(ip)} for ip, n in counts["ipv4"].most_common()]
     high, low = ([x for x in ips if x["confidence"] == c] for c in ("high", "low"))
     return {"urls": counts["url"].most_common(top), "ipv4": high[:top], "ipv4_low": low[:top],

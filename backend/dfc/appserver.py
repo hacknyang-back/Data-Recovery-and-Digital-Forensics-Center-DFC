@@ -123,6 +123,18 @@ def _private_temp():
     os.environ.update(TMP=str(tmp), TEMP=str(tmp), TMPDIR=str(tmp))
 
 
+def _private_folder():
+    """The portable folder lies where the user put it, and in C:\\Tools every account of the PC can read what is there. The data folder in it is
+    DFC's own: on the disk of Windows it is opened to this account only. Elsewhere it stays as it is: on a USB disk that is carried to another PC,
+    the same person is another account there and would be locked out."""
+    if not config.PORTABLE:
+        return
+    if config.DATA_DIR.drive.upper() != os.environ.get("SystemDrive", "C:").upper():
+        logging.getLogger("dfc").info("data folder not on the disk of Windows: who can read it depends on that disk")
+    elif not winplat.only_this_account(config.DATA_DIR):
+        logging.getLogger("dfc").warning("could not restrict the data folder to this account")
+
+
 def _say(event, **kw):
     print(json.dumps({"event": event, **kw}, ensure_ascii=True), flush=True)
 
@@ -150,6 +162,7 @@ def main(port=None, parent_pipe=False):
         return 3
     runtime_file().unlink(missing_ok=True)  # left by a crash
     log = _logging()
+    _private_folder()
     try:
         sock = bind(port or config.PORT)
     except OSError as x:
@@ -186,14 +199,16 @@ def serve():
     except OSError as x:
         return _refuse(f"자료 폴더를 쓸 수 없습니다 / data folder not writable: {config.DATA_DIR}: {x}", 4)
     try:
+        _private_folder()
         _private_temp()
         import uvicorn
         from . import api
-        if not address.is_loopback:  # reachable by others: only who has this address with its key gets in
+        if winplat.IS_WINDOWS or not address.is_loopback:  # reachable by others: only who has this address with its key gets in
             key = secrets.token_urlsafe(32)
             api.require_key(key, config.PORT)
-            print(f"다른 PC에서도 닿는 주소입니다. 아래 주소를 아는 사람만 열 수 있고, 내용은 암호화되지 않습니다 / reachable from other PCs, only with "
-                  f"this address, and not encrypted:\n  http://{address}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
+            why = ("이 PC의 다른 계정도 닿는 주소입니다. 아래 주소로만 열 수 있습니다 / reachable by every account of this PC, only with this address:" if address.is_loopback else
+                   "다른 PC에서도 닿는 주소입니다. 아래 주소를 아는 사람만 열 수 있고, 내용은 암호화되지 않습니다 / reachable from other PCs, only with this address, and not encrypted:")
+            print(f"{why}\n  http://{address}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
         # proxy_headers: by default uvicorn believes a line "X-Forwarded-For" from this PC, and peer.may_use() would ask about an address that the
         # other account made up
         uvicorn.run(api.app, host=str(address), port=config.PORT, access_log=address.is_loopback, proxy_headers=False)

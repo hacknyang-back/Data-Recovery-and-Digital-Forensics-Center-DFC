@@ -10,7 +10,7 @@ from pathlib import Path
 import pytsk3
 
 from . import safety
-from .jobs import Cancelled
+from .jobs import Cancelled, stop_here
 
 SECTOR = 512
 
@@ -196,6 +196,28 @@ def parts(path):
     return _raw_parts(p) or [p]
 
 
+_VIRTUAL = {b"KDMV": "VMDK", b"COWD": "VMDK", b"# Disk DescriptorFile": "VMDK", b"vhdxfile": "VHDX", b"conectix": "VHD", b"QFI\xfb": "QCOW2"}
+
+
+def not_unpacked(path, kind):
+    """A virtual disk whose container The Sleuth Kit does not open here, as a text for the user: its bytes would be taken for the disk in it.
+    (A VHD of fixed size is the disk itself with a note at its end: nothing to unpack.)"""
+    if kind != "raw" or safety.is_block_device(path):
+        return []
+    with safety.evidence_file(path) as f:
+        head = f.read(32)
+    name = next((n for magic, n in _VIRTUAL.items() if head.startswith(magic)), None)
+    try:
+        if not name or open_image(path).get_size() != os.path.getsize(path):
+            return []
+    except UNREADABLE:
+        pass
+    return [{"ko": f"이 파일은 가상 디스크({name})입니다. DFC는 이 형식을 풀지 못하고 파일의 바이트를 그대로 읽으므로, 안에 있는 파티션과 파일이 보이지 않습니다. raw 이미지로 바꿔 "
+                   "등록하세요(예: qemu-img convert -O raw)",
+             "en": f"This file is a virtual disk ({name}). DFC does not unpack this format and reads the bytes of the file as they are: the partitions and "
+                   "files in it do not show. Convert it to a raw image and register that (for example: qemu-img convert -O raw)"}]
+
+
 def is_container(path):
     """E01, Ex01, L01, Lx01: a copy in a format of its own, often in several files."""
     with safety.evidence_file(path) as f:
@@ -345,6 +367,7 @@ def _resident(f):
 
 
 WALK_LIMIT = 200_000
+WALK_NAMES = 100 << 20  # characters of all paths together: with folders in folders, each path holds all names above it
 
 
 def walk(fs, limit=WALK_LIMIT, limits=None):
@@ -352,13 +375,20 @@ def walk(fs, limit=WALK_LIMIT, limits=None):
     noted in `limits` when the caller passes a list."""
     seen = set()
     stack = [("", fs.open_dir(inode=fs.info.root_inum))]
-    n, unread = 0, []
+    n, unread, room = 0, [], WALK_NAMES
     while stack:
         base, d = stack.pop()
         for f in d:
             name = f.info.name.name.decode(errors="replace")
             if name in (".", ".."):
                 continue
+            stop_here()
+            room -= len(base) + len(name) + 1
+            if n >= limit or room < 0:
+                if limits is not None:
+                    limits.append(f"항목이 많아 처음 {n:,}개까지만 살펴봤습니다 / only the first {n:,} entries were examined")
+                return
+            n += 1
             if not f.info.meta and f.info.name.flags & pytsk3.TSK_FS_NAME_FLAG_UNALLOC:
                 f = _resolve_deleted(fs, f)  # NTFS bumps the record's sequence on delete; follow the address
             if not f.info.meta:
@@ -367,11 +397,6 @@ def walk(fs, limit=WALK_LIMIT, limits=None):
                 continue
             path = f"{base}/{name}"
             yield path, f
-            n += 1
-            if n >= limit:
-                if limits is not None:
-                    limits.append(f"항목이 많아 처음 {limit:,}개까지만 살펴봤습니다 / only the first {limit:,} entries were examined")
-                return
             if f.info.meta.type == pytsk3.TSK_FS_META_TYPE_DIR and f.info.meta.addr not in seen:
                 seen.add(f.info.meta.addr)
                 try:

@@ -39,28 +39,34 @@ def server(tmp_path_factory):
     with open(home / "server.log", "wb") as log:
         p = subprocess.Popen([sys.executable, "-m", "dfc", "serve"], cwd=config.ROOT / "backend", env=env, stdout=log, stderr=log)
     url = f"http://127.0.0.1:{port}"
+    web = request.build_opener(request.HTTPCookieProcessor())
 
     def api(path, body=None, method=None):
         r = request.Request(url + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"},
                             method=method or ("GET" if body is None else "POST"))
-        with request.urlopen(r, timeout=60) as x:
+        with web.open(r, timeout=60) as x:
             return json.load(x)
+    start = url
     try:
         for _ in range(200):
             try:
+                if os.name == "nt":  # there DFC opens only with the address that it prints
+                    printed = re.search(r"http://\S+\?key=\S+", (home / "server.log").read_text(encoding="utf-8", errors="replace"))
+                    start = printed[0] if printed else url
+                    web.open(start, timeout=60).close()
                 api("/api/jobs/active")
                 break
             except (error.URLError, ConnectionError):
                 assert p.poll() is None, (home / "server.log").read_text(encoding="utf-8", errors="replace")
                 time.sleep(0.1)
-        yield url, api, home
+        yield url, start, api, home
     finally:
         p.terminate()
         p.wait(20)
 
 
 def test_screens_in_a_browser(server):
-    url, api, home = server
+    url, start, api, home = server
 
     def job(kind, cid, **params):
         jid = api("/api/jobs", {"kind": kind, "case_id": cid, "params": params})["id"]
@@ -89,7 +95,7 @@ def test_screens_in_a_browser(server):
             break
         time.sleep(0.1)
         e = api(f"/api/evidence/{disk}")
-    setup = {"win": os.name == "nt", "case": cid, "disk": disk, "pcap": pcap, "file": e["path"], "fileSha": e["sha256"], "pictures": len(sum(pictures, [])), "carved": len(pictures[1]),
+    setup = {"open": start, "win": os.name == "nt", "case": cid, "disk": disk, "pcap": pcap, "file": e["path"], "fileSha": e["sha256"], "pictures": len(sum(pictures, [])), "carved": len(pictures[1]),
              "events": len(api(f"/api/cases/{cid}/timeline?limit=1000000")), "areas": [a for a, _ in found], "href": {a: h or f"/pro/{a}" for a, h in found}}
     (home / "setup.json").write_text(json.dumps(setup, ensure_ascii=False), encoding="utf-8")
     r = subprocess.run([NODE, str(Path(__file__).with_name("ui_check.cjs")), url, str(home / "setup.json")], capture_output=True, text=True,

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -167,18 +168,52 @@ def _in_use(folders):
 
 def run(args, timeout=600, env=None, **kw):
     """Run an external engine with the DFC tool environment; never via a shell."""
+    args, held, kw = _prepared(args, env, kw)
+    with _in_use(held):
+        return subprocess.run(args, capture_output=True, timeout=timeout, **kw)
+
+
+def lines_on(src, args, timeout=600, longest=1 << 20):
+    """run_on() for output of any size: its lines as they come, none of them kept, a longer one cut. RuntimeError when the engine fails or does not
+    end in time. Ends the engine when the caller stops asking."""
+    with short_path(src) as p, _nobody_writes(p), tempfile.TemporaryFile() as errors:
+        args, held, kw = _prepared(writes_only_in(None, [p if a == str(src) else a for a in args], src), None, {})
+        with _in_use(held), subprocess.Popen(args, stdout=subprocess.PIPE, stderr=errors, **kw) as engine:
+            late = threading.Event()
+            clock = threading.Timer(timeout, lambda: (late.set(), engine.kill()))
+            clock.daemon = True
+            clock.start()
+            try:
+                while line := engine.stdout.readline(longest):
+                    whole = line.endswith("\n")
+                    yield line.rstrip("\r\n")
+                    while not whole and (rest := engine.stdout.readline(longest)):
+                        whole = rest.endswith("\n")
+                engine.wait()
+            finally:
+                clock.cancel()
+                if engine.poll() is None:
+                    engine.kill()
+        if late.is_set():
+            raise RuntimeError(f"{timeout}초 안에 끝나지 않아 멈췄습니다 / stopped after {timeout} seconds")
+        if engine.returncode:
+            errors.seek(0)
+            raise RuntimeError(errors.read(4000).decode("utf-8", "replace").strip()[:500])
+
+
+def _prepared(args, env, kw):
+    """(arguments, folders in use, settings) for starting an engine."""
     if kw.pop("text", True):  # engines print UTF-8; Windows' own default (cp949 on Korean systems) would garble it
         kw.update(encoding="utf-8", errors="replace")
     if IS_WINDOWS:
         kw["creationflags"] = subprocess.CREATE_NO_WINDOW
     if "input" not in kw:
         kw["stdin"] = subprocess.DEVNULL  # an engine that asks a question must fail, not wait for ever
-    env = {**tool_env(), **(env or {})}
+    kw["env"] = env = {**tool_env(), **(env or {})}
     held, args = getattr(args, "held", ()), [str(a) for a in args]
     if IS_WINDOWS:
         env["CYGWIN"], args = _as_written(args)
-    with _in_use(held):
-        return subprocess.run(args, capture_output=True, timeout=timeout, env=env, **kw)
+    return args, held, kw
 
 
 def _as_written(args):

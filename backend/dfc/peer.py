@@ -3,7 +3,7 @@ other account of the PC could read the cases and, with the rights of the person 
 
 The kernel knows which account opened the other end. It is asked for exactly that one connection (NETLINK_SOCK_DIAG, what `ss` uses); where that
 is missing, the list in /proc/net/tcp says the same. No password, no key in the address: whoever runs DFC notices nothing.
-Windows: api.require_key() instead, because the program there opens its own window with an address that holds a key.
+Windows does not say so: api.require_key() instead. The program opens its own window with an address that holds a key, and `dfc serve` prints it.
 """
 import os
 import socket

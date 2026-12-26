@@ -18,6 +18,16 @@ class Cancelled(Exception):
     """Raised by a kind that stopped before it had a result worth keeping."""
 
 
+_here = threading.local()  # .ctx: the job that this thread works on
+
+
+def stop_here():
+    """Ends the work of this thread when its job was told to stop. For the places where evidence can keep a job busy without end."""
+    ctx = getattr(_here, "ctx", None)
+    if ctx and ctx.should_stop():
+        raise Cancelled()
+
+
 def kind(name, cancellable=False):
     def deco(fn):
         KINDS[name] = fn
@@ -94,7 +104,7 @@ def _run(jid):
 
 def _work(jid):
     job = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
-    ctx = Ctx(jid)
+    ctx = _here.ctx = Ctx(jid)
     try:
         db.ex("UPDATE jobs SET status='running', updated=? WHERE id=?", (time.time(), jid))
         result, prov = KINDS[job["kind"]](json.loads(job["params"]), ctx)

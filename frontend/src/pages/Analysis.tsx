@@ -27,6 +27,7 @@ export function NetworkPage() {
       {data && <div className="stack">
         <Learn link="c-network">{t("내용이 암호화돼도 DNS 질의와 TLS SNI는 어디에 접속했는지 드러냅니다. 대화(conversation)는 두 주소 사이 패킷의 묶음입니다.",
           "Even with encryption, DNS queries and TLS SNI reveal destinations. A conversation groups packets between two addresses.")}</Learn>
+        {(data.limits ?? []).map((x: string) => <p key={x} className="small" style={{ margin: 0 }}><span className="chip warn"><Icon name="info" />{t("빠진 부분", "Not covered")}</span> {x}</p>)}
         <div className="grid4">
           <Stat icon="network" label={t("패킷", "Packets")} value={data.packets.toLocaleString()} />
           <Stat label={t("대화", "Conversations")} value={data.conversations.length} />

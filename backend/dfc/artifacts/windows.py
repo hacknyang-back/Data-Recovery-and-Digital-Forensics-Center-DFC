@@ -1,6 +1,7 @@
 """Windows artifacts: registry (regipy), EVTX (python-evtx), LNK (pylnk), Prefetch (pyscca), Recycle Bin $I,
 NTFS $SI vs $FN timestamps (timestomping). Inputs are files extracted from evidence or standalone artifact files."""
 import datetime as dt
+import json
 import logging
 import mmap
 import struct
@@ -30,6 +31,8 @@ def registry(path):
         hive = RegistryHive(str(p))
     try:
         plugins = run_relevant_plugins(hive, as_json=True)
+    except MemoryError:  # the limit of this process (apart.py): no hive without its plugins
+        raise
     except Exception as e:  # a single broken plugin must not hide the hive
         plugins = {"_error": str(e)}
     return {"hive_type": hive.hive_type, "root": hive.root.name,
@@ -83,12 +86,15 @@ EVENT_MEANING = {  # {ko, en}: shown per UI language; timeline text carries both
 SUSPICIOUS = {1102, 104, 4720, 4732, 4728, 7045, 4697, 4698}
 
 
+SHOWN_LIMIT = 256 << 20  # bytes of all records in the database: each may repeat a text of 60 KB that is in the log once
+
+
 def evtx(path, limit=50_000):
     from defusedxml import ElementTree as ET  # record XML is derived from untrusted evidence
 
     import Evtx.Evtx as E
     ns = "{http://schemas.microsoft.com/win/2004/08/events/event}"
-    out, ids, errors, cut, lost = [], Counter(), 0, False, 0
+    out, ids, errors, cut, lost, room = [], Counter(), 0, False, 0, SHOWN_LIMIT
 
     def records(log):
         """Chunk by chunk, because a damaged one just ends early: its header says how many records it should hold."""
@@ -102,6 +108,8 @@ def evtx(path, limit=50_000):
             try:
                 for n, rec in enumerate(ch.records(), 1):
                     yield rec
+            except MemoryError:
+                raise
             except Exception:  # damaged structure: what is left of this chunk is counted, the next one is read
                 expected = max(expected, n + 1)
             errors += max(0, expected - n)
@@ -121,6 +129,8 @@ def evtx(path, limit=50_000):
                 break
             try:
                 root = ET.fromstring(rec.xml())
+            except MemoryError:
+                raise
             except Exception:
                 errors += 1
                 continue
@@ -129,6 +139,10 @@ def evtx(path, limit=50_000):
             tc = sysn.find(f"{ns}TimeCreated")
             ts = tc.get("SystemTime") if tc is not None else None
             data = {d.get("Name") or f"_{j}": (d.text or "") for j, d in enumerate(root.iter(f"{ns}Data"))}
+            room -= 2 * len(json.dumps(data)) + 400  # what is shown of it stands beside it once more
+            if room < 0:
+                cut = True
+                break
             ids[eid] += 1
             out.append({"record": rec.record_num(), "event_id": eid, "time": ts, "ts": _iso(ts),
                         "provider": (sysn.find(f"{ns}Provider").get("Name") if sysn.find(f"{ns}Provider") is not None
