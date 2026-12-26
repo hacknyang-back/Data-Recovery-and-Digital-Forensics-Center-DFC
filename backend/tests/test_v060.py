@@ -463,6 +463,19 @@ def test_blocks_full_of_end_marks():
     assert whole["copies"] == [behind] and thumbnail["copies"] == [behind + thumbnail["offset"]] and peak < 250 << 20
 
 
+@pytest.mark.parametrize("gaps", [False, True])
+def test_end_marks_without_any_header_are_let_go(gaps):
+    """Places are cleared up when a header is passed. Without one they stayed: 8 bytes for each byte of evidence."""
+    part = bytes(1024) + b"\xff\xd9" * (31 << 9) if gaps else b"\xff\xd9" * (32 << 9)
+    img, peaks = part * (40 << 5), []
+    for size in (20 << 20, 40 << 20):
+        tracemalloc.start()
+        assert not list(carve.carve(lambda o, n: img[:size][o:o + n] if size < len(img) else img[o:o + n], size))
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    assert max(peaks) < 300 << 20 and peaks[1] < peaks[0] * 1.5, [p >> 20 for p in peaks]
+
+
 def test_a_folder_with_a_limited_and_a_complete_job_says_which_files_are_which(evidence, tmp_path, monkeypatch):
     cid, eid, _, _ = evidence
     out = tmp_path / "out"

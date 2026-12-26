@@ -4,6 +4,7 @@ Both read the source once from front to back in blocks. Where a block cannot be 
 searched, and the places nobody saw are named in `limits`. How this got its shape, with numbers: docs/PERFORMANCE_v0.6.0.md."""
 import hashlib
 import os
+import random
 import re
 import shutil
 import threading
@@ -194,8 +195,10 @@ def _finder(src, marks, chunk, jpeg=(), n_headers=None):
     short = [m for m in marks if len(m) == 2]
 
     def crowded(buf):
-        """A short mark in more than every 32nd place, going by 64 samples: YARA makes an object of each hit, a gigabyte in all threads together."""
-        some = b"".join(buf[i:i + 1024] for i in range(0, len(buf), max(1024, len(buf) // 64)))
+        """A short mark in more than every 32nd place, going by 64 samples: YARA makes an object of each hit, a gigabyte in all threads together.
+        The samples are taken anywhere, so that evidence cannot be laid out around them. The answer is the same either way."""
+        part = max(1024, len(buf) // 64)
+        some = b"".join(buf[(i := at + random.randrange(part)):i + 1024] for at in range(0, len(buf), part))
         return any(some.count(m) * 32 > len(some) for m in short)
 
     def find(off, n):
@@ -365,8 +368,7 @@ class _Marks:
             return False
         for m, a in self.places.items():
             a.extend(ends[m - self.n_headers] if m >= self.n_headers else array("Q", [off + (h >> 8) for h in hits if h & 255 == m]))
-        if hits:
-            self.waiting.append((off, hits))
+        self.waiting.append((off, hits))  # also one without headers: end marks are cleared up when it is passed
         return True
 
     def headers(self):
