@@ -7,6 +7,11 @@
 | 항목 | 판정 | 확인한 것 |
 |---|---|---|
 | 자동 시험 | PASS | `install.ps1`, `fetch-tools.ps1 -Build`, `test.ps1`을 [처음부터 끝까지](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51964491269): **502 통과, 43 건너뜀, 실패 0**(커밋 `144c87c`, 그 뒤에는 문서만 바뀜). 타입 검사와 복구 정확도도 통과. 화면 시험이 Chromium에서 돌았다. 건너뛴 43개 가운데 15개는 공개 표본을 받지 않아서이다 |
+| 배포한 ZIP | PASS | 태그 `v0.5.2`의 커밋(`55d4373`)에서 `build.ps1 -Sources`로 만들었다. Windows 11의 한글과 공백이 있는 새 폴더에 풀고 `portable.txt`를 두어, FAT 실습 이미지 하나로 삭제 파일 복구, 카빙(DFC, PhotoRec), 타임라인, 파티션 찾기를 돌렸다. 증거의 해시가 같다. 실습 전체의 복구 정확도도 통과. 끝난 뒤 프로그램 파일 4,450개가 그대로이고 남은 프로세스가 0이다. PC의 디스크 정보를 묻는 함수는 이 확인에서 정해진 답을 주게 바꿔 두었다. 그 함수는 위의 자동 시험에서 확인했다 |
+| 전용 창 | PASS | 공개한 ZIP을 새 Windows Server 2025에서 [받아 켰다](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51977710645). 창이 뜨고 작업대가 그려진다. 닫은 뒤 남은 프로세스가 0이다. `DFC-Data`의 권한은 켠 계정, Windows, 관리자뿐이다 |
+| 공개한 파일 | PASS | 릴리스의 첨부 6개를 로그인 없이 다시 받았다. 체크섬이 맞고 만든 것과 같다 |
+
+**방법의 한계.** 분석은 창이 쓰는 것과 같은 주소(API)로 했다. 전용 창의 단추를 손으로 누르지는 않았다.
 
 **NOT RUN:** 공개 표본이 필요한 시험(Windows에서), 실제 디스크와 USB, 다른 Windows 계정으로 직접 로그인해 포터블 폴더 열어 보기(폴더의 권한만 확인), Windows 10, C++ 런타임이나 WebView2가 없는 PC, 내려받은 뒤의 경고 화면, Firefox, 화면 낭독기.
 
