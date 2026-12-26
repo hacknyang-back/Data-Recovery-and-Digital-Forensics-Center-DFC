@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "backend"), str(Path(__file__).parent)]
-ENGINES = ("old", "python", "rust")
+ENGINES = ("old", "python")
 BLOCK = 1 << 16  # 작은 이미지에서 한 번에 읽을 크기: 경계에 걸친 자료가 많이 나오게 작게
 
 

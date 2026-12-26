@@ -143,9 +143,12 @@ def put_partition(img, start, sectors, kind, rng, front=True):
     else:
         blocks = sectors // 2
         uuid = rng.randbytes(16)
+        groups = -(-(blocks - 1) // 256)
+        front = front or groups < 2  # 백업이 없는 작은 것의 앞까지 지우면 아무 도구도 시작을 알 수 없다
         if front:
             img[at + 1024:at + 1536] = ext_super(blocks, 0, uuid)
-        for g in range(1, -(-(blocks - 1) // 256)):  # 이 뼈대는 묶음마다 사본이 있다
+            img[at + 2048:at + 2060] = struct.pack("<III", 3, 4, 5)  # 묶음 설명: 비트맵 둘과 아이노드 표의 자리
+        for g in range(1, groups):  # 이 뼈대는 묶음마다 사본이 있다
             o = at + (1 + g * 256) * 1024
             img[o:o + 512] = ext_super(blocks, g, uuid)
         if rng.random() < .5 and blocks > 200:  # 저널에는 앞 슈퍼블록의 사본이 들어 있다
@@ -185,7 +188,8 @@ def small(seed, block=1 << 16):
         kind, how, b = rng.choice(old) if old and rng.random() < .2 else one_file(rng, rng.choice((300, 2000, 9000, 40000)))
         where = rng.random()
         if where < .35:  # 읽는 덩어리의 경계에 걸친다. 머리글자 자체가 잘리는 자리도 고른다
-            spot = -(-spot // block) * block + block - rng.choice((1, 2, 3, 5, len(b) // 2, len(b) - 1))
+            back = rng.choice((1, 2, 3, 5, len(b) // 2, len(b) - 1))
+            spot = -(-(spot + back) // block) * block - back  # 앞 파일을 덮어쓰지 않는 가장 가까운 경계
         elif where < .85:
             spot = -(-spot // 512) * 512
         if spot + len(b) > size:
