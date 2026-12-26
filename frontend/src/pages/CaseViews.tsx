@@ -106,7 +106,7 @@ export function CasePage() {
         <Panel title={t("증거 등록", "Add evidence")} icon="plus">
           <form className="row" onSubmit={async (e) => {
             e.preventDefault(); setErr("");
-            try { await api(`/api/cases/${c.id}/evidence`, { body: { path } }); setPath(""); setTimeout(reload, 300); } catch (x: any) { setErr(x.message); }
+            try { const r = await api(`/api/cases/${c.id}/evidence`, { body: { path } }); setPath(""); reload(); st.track(r.hash_job); /* its card reads the case again when the hash is there */ } catch (x: any) { setErr(x.message); }
           }}>
             <input className="in mono" style={{ flex: 1 }} aria-label={t("증거 경로", "evidence path")} placeholder={win ? t("이미지·E01·PCAP·메모리·EVTX 파일 경로 (예: D:\\evidence\\usb.dd)", "Path to an image, E01, PCAP, memory dump or EVTX file (e.g. D:\\evidence\\usb.dd)")
               : t("이미지·E01·PCAP·메모리·EVTX 경로 또는 장치 (예: /data/usb.dd, /dev/sdb)", "Path to an image, E01, PCAP, memory dump, EVTX, or a device")} value={path} onChange={(e) => setPath(e.target.value)} />

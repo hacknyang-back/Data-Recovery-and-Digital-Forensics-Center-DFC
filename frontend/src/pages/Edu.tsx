@@ -210,7 +210,7 @@ function Wizard({ w }: { w: any }) {
                 try {
                   const c = await api("/api/cases", { body: { name: `[Easy] ${tt(w.title)}` } });
                   const r = await api(`/api/cases/${c.id}/evidence`, { body: { path } });
-                  st.setCaseId(c.id); st.setEvId(r.id); st.refresh(); setI(1);
+                  st.setCaseId(c.id); st.setEvId(r.id); st.refresh(); st.track(r.hash_job); setI(1);
                 } catch (x: any) { setErr(x.message); }
               }}>
                 <input className="in mono" style={{ flex: 1 }} aria-label={t("이미지 경로", "image path")} placeholder={win ? "D:\\evidence\\usb.dd" : "/home/me/usb.dd"} value={path} onChange={(e) => setPath(e.target.value)} />

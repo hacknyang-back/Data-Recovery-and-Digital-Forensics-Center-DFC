@@ -64,6 +64,9 @@ const FLOWS = {
     await p.go("/cases");
     await p.getByLabel("새 사건 이름").fill("화면에서 만든 사건");
     await p.getByRole("button", { name: "사건 만들기" }).click();
+    let hashed = false;  // the hash of a large image takes minutes: it is not there yet until the page has been told that the job is done
+    await p.route(/\/api\/jobs\/\d+$/, async (r) => { const a = await r.fetch(), j = await a.json(); if (j.kind === "hash_evidence" && j.status === "done") hashed = true; await r.fulfill({ response: a, json: j }); });
+    await p.route(/\/api\/cases\/\d+$/, async (r) => { const a = await r.fetch(), c = await a.json(); if (!hashed) for (const e of c.evidence ?? []) e.sha256 = null; await r.fulfill({ response: a, json: c }); });
     await p.getByLabel("증거 경로").fill(S.file);
     await p.getByRole("button", { name: "등록" }).click();
     await p.getByText(`SHA-256 ${S.fileSha}`).waitFor();
