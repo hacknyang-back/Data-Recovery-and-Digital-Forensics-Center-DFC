@@ -6,6 +6,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 import tracemalloc
 import urllib.error
 import urllib.request
@@ -358,3 +359,144 @@ def test_the_portable_data_folder_is_for_this_account_only(tmp_path):
     finally:
         p.stdin.close()
         p.wait(20)
+
+
+# ---------------- found by the review of these changes ----------------
+def test_long_values_are_not_copied_for_every_entry():
+    """A file of 3 MB: 1,000 values of 3,000 characters that 200 entries name. Cutting them took a new copy for each entry: 787 MB."""
+    values = {f"K{i}": f"{i} " + "가" * 3000 for i in range(1000)}
+    entries, limits = [{"ts": i, "ts_us": i, "fields": dict(values)} for i in range(200)], []
+    tracemalloc.start()
+    try:
+        table = linux.shown(entries, limits, 32 << 20)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert 0 < len(table) < 200 and "200" in limits[-1] and len(json.dumps(table)) <= 32 << 20
+    assert peak < 100 << 20
+
+
+def test_journals_added_one_by_one_give_the_same_table():
+    """They are not all held until the last one is read: the earliest entries of all files stay, as if they had been."""
+    entries = [{"ts": (i * 7919) % 1000, "ts_us": i, "fields": {"M": "x" * (i * 5)}} for i in range(1000)]
+    for room in (1 << 20, 64 << 20):
+        together, limits, table, said = linux.shown(sorted(entries, key=lambda e: e["ts"]), first := [], room), first, linux.Shown(room), []
+        for i in range(0, 1000, 100):
+            table.add(entries[i:i + 100])
+        assert table.rows(said) == together and said == limits
+        assert len(together) == 1000 if room > 32 << 20 else len(together) < 1000
+
+
+def test_entries_that_name_the_same_values_for_ever(monkeypatch):
+    monkeypatch.setattr(linux, "NAMED_LIMIT", 1000)
+    limits = []
+    got = linux.journal_entries(journal([{f"K{i}": "v" for i in range(100)} for _ in range(50)]), limits=limits)
+    assert 5 <= len(got) <= 10 and limits
+
+
+def test_every_table_of_one_analysis_has_its_room():
+    """12 bytes in the database for each invalid byte of auth.log: one log of 64 MB was more than the rest of the result may take."""
+    limits, rows = [], [{"raw": "\ufffd" * 1000, "user": "\ufffd" * 1000}] * 500
+    kept = linux.fitting(rows, "auth.log", limits, 1 << 20)
+    assert 0 < len(kept) < 500 and len(json.dumps(kept)) <= 1 << 20 and "auth.log" in limits[0]
+    assert linux.fitting(rows[:5], "auth.log", none := [], 1 << 20) == rows[:5] and not none
+
+
+@pytest.mark.parametrize("params", [{"evidence_id": 999_999}, {}])
+def test_a_job_on_evidence_that_is_not_there_only_fails(params):
+    """From then on the list of jobs, the case and its report answered 500."""
+    cid = case()
+    j = jobs.wait(c.post("/api/jobs", json={"kind": "artifacts", "case_id": cid, "params": params}).json()["id"])
+    assert j["status"] == "failed"
+    for url in ("/api/jobs", f"/api/jobs/{j['id']}", f"/api/cases/{cid}", f"/api/cases/{cid}/report.html"):
+        assert c.get(url).status_code == 200, url
+
+
+def test_a_file_that_turned_up_before_the_first_hash_was_done(tmp_path, monkeypatch):
+    """Which files belong to the evidence was only noted with their hashes: hours later for a large disk, never when that was stopped."""
+    (tmp_path / "disk.001").write_bytes(bytes(1 << 20))
+    cid = case()
+    with monkeypatch.context() as m:
+        m.setattr(jobs.Ctx, "should_stop", lambda self: True)
+        r = c.post(f"/api/cases/{cid}/evidence", json={"path": str(tmp_path / "disk.001")}).json()
+        assert jobs.wait(r["hash_job"])["status"] == "cancelled"
+    assert c.get(f"/api/evidence/{r['id']}/fs").status_code == 200
+    (tmp_path / "disk.002").write_bytes(b"y" * (1 << 20))
+    assert c.get(f"/api/evidence/{r['id']}/fs").status_code == 403
+    j = run("hash_evidence", cid, r["id"])
+    assert j["status"] == "failed" and "disk.002" in j["message"]
+    (tmp_path / "disk.002").unlink()
+    assert run("hash_evidence", cid, r["id"])["status"] == "done"
+    assert run("hash_evidence", cid, r["id"])["result"]["verify"] is True
+
+
+def test_a_virtualbox_disk_is_named_too(tmp_path):
+    vdi = tmp_path / "d.vdi"
+    vdi.write_bytes(b"<<< Oracle VM VirtualBox Disk Image >>>\n".ljust(64, b"\0") + b"\x7f\x10\xda\xbe" + bytes(1 << 20))
+    cid = case()
+    eid, _ = add(cid, vdi)
+    for said in (c.get(f"/api/evidence/{eid}").text, c.get(f"/api/evidence/{eid}/triage").text):  # triage: also for disks registered by older versions
+        assert "VDI" in said and "qemu-img" in said
+
+
+def test_a_line_that_was_cut_has_all_its_fields(tmp_path, monkeypatch):
+    """A Host of more than 1 MB: the fields after it were missing, and the whole timeline of the capture failed."""
+    monkeypatch.setattr(engines, "require", lambda e: {"path": "tshark"})
+    monkeypatch.setattr(engines, "lines_on", lambda *a, **k: iter(["1.5\t" + "h" * 5000]))
+    assert list(network._fields("x", None, ["t", "host", "uri"], [])) == [{"t": "1.5", "host": "h" * network.FIELD + "…", "uri": ""}]
+
+
+def test_a_parser_ends_with_dfc(tmp_path):
+    """Killed DFC: the process that reads a hive went on for as long as the hive keeps it busy."""
+    code = ("import sys, threading, time; sys.path.insert(0, sys.argv[1]); from dfc import winplat; from dfc.artifacts import apart; winplat.own_process_tree()\n"
+            "apart.WORK = \"import os, time; print(os.getpid(), flush=True); time.sleep(60)\"\n"
+            "import subprocess; real = subprocess.Popen\n"
+            "def popen(cmd, **k): p = real(cmd, **k); print(p.pid, flush=True); return p\n"
+            "apart.subprocess.Popen = popen\n"
+            "threading.Thread(target=apart.parse, args=('evtx', 'x'), daemon=True).start(); time.sleep(60)")
+    p = subprocess.Popen([sys.executable, "-c", code, str(config.ROOT / "backend")], stdout=subprocess.PIPE, text=True)
+    child = int(p.stdout.readline())
+    time.sleep(2)  # until it runs its own code
+    p.kill()
+    p.wait()
+    for _ in range(50):
+        if not running(child):
+            return
+        time.sleep(0.1)
+    pytest.fail("the parser outlived DFC")
+
+
+def running(pid):
+    if winplat.IS_WINDOWS:
+        return str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, errors="replace").stdout
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def test_a_parser_leaves_no_copy_behind(tmp_path, monkeypatch):
+    """What it copied for reading stayed until the next start when it was stopped."""
+    monkeypatch.setattr(apart_(), "WORK", "import json, os, sys, tempfile; json.dump([tempfile.gettempdir()], sys.stdout)")
+    assert not os.path.exists(apart_().parse("evtx", "x")[0])
+
+
+def apart_():
+    from dfc.artifacts import apart
+    return apart
+
+
+@windows_only
+def test_the_key_is_not_in_the_access_log(server):  # noqa: F811
+    start, port, _ = server
+    p = start()
+    said = p.log.read_text(encoding="utf-8", errors="replace")
+    key = re.search(r"\?key=(\S+)", said)[1]
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/?key={key}", timeout=5)
+    except urllib.error.HTTPError:
+        pass
+    p.terminate()
+    p.wait(20)
+    log = p.log.read_text(encoding="utf-8", errors="replace")
+    assert log.count(key) == 1 and '"GET /' in log

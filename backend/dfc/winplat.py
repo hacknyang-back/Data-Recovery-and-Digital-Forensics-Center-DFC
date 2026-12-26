@@ -476,6 +476,12 @@ def limit_memory(size):
     return True
 
 
+def end_with_parent():
+    """For a process that DFC starts to work for it: it ends when DFC does. (Windows: own_process_tree() of DFC sees to that.)"""
+    if not IS_WINDOWS:
+        ctypes.CDLL(None).prctl(1, 9, 0, 0, 0)  # PR_SET_PDEATHSIG, SIGKILL
+
+
 def own_process_tree():
     """Put this process in a kill-on-close job object: engines started by DFC cannot outlive it, even after a crash."""
     return _in_job(0x2000) if IS_WINDOWS and not _job else bool(_job)  # KILL_ON_JOB_CLOSE

@@ -196,7 +196,7 @@ def parts(path):
     return _raw_parts(p) or [p]
 
 
-_VIRTUAL = {b"KDMV": "VMDK", b"COWD": "VMDK", b"# Disk DescriptorFile": "VMDK", b"vhdxfile": "VHDX", b"conectix": "VHD", b"QFI\xfb": "QCOW2"}
+_VIRTUAL = {b"KDMV": "VMDK", b"COWD": "VMDK", b"# Disk DescriptorFile": "VMDK", b"vhdxfile": "VHDX", b"conectix": "VHD", b"QFI\xfb": "QCOW2", b"\x7f\x10\xda\xbe": "VDI"}
 
 
 def not_unpacked(path, kind):
@@ -205,10 +205,10 @@ def not_unpacked(path, kind):
     if kind != "raw" or safety.is_block_device(path):
         return []
     with safety.evidence_file(path) as f:
-        head = f.read(32)
-    name = next((n for magic, n in _VIRTUAL.items() if head.startswith(magic)), None)
+        head = f.read(68)
+    name = next((n for magic, n in _VIRTUAL.items() if head.startswith(magic, 64 if n == "VDI" else 0)), None)
     try:
-        if not name or open_image(path).get_size() != os.path.getsize(path):
+        if not name or abs(open_image(path).get_size() - os.path.getsize(path)) >= SECTOR:  # another size: unpacked. (TSK leaves out a last half sector)
             return []
     except UNREADABLE:
         pass

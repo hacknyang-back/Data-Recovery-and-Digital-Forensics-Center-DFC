@@ -1,6 +1,6 @@
 # 로드맵
 
-v0.5.1(2026-12-26) 기준입니다. 순서는 위험이 큰 것부터 정했고 **확정된 일정은 아닙니다.** 지금 되는 것은 [프로젝트 현황](PROJECT_STATUS.md)에, 지금까지 한 일은 [개발 기록](DEVLOG.md)에 있습니다.
+v0.5.2(2026-12-27) 기준입니다. 순서는 위험이 큰 것부터 정했고 **확정된 일정은 아닙니다.** 지금 되는 것은 [프로젝트 현황](PROJECT_STATUS.md)에, 지금까지 한 일은 [개발 기록](DEVLOG.md)에 있습니다.
 
 ## 0. 끝난 것
 
@@ -11,6 +11,7 @@ v0.5.1(2026-12-26) 기준입니다. 순서는 위험이 큰 것부터 정했고 
 | v0.4.0 | Linux판과 Windows판을 하나의 코드로 | [두 판 합치기](LESSONS_v0.4.0.md) |
 | [v0.5.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0) | 디자인 네 가지, 전체 보안 점검, Apache-2.0 라이선스, 우분투 두 판의 자동 시험, 발행 문 | [보안 기록](SECURITY_LESSONS.md) |
 | [v0.5.1](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1) | 루페의 그림을 홈페이지 카드의 고양이로 | [CHANGELOG](../CHANGELOG.md) |
+| [v0.5.2](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.2) | 점검 뒤에 남겨 둔 약점, Windows의 자동 시험 | [보안 기록](SECURITY_LESSONS.md#v052-적어-두었던-약점) |
 
 ## 1. 그다음: 실제 장비에서 확인
 
@@ -57,7 +58,7 @@ v0.3.2에 남아 있던 긴 한글 파일 이름, 내용이 모두 0인 파일�
 
 1. 해시 세트와 YARA 검사, 파일 내용 검색, Hex 책갈피, 사건 태그
 2. Linux 메모리 분석 검증, 실제로 쓰던 브라우저 기록 표본, Plaso와 bulk_extractor 연결 확인
-3. 10 GB가 넘는 실제 데이터의 성능, Windows에서도 자동으로 도는 시험
+3. 10 GB가 넘는 실제 데이터의 성능
 
 ## 5. Windows판
 

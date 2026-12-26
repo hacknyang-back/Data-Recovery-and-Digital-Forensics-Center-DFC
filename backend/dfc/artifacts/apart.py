@@ -12,7 +12,7 @@ from .. import config, engines, jobs, winplat
 SECONDS = 1800
 MEMORY = 4 << 30
 RESULT = 600 << 20  # the database takes 1 GB
-START = "import sys; sys.path.insert(0, sys.argv[1]); from dfc import winplat; from dfc.artifacts import apart; winplat.limit_memory(int(sys.argv[2])); "
+START = "import sys; sys.path.insert(0, sys.argv[1]); from dfc import winplat; from dfc.artifacts import apart; winplat.limit_memory(int(sys.argv[2])); winplat.end_with_parent(); "
 WORK = "apart.work(*sys.argv[3:])"
 
 
@@ -22,8 +22,8 @@ def parse(kind, path):
         out, err = Path(td) / "out", Path(td) / "err"
         cmd = [sys.executable, "-P", "-X", "utf8", "-c", START + WORK, str(config.ROOT / "backend"), str(MEMORY), kind, str(path)]
         with open(out, "wb") as o, open(err, "wb") as e:
-            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=o, stderr=e, env=engines.tool_env(),
-                                 creationflags=subprocess.CREATE_NO_WINDOW if engines.IS_WINDOWS else 0)
+            env = {**engines.tool_env(), "TMPDIR": td, "TEMP": td, "TMP": td}  # what it copies for reading goes with this folder
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=o, stderr=e, env=env, creationflags=subprocess.CREATE_NO_WINDOW if engines.IS_WINDOWS else 0)
         try:
             end, wait = time.monotonic() + SECONDS, 0.02
             while p.poll() is None:

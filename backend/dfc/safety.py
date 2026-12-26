@@ -182,6 +182,7 @@ class _Below:
 
     def __init__(self, holders):
         self.disks, self.images, self.sure, self.holders, self._seen = set(), set(), True, holders, set()
+        self.through = set()  # every /sys folder on the way down: partitions, LVM volumes, disks
         self.virtual = set()  # disks that a program makes out of a file, when nobody can tell out of which
 
     def device(self, dev):
@@ -194,8 +195,10 @@ class _Below:
 
     def _folder(self, real):
         """One /sys/devices/.../block/... folder: a partition's disk, the disks below LVM, LUKS and RAID, a loop device's image."""
+        self.through.add(real)
         if (real / "partition").exists():
             real = real.parent
+            self.through.add(real)
         if real in self._seen:
             return
         self._seen.add(real)
@@ -409,6 +412,23 @@ def registered_disks(path, size):
         return set()
 
 
+def _holds(device, below):
+    """Whether something that lies on `below` is written to this very device. Another partition of the same disk is not touched by it."""
+    for _ in range(20):  # a loop device made on a device is that device
+        dev = os.stat(device).st_rdev
+        real = (SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}").resolve()
+        if real in below.through:
+            return True
+        whole = real.parent if (real / "partition").exists() else real
+        backing = whole / "loop" / "backing_file"
+        if whole in below.through or not backing.exists():
+            return False
+        device = backing.read_text(errors="surrogateescape").rstrip("\n")
+        if not is_block_device(device):
+            return bool(({_file_id(device)} - {None} | {device}) & below.images)
+    return False
+
+
 def refuse_own_data(path, device):
     """DFC writes to its data folder all the time: case records, temporary copies, results. Evidence that holds this folder would change with
     every step, so it is not accepted."""
@@ -418,8 +438,7 @@ def refuse_own_data(path, device):
     else:
         own = _Below(holders=True).path(config.DATA_DIR)
         if device:
-            it = _Below(holders=False).device(os.stat(path).st_rdev)
-            inside = own.disks & it.disks or own.images & it.images
+            inside = _holds(path, own)
         else:
             inside = _file_id(path) in own.images - {None}
     if inside:

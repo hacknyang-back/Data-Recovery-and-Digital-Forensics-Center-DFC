@@ -53,6 +53,8 @@ def add_evidence(case_id, path, label=None):
     size = p.stat().st_size if not is_dev else disk.open_image(p).get_size()
     eid = db.ex("INSERT INTO evidence(case_id,label,path,kind,size,is_device,added) VALUES(?,?,?,?,?,?,?)",
                 (case_id, label or p.name, str(p), kind, size, int(is_dev), time.time()))
+    if kind in IN_PARTS:  # now, not with their hashes: until those are known a file could turn up and be taken for one of them
+        _note_parts(eid, [(q, os.path.getsize(q), "") for q in disk.parts(str(p))[1:]])
     custody(eid, "acquire/register", f"registered {p} ({kind}, {size} bytes)")
     for n in [*safety.surroundings(p, is_dev), *disk.not_unpacked(p, kind)]:
         custody(eid, "notice", f"{n['ko']} / {n['en']}")
@@ -77,9 +79,18 @@ def evidence(eid):
     return e
 
 
+IN_PARTS = ("e01", "raw", "memory")
+
+
+def _note_parts(eid, parts):
+    with db.conn() as c:  # "none" is noted too (size -1): a file that turns up later would be read as a part of this image
+        c.execute("DELETE FROM evidence_parts WHERE evidence_id=?", (eid,))
+        c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)", [(eid, *p) for p in parts or [("", -1, "")]])
+
+
 def _parts(e):
     """The files of an image after the first (.E02, .002 ...). The hash of the evidence is the one of its first file, as `sha256sum` gives it."""
-    return disk.parts(e["path"])[1:] if e["kind"] in ("e01", "raw", "memory") else []
+    return disk.parts(e["path"])[1:] if e["kind"] in IN_PARTS else []
 
 
 def _known_parts(e):
@@ -113,11 +124,8 @@ def as_registered(e):
 def _check_parts(e, hashes):
     """(all as registered, notes). The first time, the parts are registered with the hashes they have now."""
     known = _known_parts(e)
-    if known is None:
-        with db.conn() as c:  # "none" is noted too (size -1): a file that turns up later would be read as a part of this image
-            c.execute("DELETE FROM evidence_parts WHERE evidence_id=?", (e["id"],))
-            c.executemany("INSERT INTO evidence_parts(evidence_id, path, size, sha256) VALUES(?,?,?,?)",
-                          [(e["id"], p, n, h) for p, n, h in hashes or [("", -1, "")]])
+    if known is None or known and not any(r["sha256"] for r in known):
+        _note_parts(e["id"], hashes)
         if not hashes:
             return True, []
         custody(e["id"], "hash parts", json.dumps({os.path.basename(p): h for p, _, h in hashes}))
@@ -141,6 +149,8 @@ def check_integrity(eid, current: dict, parts=True):
 @jobs.kind("hash_evidence", cancellable=True)
 def _hash(params, ctx):
     e = evidence(params["evidence_id"])
+    if not e["sha256"]:  # the first time these files are what is registered; later a difference is the finding
+        as_registered(e)
     try:
         files = [e["path"], *_parts(e)]
         sizes = [e["size"], *(os.path.getsize(p) for p in files[1:])]
@@ -559,7 +569,12 @@ def _whole(path):
         return f.read()
 
 
-@jobs.kind("artifacts", cancellable=lambda p: evidence(p["evidence_id"])["kind"] in ("evtx", "registry", "raw", "e01", "device"))
+def _stoppable(params):
+    e = db.one("SELECT kind FROM evidence WHERE id=?", (params.get("evidence_id"),))  # none: that job fails, and stays in the list
+    return bool(e) and e["kind"] in ("evtx", "registry", "raw", "e01", "device")
+
+
+@jobs.kind("artifacts", cancellable=_stoppable)
 def _artifacts(params, ctx):
     from .artifacts import apart, browser, linux, memory, windows
     e = as_registered(evidence(params["evidence_id"]))

@@ -25,7 +25,7 @@ PORT = int(os.environ.get("DFC_PORT", "8760"))
 CONTENT_DIR = Path(os.environ.get("DFC_CONTENT_DIR", ROOT / "content")).resolve()
 PORTABLE = WINDOWS and not os.environ.get("DFC_DATA_DIR") and DATA_DIR.name == "DFC-Data"  # beside the program (portable.txt)
 DB_PATH = DATA_DIR / "dfc.sqlite3"
-VERSION = "0.5.1"  # the same for Linux and Windows; tests/test_status_sync.py compares every place that names it
+VERSION = "0.5.2"  # the same for Linux and Windows; tests/test_status_sync.py compares every place that names it
 EDITION = f"DFC 루페 {VERSION} (Windows)" if WINDOWS else None  # the name of the Windows edition, on the screen and in the package
 
 

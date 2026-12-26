@@ -132,7 +132,9 @@ def test_results_never_go_to_the_disk_they_come_from(sysfs, monkeypatch, source,
     ("/mnt/btrfs", "/dev/sda", True), ("/mnt/btrfs", "/dev/sdb1", True), ("/mnt/btrfs", "/dev/sdc", False), ("/lvm", "/dev/sda", True),
     ("/loop", "/dev/loop1", True),  # another loop device over the same file
     ("/loop", "/mnt/btrfs/disk.img", True), ("/inner", "/mnt/btrfs/disk.img", True), ("/loop", "/mnt/btrfs/other.img", False),
-    ("/mnt/btrfs", "/mnt/btrfs/disk.img", False), ("/mnt/btrfs", "/dev/loop0", False)])  # an image beside the data folder, not around it
+    ("/mnt/btrfs", "/mnt/btrfs/disk.img", False), ("/mnt/btrfs", "/dev/loop0", False),  # an image beside the data folder, not around it
+    ("/mnt/btrfs", "/dev/sda2", False), ("/lvm", "/dev/sda1", False), ("/mnt/btrfs", "/dev/dm-0", False),  # another partition of the same disk
+    ("/lvm", "/dev/sda2", True), ("/lvm", "/dev/dm-0", True), ("/mnt/btrfs", "/dev/sda1", True), ("/usb", "/dev/loop2", True), ("/inner", "/dev/sda", True)])
 def test_evidence_around_the_data_folder(sysfs, monkeypatch, data, evidence, holds):
     """DFC gave notice that it was writing to the evidence, and went on writing."""
     monkeypatch.setattr(safety.config, "DATA_DIR", data)

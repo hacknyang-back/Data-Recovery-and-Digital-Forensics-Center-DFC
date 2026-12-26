@@ -31,7 +31,9 @@ def _fields(path, flt, fields, cmds):
     for line in engines.lines_on(path, cmd, timeout=300):
         jobs.stop_here()
         if line.strip():
-            yield dict(zip(fields, (v if len(v) <= FIELD else v[:FIELD] + "…" for v in line.split("\t"))))
+            values = line.split("\t")
+            values += [""] * (len(fields) - len(values))  # the end of a very long line is not there
+            yield dict(zip(fields, (v if len(v) <= FIELD else v[:FIELD] + "…" for v in values)))
 
 
 def _first(rows, what, limits):

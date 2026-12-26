@@ -14,6 +14,7 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import secrets
 import socket
 import sys
@@ -135,6 +136,12 @@ def _private_folder():
         logging.getLogger("dfc").warning("could not restrict the data folder to this account")
 
 
+def _without_key(record):
+    """The access log names every address that was asked for, and the first one has the key in it."""
+    record.args = tuple(re.sub(r"([?&]key=)[^&]*", r"\1...", a) if isinstance(a, str) else a for a in record.args or ())
+    return True
+
+
 def _say(event, **kw):
     print(json.dumps({"event": event, **kw}, ensure_ascii=True), flush=True)
 
@@ -199,6 +206,7 @@ def serve():
     except OSError as x:
         return _refuse(f"자료 폴더를 쓸 수 없습니다 / data folder not writable: {config.DATA_DIR}: {x}", 4)
     try:
+        winplat.own_process_tree()  # Windows: engines and parsers end with DFC
         _private_folder()
         _private_temp()
         import uvicorn
@@ -209,6 +217,7 @@ def serve():
             why = ("이 PC의 다른 계정도 닿는 주소입니다. 아래 주소로만 열 수 있습니다 / reachable by every account of this PC, only with this address:" if address.is_loopback else
                    "다른 PC에서도 닿는 주소입니다. 아래 주소를 아는 사람만 열 수 있고, 내용은 암호화되지 않습니다 / reachable from other PCs, only with this address, and not encrypted:")
             print(f"{why}\n  http://{address}:{config.PORT}/?key={key}", file=sys.stderr, flush=True)
+            logging.getLogger("uvicorn.access").addFilter(_without_key)
         # proxy_headers: by default uvicorn believes a line "X-Forwarded-For" from this PC, and peer.may_use() would ask about an address that the
         # other account made up
         uvicorn.run(api.app, host=str(address), port=config.PORT, access_log=address.is_loopback, proxy_headers=False)

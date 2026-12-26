@@ -316,7 +316,7 @@ def triage(eid: int):
                 facts.append({"ko": f"SMART 조회 실패(권한 필요할 수 있음): {str(smart['error'])[:120]}", "en": f"SMART query failed (may need permissions): {str(smart['error'])[:120]}"})
             else:
                 facts.append({"ko": "SMART 정상", "en": "SMART OK"})
-    facts += safety.surroundings(e["path"], e["is_device"])
+    facts += safety.surroundings(e["path"], e["is_device"]) + disk.not_unpacked(e["path"], e["kind"])
     info = disk.filesystems(_img(e))
     if not info["volume"]["partitions"] and not any(f["fs"] for f in info["filesystems"]):
         steps.append({"do": "partition_scan", "why": {"ko": "파티션 테이블과 파일시스템을 찾지 못함 → 손실 파티션 탐색", "en": "No partition table or file system found → search for lost partitions"}})
