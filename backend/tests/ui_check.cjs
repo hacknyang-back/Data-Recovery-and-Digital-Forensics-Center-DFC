@@ -183,9 +183,17 @@ const FLOWS = {
     await p.locator("main table tbody tr").first().waitFor(); await next();
     await p.getByRole("button", { name: /장 되살리기/ }).click();
     await p.getByText(/완료/).first().waitFor();
-    // The list of pictures is read when the step opens. Slow on purpose: "main img" was the cat, there from the start, and then none were counted.
+    // Slow on purpose: a list that has to be read shows in what the screen does meanwhile. Not "main img": that is the cat.
     await p.route(/\/api\/jobs\/\d+$/, async (r) => { await new Promise((f) => setTimeout(f, 700)); await r.continue().catch(() => {}); });
+    await p.evaluate(() => { const n = window.shown = []; new MutationObserver(() => { const k = document.querySelectorAll("main .panel img").length; if (n.at(-1) !== k) n.push(k); }).observe(document.body, { childList: true, subtree: true }); });
     await next();
+    await p.locator("main .panel img").first().waitFor();
+    await p.waitForTimeout(1500);
+    const shown = await p.evaluate(() => window.shown);  // once there, the pictures stay
+    check(p.at, shown.slice(shown.findIndex((k) => k > 0)).every((k) => k > 0), `pictures came and went: ${shown}`);
+    await p.getByRole("button", { name: /이전/ }).last().click();
+    await p.getByRole("button", { name: /장 되살리기/ }).waitFor();
+    await next();  // opened anew: the list is read again
     await p.locator("main .panel img").first().waitFor();
     await p.waitForFunction(() => [...document.querySelectorAll("main .panel img")].every((x) => x.complete && x.naturalWidth > 0));
     out.facts.easy = await p.locator("main .panel img").count();

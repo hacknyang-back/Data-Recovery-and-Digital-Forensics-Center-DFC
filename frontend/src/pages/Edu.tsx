@@ -284,8 +284,13 @@ function VerifyCopy({ j }: { j: any }) {
 
 function VerifyLast({ j: last }: { j: any }) {
   const { t } = useT();
-  const whole = useJob(last && !last.result?.files ? last.id : null);  // the case names its jobs without their files
-  const j = last?.result?.files ? last : whole;
+  // The step before hands over its job with the files; right after it the same job comes from the case, which names its jobs without them.
+  // What is on the screen stays there: read anew, the pictures would vanish and come back.
+  const shown = useRef<any>(null);
+  if (last?.result?.files) shown.current = last;
+  const had = last && shown.current?.id === last.id ? shown.current : null;
+  const whole = useJob(last && !had ? last.id : null);
+  const j = had ?? (last && whole);
   if (last && !j?.result) return <p className="muted">{t("읽는 중…", "Reading…")}</p>;
   if (!j) return <p className="muted">{t("먼저 '되살리기'를 실행하세요.", "Run the recovery step first.")}</p>;
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10 }}>{j.result.files.map((f: any, k: number) => <a key={k} className="panel" style={{ padding: 8, textDecoration: "none", color: "inherit" }} href={`/api/files?path=${encodeURIComponent(f.out)}`} target="_blank">
