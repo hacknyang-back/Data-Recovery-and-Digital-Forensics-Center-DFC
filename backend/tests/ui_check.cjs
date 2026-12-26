@@ -182,8 +182,11 @@ const FLOWS = {
     await p.getByText("지워진 사진").waitFor(); await next();
     await p.locator("main table tbody tr").first().waitFor(); await next();
     await p.getByRole("button", { name: /장 되살리기/ }).click();
-    await p.getByText(/완료/).first().waitFor(); await next();
-    await p.locator("main img").first().waitFor();
+    await p.getByText(/완료/).first().waitFor();
+    // The list of pictures is read when the step opens. Slow on purpose: "main img" was the cat, there from the start, and then none were counted.
+    await p.route(/\/api\/jobs\/\d+$/, async (r) => { await new Promise((f) => setTimeout(f, 700)); await r.continue().catch(() => {}); });
+    await next();
+    await p.locator("main .panel img").first().waitFor();
     await p.waitForFunction(() => [...document.querySelectorAll("main .panel img")].every((x) => x.complete && x.naturalWidth > 0));
     out.facts.easy = await p.locator("main .panel img").count();
     check(p.at, out.facts.easy > 0, "no recovered picture at the end");
