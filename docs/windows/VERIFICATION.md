@@ -1,5 +1,15 @@
 # Windows판 시험 결과
 
+## v0.5.2 (2026-12-27, 남아 있던 약점)
+
+이번에는 전체 시험을 GitHub Actions가 새로 만드는 Windows Server 2025에서 돌렸다. 디스크 번호를 묻거나 이미지를 연결하는 시험도 거기서 돌았다. **실제 디스크와 USB의 내용은 읽지도 쓰지도 않았다.**
+
+| 항목 | 판정 | 확인한 것 |
+|---|---|---|
+| 자동 시험 | PASS | `install.ps1`, `fetch-tools.ps1 -Build`, `test.ps1`을 [처음부터 끝까지](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51964491269): **502 통과, 43 건너뜀, 실패 0**(커밋 `144c87c`, 그 뒤에는 문서만 바뀜). 타입 검사와 복구 정확도도 통과. 화면 시험이 Chromium에서 돌았다. 건너뛴 43개 가운데 15개는 공개 표본을 받지 않아서이다 |
+
+**NOT RUN:** 공개 표본이 필요한 시험(Windows에서), 실제 디스크와 USB, 다른 Windows 계정으로 직접 로그인해 포터블 폴더 열어 보기(폴더의 권한만 확인), Windows 10, C++ 런타임이나 WebView2가 없는 PC, 내려받은 뒤의 경고 화면, Firefox, 화면 낭독기.
+
 ## v0.5.1 (2026-12-26, 루페의 그림)
 
 시험한 PC: Windows 11 Home(빌드 26300) x64 **한 대**, 일반 계정. 새로 받은 폴더에서 `install.ps1`과 `fetch-tools.ps1 -Build`를 끝까지 돌렸다. 만든 이미지만 썼다. **실제 디스크와 USB의 내용은 읽지도 쓰지도 않았다.** 시험 하나가 시스템 드라이브가 몇 번 디스크인지만 Windows에 묻는다.

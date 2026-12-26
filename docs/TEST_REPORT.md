@@ -1,6 +1,25 @@
-# Test report — v0.5.1, v0.5.0, v0.4.0, v0.3.2, v0.3.1
+# Test report — v0.5.2, v0.5.1, v0.5.0, v0.4.0, v0.3.2, v0.3.1
 
 > Windows에서 돌린 시험의 결과는 [windows/VERIFICATION.md](windows/VERIFICATION.md)에 있습니다. 아래 v0.3.2와 ‘Linux에서 공통 코드 시험’은 **합치기 전** 두 브랜치의 기록입니다.
+
+## v0.5.2 — 2026-12-27 (남아 있던 약점)
+
+모두 GitHub Actions가 새로 만드는 PC에서, 발행한 코드와 같은 커밋 `144c87c`에서 돌렸습니다. 그 뒤에는 문서만 바뀌었습니다.
+
+| 검사 | Ubuntu 24.04 | Ubuntu 22.04 | Windows Server 2025 |
+| --- | --- | --- | --- |
+| 설치, 화면 빌드 | 성공 | 성공 | 성공(엔진을 소스에서 빌드하는 것까지) |
+| 전체 시험(타입 검사와 복구 정확도 포함) | pytest **538 통과, 실패 0**, 112 건너뜀 | pytest **538 통과, 실패 0**, 112 건너뜀 | pytest **502 통과, 실패 0**, 43 건너뜀 |
+| root가 필요한 시험 | **207 통과, 실패 0**, 2 건너뜀 | **207 통과, 실패 0**, 2 건너뜀 | – |
+| 두 계정으로 접속 | 켠 계정 200, 다른 계정 403 | 켠 계정 200, 다른 계정 403 | – |
+
+[Linux 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51964491281), [Windows 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51964491269).
+
+- **고치기 전에 먼저 실패하는지 봤습니다.** 새 시험만 v0.5.1의 코드에 붙여 [Linux에서 돌린 기록](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51961065198)에서 일반 시험 34개와 root 시험 12개가 실패합니다. 검토에서 나온 것의 시험은 고치기 전 코드로 Windows에서 돌려 실패하는 것을 보고 고쳤습니다. 하나(`test_a_parser_ends_with_dfc`)는 Linux에서만 나는 문제인데, 고치기 전 Linux에서 돌려 보지는 않았습니다.
+- **Windows의 전체 시험도 이제 GitHub에서 돕니다.** 변경을 올릴 때마다 저절로 돕니다([작업 파일](../.github/workflows/windows.yml)). 화면 25개를 여덟 가지 모습으로 여는 시험도 세 곳의 Chromium에서 통과했습니다.
+- Windows에서 건너뛴 43개 가운데 15개는 공개 표본을 받지 않아서이고, 나머지는 Linux에서만 도는 시험과 그 PC에 없는 도구가 필요한 시험입니다.
+
+**NOT RUN:** 실제 디스크와 USB(`smartctl`이 진짜 디스크에 묻는 것 포함), 실제 LVM·LUKS·RAID, 커널 5.15, Windows 10, Windows에서 공개 표본이 필요한 시험, 다른 Windows 계정으로 직접 로그인해 포터블 폴더를 열어 보기(폴더의 권한만 확인), Firefox와 Safari, 화면 낭독기.
 
 ## v0.5.1 — 2026-12-26 (루페의 그림)
 
