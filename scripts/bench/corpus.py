@@ -14,6 +14,7 @@ import random
 import shutil
 import struct
 import sys
+import tempfile
 import zipfile
 import zlib
 from pathlib import Path
@@ -71,7 +72,7 @@ def archive(rng, size, how="plain"):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for i in range(rng.randrange(2, 9)):
-            z.writestr(f"doc/{i}.bin", rng.randbytes(max(16, size // 8)))
+            z.writestr(zipfile.ZipInfo(f"doc/{i}.bin"), rng.randbytes(max(16, size // 8)), zipfile.ZIP_DEFLATED)  # 만든 시각을 넣지 않는다: 같은 씨앗이면 같은 바이트
         if how == "nested":  # 압축하지 않고 넣은 ZIP
             z.writestr(zipfile.ZipInfo("inner.zip"), archive(rng, 2000), zipfile.ZIP_STORED)
         if how == "comment":
@@ -290,9 +291,18 @@ def big(gib, fill, path, seed=20261227):
     # 파일: 파티션 사이의 빈 곳에
     gaps = [(a + (len(b) if isinstance(b, bytes) else b.stat().st_size) // 512, nxt) for (a, b), (nxt, _) in zip(things, [*things[1:], (size // 512, None)])]
     count, old = 300 if gib <= 2 else 1200, []
+    spool = tempfile.TemporaryFile(dir=path.parent)  # 1,200개를 메모리에 들고 있으면 1 GB에 가깝다
+
+    def kept(at, n):
+        spool.seek(at)
+        return spool.read(n)
     for i in range(count):
         lo, hi = gaps[1 + i % (len(gaps) - 1)]
-        kind, how, b = rng.choice(old) if old and i % 12 == 0 else one_file(rng, rng.choice((6000, 60000, 400000, 400000, 3000000)))
+        if old and i % 12 == 0:
+            kind, how, *piece = rng.choice(old)
+            b = kept(*piece)
+        else:
+            kind, how, b = one_file(rng, rng.choice((6000, 60000, 400000, 400000, 3000000)))
         for _ in range(200):
             if i % 5 == 0:  # 읽는 덩어리(1, 2, 4, 8 MiB 모두 8 MiB의 약수)의 경계에 걸친다
                 o = rng.randrange(lo * 512 >> 23, hi * 512 >> 23) * (8 << 20) + (8 << 20) - rng.choice((1, 2, 4, len(b) // 2))
@@ -303,8 +313,9 @@ def big(gib, fill, path, seed=20261227):
         else:
             continue
         truth["files"].append({"offset": o, "size": len(b), "type": kind, "how": how, "sha256": hashlib.sha256(b).hexdigest()})
-        things.append((o, b, "byte"))
-        old.append((kind, how, b))
+        piece = spool.seek(0, 2), spool.write(b)
+        things.append((o, piece, "byte"))
+        old.append((kind, how, *piece))
     things = sorted(((t[0] if len(t) == 3 else t[0] * 512, t[1]) for t in things), key=lambda t: t[0])
     h, done = hashlib.sha256(), 0
     with open(path, "wb") as f:
@@ -323,13 +334,16 @@ def big(gib, fill, path, seed=20261227):
         write(mbr)
         for o, b in things:
             filler(o)
-            if isinstance(b, bytes):
+            if isinstance(b, tuple):
+                write(kept(*b))
+            elif isinstance(b, bytes):
                 write(b)
             else:
                 with open(b, "rb") as p:
                     while x := p.read(4 << 20):
                         write(x)
         filler(size)
+    spool.close()
     truth["files"].sort(key=lambda f: f["offset"])
     truth["sha256"] = h.hexdigest()
     Path(f"{path}.truth.json").write_text(json.dumps(truth, ensure_ascii=False), encoding="utf-8")

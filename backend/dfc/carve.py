@@ -24,7 +24,7 @@ SIGNATURES = {
 JPEG_NEXT = b"\xe0\xe1\xdb\xee\xc0\xc4\xfe"  # FFD8FF followed by an unlikely marker: false positive
 CHUNK = 2 << 20
 ENGINE = "rust"  # or "python"; without the module it is always Python
-WORKERS = max(1, min(6, (os.cpu_count() or 2) // 2))
+WORKERS = max(1, min(6, (os.cpu_count() or 2) - 1))
 SECTOR = 512
 
 

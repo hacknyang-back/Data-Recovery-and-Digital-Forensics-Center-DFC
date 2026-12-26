@@ -150,6 +150,19 @@ def forget(path):
         os.close(fd)
 
 
+def only_cores(n):
+    """이 프로세스를 앞의 n개 논리 코어에 묶는다: 코어가 적은 PC를 흉내 낸다."""
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetProcessAffinityMask.argtypes = ctypes.c_void_p, ctypes.c_size_t
+        assert k.SetProcessAffinityMask(k.GetCurrentProcess(), (1 << n) - 1)
+    else:
+        os.sched_setaffinity(0, range(n))
+    os.cpu_count = lambda: n
+
+
 def once(name, what, path, warm):
     """한 후보로 한 번. what: read(읽기만) | carve(찾기만) | partitions | save(카빙해서 파일로 쓰기까지)"""
     from dfc import disk, winplat
@@ -190,7 +203,7 @@ def once(name, what, path, warm):
                 else:
                     r = m.carve_to_dir(path, Path(td) / "out", limits)
             else:
-                src, kw = m.source(path) if what != "save" else None, {"chunk": 4 << 20} if name == "rust" else {}  #저마다 가장 빨랐던 크기
+                src, kw = m.source(path) if what != "save" else None, {"chunk": 4 << 20} if name == "rust" else {}  # 저마다 가장 빨랐던 크기
                 if what == "carve":
                     r = plain(m.carve(src, src.size, limits=limits, **kw))
                 elif what == "partitions":
@@ -207,12 +220,12 @@ def once(name, what, path, warm):
     return {"seconds": round(time.perf_counter() - t0 if what == "read" else sec, 3), "cpu": round(cpu - cpu0, 3), "memory_mb": round(peak / 2**20), "start_mb": round(base / 2**20), **out}
 
 
-def big(path, times, warm, whats, engines):
+def big(path, times, warm, whats, engines, cores=None):
     rows = {}
     jobs = [("none", "read")] + [(e, w) for w in whats for e in engines]
     for turn in range(times):  # 한 후보를 몰아서 재지 않고 돌아가며 잰다: 다른 프로그램이 바쁜 때가 한 후보에만 몰리지 않는다
         for name, what in jobs if turn % 2 == 0 else jobs[::-1]:
-            r = subprocess.run([sys.executable, "-X", "utf8", __file__, "once", name, what, str(path), *(["--warm"] * warm)], capture_output=True, text=True, encoding="utf-8")
+            r = subprocess.run([sys.executable, "-X", "utf8", __file__, "once", name, what, str(path), *(["--warm"] * warm), *(["--cores", str(cores)] if cores else [])], capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
                 raise SystemExit(r.stderr)
             got = json.loads(r.stdout.splitlines()[-1])
@@ -227,7 +240,7 @@ def big(path, times, warm, whats, engines):
     print(f"\n{Path(path).name} ({'데운 것' if warm else '찬 것'}), {times}번의 가운데 값")
     for k, v in out.items():
         print(f"{k:18} {v['seconds']:8.2f}s  CPU {v['cpu']:7.2f}s  {v['memory_mb']:5.0f}MB  {v['score'] or ''}")
-    return {"image": Path(path).name, "warm": warm, "times": times, "rows": out}
+    return {"image": Path(path).name, "warm": warm, "times": times, "cores": cores or os.cpu_count(), "rows": out}
 
 
 if __name__ == "__main__":
@@ -244,16 +257,20 @@ if __name__ == "__main__":
     b.add_argument("--what", default="carve,partitions,save")
     b.add_argument("--engines", default=",".join(ENGINES))
     b.add_argument("--json")
+    b.add_argument("--cores", type=int)
     o = sub.add_parser("once")
     o.add_argument("name")
     o.add_argument("what")
     o.add_argument("path")
     o.add_argument("--warm", action="store_true")
+    o.add_argument("--cores", type=int)
     a = ap.parse_args()
     if a.do == "once":
+        if a.cores:
+            only_cores(a.cores)
         print(json.dumps(once(a.name, a.what, a.path, a.warm)))
         sys.exit()
-    res = small(a.n, a.first) if a.do == "small" else big(a.path, a.times, a.warm, a.what.split(","), a.engines.split(","))
+    res = small(a.n, a.first) if a.do == "small" else big(a.path, a.times, a.warm, a.what.split(","), a.engines.split(","), a.cores)
     if a.do == "small":
         print(json.dumps(res, ensure_ascii=False, indent=1))
     if a.json:
