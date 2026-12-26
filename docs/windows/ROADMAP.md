@@ -1,6 +1,6 @@
 # Windows판 로드맵
 
-현재 판은 **DFC 루페 0.5.0 (Windows)**이고 ZIP은 2026-12-25에 [v0.5.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0)에 올렸다. 라이선스는 이 판에서 [Apache-2.0](../../LICENSE)으로 정했다. 순서는 위험이 큰 것부터 정했다.
+현재 판은 **DFC 루페 0.5.1 (Windows)**이고 ZIP은 2026-12-26에 [v0.5.1 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1)에 올렸다. 라이선스는 0.5.0에서 [Apache-2.0](../../LICENSE)으로 정했다. 순서는 위험이 큰 것부터 정했다.
 
 ## 1. 정식 배포 전에 반드시 필요한 것
 

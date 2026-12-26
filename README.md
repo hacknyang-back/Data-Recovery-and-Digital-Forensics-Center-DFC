@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기 렌즈를 든 회색 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
+  <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기를 든 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
-    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-F2B233" alt="릴리스 v0.5.0"></a>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1"><img src="https://img.shields.io/badge/release-v0.5.1-F2B233" alt="릴리스 v0.5.1"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F2B233" alt="라이선스 Apache-2.0"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
-  <p><a href="#무엇을-하나요">소개</a> · <a href="#v050-디자인-네-가지와-보안-점검">v0.5.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
+  <p><a href="#무엇을-하나요">소개</a> · <a href="#v051-루페의-새-그림">v0.5.1</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
 
 ## 무엇을 하나요
@@ -40,10 +40,14 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
   </tr>
 </table>
 
-## v0.5.0: 디자인 네 가지와 보안 점검
+## v0.5.1: 루페의 새 그림
 
 > [!IMPORTANT]
-> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.5.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0)에 있습니다.
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.5.1 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1)에 있습니다.
+
+마스코트 루페를 HackNyang 홈페이지 카드의 고양이 그림으로 바꿨습니다. 기능, 화면의 구성, 자료 형식은 v0.5.0과 같습니다. 그래서 v0.5.0의 사건과 설정을 그대로 엽니다.
+
+## v0.5.0에서 바뀐 것
 
 - **디자인이 네 가지가 됐습니다.** 클래식, 엠버, 아레나, 한 화면 가운데 사이드 메뉴 맨 아래에서 고릅니다. 처음에는 전과 가장 가까운 클래식으로 열리고, 전에 고른 설정은 그대로입니다.
 - **전체를 보안 점검했습니다.** Linux에서는 접근 시각을 남기지 않는 방법으로 증거를 열고, 외부 엔진이 증거에 쓸 수 없게 가두었습니다. 그래도 실제 매체에서는 쓰기 방지 장치나 읽기 전용 연결이 먼저입니다. 조작된 증거와 다른 계정의 접속도 막았습니다. 여러 파일로 나뉜 증거는 이제 모든 파일의 해시를 확인합니다. **약점마다 어떻게 생겼고 어떻게 막았는지는 [보안 기록](docs/SECURITY_LESSONS.md)에 있습니다.**
@@ -150,7 +154,7 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone --branch v0.5.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+git clone --branch v0.5.1 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
 cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
@@ -181,7 +185,7 @@ git checkout <새 버전 태그>
 
 ## Windows판
 
-> [v0.5.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0)에서 `HackNyang-DFC-0.5.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
+> [v0.5.1 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1)에서 `HackNyang-DFC-0.5.1-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
 
 Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
 
@@ -201,7 +205,7 @@ Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 
 
 ## 검증 결과와 한계
 
-v0.5.0 검증(2026-12-25). 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
+v0.5.1은 그림만 바꾼 판입니다. 전체 시험은 새로 받은 Ubuntu 24.04와 22.04에서 각각 **484 통과, 실패 0**(root 시험 187 통과), Windows 11에서 **463 통과, 43 건너뜀, 실패 0**입니다. Windows의 건너뜀 가운데 15개는 공개 표본을 받지 않아서입니다. 아래 표는 v0.5.0의 검증(2026-12-25)입니다. 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
 
 | 검사 | 결과 |
 | --- | --- |

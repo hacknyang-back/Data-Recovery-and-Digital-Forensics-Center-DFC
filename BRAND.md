@@ -4,8 +4,9 @@
 
 - **이름**: HackNyang, DFC 루페(Loupe)
 - **그림**: HackNyang 고양이 캐릭터와 로고. 이 저장소에서는 아래 파일과, 같은 고양이가 나오는 화면 캡처입니다.
-  - `frontend/src/brand/Cat.tsx`
-  - `packaging/windows/shell/dfc.ico`와 그것을 그리는 `make_icon.py`
+  - `frontend/src/brand/loupe-300.png`
+  - `packaging/windows/shell/dfc.ico`
+  - `docs/brand/`
   - `docs/screenshots/`
 
 ## 묻지 않고 해도 되는 것
