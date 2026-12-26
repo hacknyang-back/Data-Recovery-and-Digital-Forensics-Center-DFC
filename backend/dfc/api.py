@@ -140,12 +140,22 @@ def new_case(body: dict = Body(...)):
 
 @app.get("/api/cases/{cid}")
 def case_view(cid: int):
-    """What every screen loads. Artifact results run to megabytes and have their own address, so they are left out here."""
+    """What every screen loads. Artifact results and the lists of recovered files run to megabytes and have their own addresses, so they are
+    left out here: of the files only how many there are."""
     c = case(cid)
     for j in c["jobs"]:
         if j["kind"] == "artifacts":
             j["result"] = None
+        elif isinstance(j["result"], dict) and isinstance(j["result"].get("files"), list):
+            j["result"]["n_files"] = len(j["result"].pop("files"))
     return c
+
+
+@app.get("/api/cases/{cid}/files")
+def case_files(cid: int):
+    """Every file that finished jobs of this case recovered or carved, newest job first."""
+    done = db.q("SELECT id FROM jobs WHERE case_id=? AND status='done' AND kind IN ('carve','recover_deleted') ORDER BY id DESC", (cid,))
+    return [{**f, "job": j["id"], "kind": j["kind"]} for j in (jobs.get(r["id"]) for r in done) for f in (j["result"] or {}).get("files") or []]
 
 
 def case(cid: int):

@@ -56,10 +56,18 @@ export function pollJob(id: number) {
   clearTimeout(jobTimers.get(id)); jobTimers.delete(id);
   if (!jobSubs.get(id)?.size || document.hidden || jobBusy.has(id)) return;
   jobBusy.add(id);
-  api(`/api/jobs/${id}`).then((j) => { jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); return active(j) ? 500 : 0; }, () => 1500)
+  api(`/api/jobs/${id}`).then((j) => { jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); release(id); return active(j) ? 500 : 0; }, () => 1500)
     .then((wait) => { jobBusy.delete(id); if (wait && jobSubs.get(id)?.size) jobTimers.set(id, setTimeout(() => pollJob(id), wait)); });
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) jobSubs.forEach((_, id) => (!jobCache.has(id) || active(jobCache.get(id))) && pollJob(id)); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) jobSubs.forEach((_, id) => (!jobCache.has(id) || active(jobCache.get(id)) || (jobWhole.get(id) && jobCache.get(id).released)) && pollJob(id)); });
+
+/* A result can hold thousands of files. Only the screen that shows it keeps it: once that is left, the state of the job is all that stays here. */
+const jobWhole = new Map<number, number>();  // how many screens show the result
+const stateOf = (j: any) => (j?.result ? { ...j, result: null, released: true } : j);
+function release(id: number) {
+  const j = jobCache.get(id);
+  if (!jobWhole.get(id) && j && !active(j)) jobCache.set(id, stateOf(j));
+}
 
 /** Stop or resume a job, then re-read it (polling had ended for a finished job). Returns an error message or "". */
 export async function jobAction(id: number, act: "cancel" | "resume") {
@@ -68,18 +76,26 @@ export async function jobAction(id: number, act: "cancel" | "resume") {
   finally { pollJob(id); }
 }
 
-/** Poll a job until it finishes. */
-export function useJob(id: number | null) {
-  const [job, setJob] = useState<any>(() => (id ? jobCache.get(id) ?? null : null));
+/** Poll a job until it finishes. With `whole` false only its state is of interest (the dock), not its result. */
+export function useJob(id: number | null, whole = true) {
+  const known = () => { const j = id ? jobCache.get(id) : null; return whole ? (j?.released ? null : j ?? null) : stateOf(j) ?? null; };
+  const [job, setJob] = useState<any>(known);
   useEffect(() => {
     if (!id) { setJob(null); return; }
-    setJob(jobCache.get(id) ?? null);
+    setJob(known());
+    const show = whole ? setJob : (j: any) => setJob(stateOf(j));
     let subs = jobSubs.get(id);
     if (!subs) jobSubs.set(id, (subs = new Set()));
-    subs.add(setJob);
-    if (!jobCache.has(id) || (active(jobCache.get(id)) && !jobTimers.has(id))) pollJob(id);
-    return () => { subs!.delete(setJob); if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); } };
-  }, [id]);
+    subs.add(show);
+    if (whole) jobWhole.set(id, (jobWhole.get(id) ?? 0) + 1);
+    const j = jobCache.get(id);
+    if (!j || (whole && j.released) || (active(j) && !jobTimers.has(id))) pollJob(id);
+    return () => {
+      subs!.delete(show);
+      if (whole) { jobWhole.set(id, jobWhole.get(id)! - 1); if (!jobWhole.get(id)) jobWhole.delete(id); release(id); }
+      if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); }
+    };
+  }, [id, whole]);
   return job;
 }
 

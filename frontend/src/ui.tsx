@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, useCallback, type ImgHTMLAttributes } from "react";
 import { area, type Status } from "./areas";
 import { Cat, type Mood } from "./brand/Cat";
 import { Icon } from "./brand/Icons";
@@ -161,6 +161,42 @@ export function VTable<R>({ rows, cols, rowH: wanted, height = 480, onRow, selec
           {cols.map((c, j) => <div key={j} role="cell" className={c.cls}>{c.r(r)}</div>)}</div>); })}
     </div>
     {!rows.length && empty}
+  </div>;
+}
+
+/** A picture in a VGrid. When its card is scrolled past, the request stops with it: otherwise thousands wait in line, each keeping its card alive. */
+export function Pic({ src, ...rest }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
+  const ref = useCallback((el: HTMLImageElement | null) => {
+    if (!el) return;
+    if (el.getAttribute("src") !== src) el.src = src;
+    return () => el.removeAttribute("src");
+  }, [src]);
+  return <img ref={ref} loading="lazy" src={src} {...rest} />;
+}
+
+/** Virtualized grid of cards of one height, in the page's own scroll area: only the cards in sight exist, however many results there are. */
+export function VGrid<R>({ items, min, gap = 12, r }: { items: R[]; min: number; gap?: number; r: (x: R, i: number) => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [g, setG] = useState({ cols: 4, row: 220, from: 0, to: 6 });
+  useLayoutEffect(() => {
+    const el = ref.current, area = el?.closest("main"); if (!el || !area) return;
+    const look = () => {
+      const cols = Math.max(1, Math.floor((el.clientWidth + gap) / (min + gap)));
+      const row = ((el.firstElementChild?.firstElementChild as HTMLElement | null)?.offsetHeight || 208) + gap;
+      const top = area.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const from = Math.max(0, Math.floor(top / row) - 2), to = Math.ceil((top + area.clientHeight) / row) + 2;
+      setG((o) => (o.cols === cols && o.row === row && o.from === from && o.to === to ? o : { cols, row, from, to }));
+    };
+    look();
+    const ro = new ResizeObserver(look); ro.observe(el); ro.observe(area);
+    area.addEventListener("scroll", look, { passive: true });
+    return () => { ro.disconnect(); area.removeEventListener("scroll", look); };
+  }, [items.length, min, gap]);
+  const rows = Math.ceil(items.length / g.cols), from = Math.min(g.from, Math.max(0, rows - 1));
+  return <div ref={ref} style={{ height: Math.max(0, rows * g.row - gap), position: "relative", overflow: "hidden" }}>
+    <div style={{ position: "absolute", inset: `${from * g.row}px 0 auto`, display: "grid", gridTemplateColumns: `repeat(${g.cols}, minmax(0, 1fr))`, gap }}>
+      {items.slice(from * g.cols, Math.max(g.to, from + 1) * g.cols).map((x, k) => r(x, from * g.cols + k))}
+    </div>
   </div>;
 }
 

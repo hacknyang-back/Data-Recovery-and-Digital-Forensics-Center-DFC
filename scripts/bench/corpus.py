@@ -3,6 +3,8 @@
     python scripts/bench/corpus.py 1 random data/bench/r1.img      1 GiB, 빈 곳을 무작위 값으로 채움
     python scripts/bench/corpus.py 8 empty  data/bench/e8.img      8 GiB, 빈 곳은 0
 
+    python scripts/bench/corpus.py many 5000 data/bench/many.img  작은 사진 5,000장
+
 정답은 어떤 찾기 프로그램의 결과도 보지 않고 적는다. 넣은 자리, 크기, SHA-256을 그대로 쓴다. 그래야 지금 프로그램이 틀린 것도 드러난다.
 `<이미지>.truth.json`에 남는다. 작은 이미지는 small()이 메모리에 만든다(contest.py가 수천 개를 쓴다).
 """
@@ -350,6 +352,20 @@ def big(gib, fill, path, seed=20261227):
     return truth
 
 
+def many(n, path, seed=1):
+    """서로 다른 작은 사진 n장: 결과가 많을 때의 화면을 잴 때 쓴다."""
+    rng = random.Random(seed)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        for _ in range(n):
+            b = jpg(rng, 20000)
+            f.write(b + bytes(-len(b) % 512 + 512))
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "many":
+        many(int(sys.argv[2]), sys.argv[3])
+        sys.exit()
     t = big(float(sys.argv[1]), sys.argv[2], sys.argv[3])
     print(f"{sys.argv[3]}: 파일 {len(t['files'])}개, 파티션 {len(t['partitions'])}개, SHA-256 {t['sha256']}")

@@ -217,7 +217,7 @@ function Dock() {
 function DockCard({ id }: { id: number }) {
   const { t } = useT();
   const st = useSt();
-  const job = useJob(id);
+  const job = useJob(id, false);
   const t0 = useRef<{ p: number; at: number } | null>(null);
   const [eta, setEta] = useState<number | null>(null);
   const [err, setErr] = useState("");
