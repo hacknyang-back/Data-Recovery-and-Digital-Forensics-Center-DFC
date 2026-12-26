@@ -1,6 +1,6 @@
 # 로드맵
 
-v0.5.0(2026-12-25) 기준입니다. 순서는 위험이 큰 것부터 정했고 **확정된 일정은 아닙니다.** 지금 되는 것은 [프로젝트 현황](PROJECT_STATUS.md)에, 지금까지 한 일은 [개발 기록](DEVLOG.md)에 있습니다.
+v0.5.1(2026-12-26) 기준입니다. 순서는 위험이 큰 것부터 정했고 **확정된 일정은 아닙니다.** 지금 되는 것은 [프로젝트 현황](PROJECT_STATUS.md)에, 지금까지 한 일은 [개발 기록](DEVLOG.md)에 있습니다.
 
 ## 0. 끝난 것
 
@@ -10,8 +10,7 @@ v0.5.0(2026-12-25) 기준입니다. 순서는 위험이 큰 것부터 정했고 
 | v0.3.1, v0.3.2 | 원본 보호와 복제의 결함 고치기 | [결함 31건으로 배우기](LESSONS_v0.3.2.md) |
 | v0.4.0 | Linux판과 Windows판을 하나의 코드로 | [두 판 합치기](LESSONS_v0.4.0.md) |
 | [v0.5.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0) | 디자인 네 가지, 전체 보안 점검, Apache-2.0 라이선스, 우분투 두 판의 자동 시험, 발행 문 | [보안 기록](SECURITY_LESSONS.md) |
-
-v0.5.1(루페의 그림을 홈페이지 카드의 고양이로)은 가지에 올려 두었고 **아직 발행 전**입니다. Windows PC에서 ZIP과 엔진 소스 묶음을 만들고 시험해야 발행합니다.
+| [v0.5.1](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1) | 루페의 그림을 홈페이지 카드의 고양이로 | [CHANGELOG](../CHANGELOG.md) |
 
 ## 1. 그다음: 실제 장비에서 확인
 
