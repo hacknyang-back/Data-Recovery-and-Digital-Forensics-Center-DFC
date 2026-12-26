@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "backend"), str(Path(__file__).parent)]
-ENGINES = ("old", "python")
+ENGINES = ("old", "python", "rust")
 BLOCK = 1 << 16  # 작은 이미지에서 한 번에 읽을 크기: 경계에 걸친 자료가 많이 나오게 작게
 
 
@@ -36,7 +36,7 @@ def carver(name):
     from dfc import carve
     if hasattr(carve, "ENGINE"):
         carve.ENGINE = name
-        if name == "rust" and not carve.native():
+        if name == "rust" and carve.engine() != "rust":
             return None
     return carve
 

@@ -11,7 +11,7 @@ from bisect import bisect_left
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
-from . import disk, safety
+from . import disk, native, safety
 
 # type: (header, footer, extra bytes after footer, max size)
 SIGNATURES = {
@@ -23,6 +23,7 @@ SIGNATURES = {
 }
 JPEG_NEXT = b"\xe0\xe1\xdb\xee\xc0\xc4\xfe"  # FFD8FF followed by an unlikely marker: false positive
 CHUNK = 4 << 20
+ENGINE = "rust"  # or "python"; without the module it is always Python
 WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
 SECTOR = 512
 
@@ -96,6 +97,10 @@ class Source:
                           f"{len(self.unread):,} places, {total:,} bytes in all, could not be read and were not examined (offset+length: {some}{more})")
 
 
+def engine():
+    return "rust" if ENGINE == "rust" and native.load() else "python"
+
+
 def source(path):
     """Evidence for a search from front to back. One raw file is read directly: that leaves the interpreter free for the search meanwhile."""
     img = disk.open_image(path)
@@ -103,18 +108,27 @@ def source(path):
     if not safety.is_block_device(path) and disk._raw_parts(str(path)) == [str(path)]:
         f = os.fdopen(safety.open_evidence(path), "rb", buffering=0)
         if os.fstat(f.fileno()).st_size == size:
+            second = os.fdopen(safety.open_evidence(path), "rb", buffering=0) if engine() == "rust" else None
+
             def read(off, n):
                 f.seek(off)
                 return f.read(n)
-            return Source(read, size, f.close)
+
+            def close():
+                f.close()
+                if second:
+                    second.close()
+            src = Source(read, size, close)
+            src.second = second
+            return src
         f.close()
     return Source(img.read, size)
 
 
 def _blocks(src, work, chunk, extra=0, start=0, should_stop=None):
-    """(offset, work(block)) for every block in order. Reading and searching overlap; at most WORKERS + 1 blocks are in memory."""
+    """(offset, work(offset, length)) for every block in order. Reading and searching overlap; at most WORKERS + 1 blocks are in memory."""
     def one(off):
-        return work(src(off, chunk + extra))
+        return work(off, chunk + extra)
     ex, waiting = ThreadPoolExecutor(WORKERS), deque()
     try:
         for off in range(start, src.size, chunk):
@@ -145,20 +159,22 @@ def _plain_finder(marks, chunk):
     return find
 
 
-def _finder(marks, chunk):
+def _finder(src, marks, chunk):
     """Every place in a block where one of `marks` stands, in order, as position << 8 | number of the mark. YARA looks for all of them in one
     pass and without holding the interpreter, so blocks are searched side by side."""
+    if engine() == "rust":
+        return native.Finder(src, marks, chunk, SIGNATURES["jpg"][0], JPEG_NEXT)
     plain = _plain_finder(marks, chunk)
     try:
         import yara
     except ImportError:
-        return plain
+        return lambda off, n: plain(src(off, n))
     tail = f" ( {' | '.join(f'{b:02X}' for b in JPEG_NEXT)} )"
     rules = yara.compile(source="rule h { strings: %s condition: any of them }" % " ".join(
         f"$h{i} = {{ {m.hex(' ')}{tail if m == SIGNATURES['jpg'][0] else ''} }}" for i, m in enumerate(marks)))
 
-    def find(buf):
-        hits = []
+    def find(off, n):
+        buf, hits = src(off, n), []
         for m in rules.match(data=buf, warnings_callback=lambda *a: None):
             for s in m.strings:
                 t = int(s.identifier[2:])
@@ -365,7 +381,7 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
     footers = {t: _Next(src, size, s[1]) for t, s in sigs.items() if s[1] and t not in mark}
     longest = max(4, *map(len, marks))
     walker, seen, zips, parsed, zip_end, broken_zip = _Walker(src), {}, {}, 0, 0, None
-    scan = _Marks(((off, hits, off + chunk) for off, hits in _blocks(src, _finder(marks, chunk), chunk, longest, start, should_stop)),
+    scan = _Marks(((off, hits, off + chunk) for off, hits in _blocks(src, _finder(src, marks, chunk), chunk, longest, start, should_stop)),
                   len(names), [*mark.values(), *([names.index("pdf")] if "pdf" in mark else [])])
 
     def gave_up(pos):
@@ -400,7 +416,10 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
             return None if j is None else (j + len(ftr), True)
         if t == "pdf":  # may have incremental updates: take the last %%EOF before the next header
             nxt = next(scan.between(names.index("pdf"), pos + 1, end), end)
-            j = scan.last(mark["pdf"], pos, nxt - len(ftr) + 1)
+            gap = next((a for a, m in src.unread if pos < a + m and a < nxt), nxt)  # the header of another PDF may lie in there
+            j = scan.last(mark["pdf"], pos, gap - len(ftr) + 1)
+            if j is None:
+                j = scan.last(mark["pdf"], pos, nxt - len(ftr) + 1)
             if j is None:
                 return None
             eol = src(j + 5, 2)
@@ -560,9 +579,12 @@ def _boot_sector(src, s, lba):
 CANDIDATES = 1000
 
 
-def _marks(chunk):
-    """Sector numbers inside a block that end in 55AA, and those with the ext magic at 56. Slices with a step do the looking."""
-    def pairs(buf, at, a, b):
+def _sector_finder(src, chunk):
+    """Sectors that look like a FAT or NTFS boot sector, as number in the block << 1, and those with the ext magic, << 1 | 1."""
+    if engine() == "rust":
+        return native.Sectors(src, chunk)
+
+    def pairs(buf, at, a, b):  # slices with a step do the looking: one byte of every sector, in one go
         first, second = buf[at::SECTOR], buf[at + 1::SECTOR]
         i = first.find(a)
         while i != -1:
@@ -570,12 +592,12 @@ def _marks(chunk):
                 yield i
             i = first.find(a, i + 1)
 
-    def find(buf):
-        view = lambda i: buf[i * SECTOR:(i + 1) * SECTOR]  # noqa: E731
-        boot = [(i, view(i)) for i in pairs(buf, 510, b"\x55", b"\xaa") if buf[i * SECTOR + 3:i * SECTOR + 11] == b"NTFS    "
+    def find(off, n):
+        buf = src(off, n)
+        buf = buf[:len(buf) // SECTOR * SECTOR]
+        boot = [i << 1 for i in pairs(buf, 510, b"\x55", b"\xaa") if buf[i * SECTOR + 3:i * SECTOR + 11] == b"NTFS    "
                 or buf[i * SECTOR + 54:i * SECTOR + 59] in (b"FAT16", b"FAT12") or buf[i * SECTOR + 82:i * SECTOR + 87] == b"FAT32"]
-        ext = [(i, s) for i in pairs(buf, 56, b"\x53", b"\xef") if len(s := view(i)) == SECTOR and _ext_superblock(s, 0)]
-        return boot, ext
+        return sorted(boot + [i << 1 | 1 for i in pairs(buf, 56, b"\x53", b"\xef")])
     return find
 
 
@@ -584,15 +606,16 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
     src = read if isinstance(read, Source) else Source(read, size)
     found, ext = {}, {}  # (offset, fs) -> candidate; the same for ext, with the superblocks that lead there
     outside = 0
-    for off, (boots, supers) in _blocks(src, _marks(chunk), chunk, should_stop=should_stop):
-        base = off // SECTOR
-        for i, s in boots:
+    for off, hits in _blocks(src, _sector_finder(src, chunk), chunk, should_stop=should_stop):
+        base, sector = off // SECTOR, lambda h: src(off + (h >> 1) * SECTOR, SECTOR)
+        for i, s in ((h >> 1, sector(h)) for h in hits if not h & 1):
             if (c := _boot_sector(src, s, base + i)) and len(found) + len(ext) < CANDIDATES:
                 old = found.setdefault((c["offset"], c["fs"]), c)
                 if len(c["evidence"]) > len(old["evidence"]):
                     old["evidence"] = c["evidence"]
-        for i, s in supers:
-            sb = _ext_superblock(s, off + i * SECTOR - 1024)
+        for i, s in ((h >> 1, sector(h)) for h in hits if h & 1):
+            if not (sb := _ext_superblock(s, off + i * SECTOR - 1024)):
+                continue
             if sb["start"] < 0:
                 outside += 1
             elif sb["start"] in ext or len(found) + len(ext) < CANDIDATES:
