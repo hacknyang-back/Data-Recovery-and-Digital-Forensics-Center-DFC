@@ -96,7 +96,7 @@ export function TimelinePage() {
   const { t, lang } = useT();
   const st = useSt();
   const { c } = useCase();
-  const { job, submit, err } = useSubmit();
+  const { job, submit, err } = useSubmit(false);  // of the whole case
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 300);
   const hadEvents = useRef<number | null>(null);  // once a case showed events, an empty search result never swaps the search box away

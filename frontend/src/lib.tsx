@@ -153,11 +153,13 @@ export function useT() {
 }
 
 /** Submit a job; it is tracked in the job dock until dismissed. */
-export function useSubmit() {
+export function useSubmit(ofEvidence = true) {
   const [jid, setJid] = useState<number | null>(null);
   const [err, setErr] = useState("");
-  const job = useJob(jid);
   const st = useSt();
+  const any = useJob(jid);
+  // another evidence was chosen: this one's results must not stand under the other's name. They are back when it is chosen again.
+  const job = ofEvidence && any?.params?.evidence_id != null && any.params.evidence_id !== st.evId ? null : any;
   const submit = async (kind: string, params: any) => {
     setErr("");
     try {

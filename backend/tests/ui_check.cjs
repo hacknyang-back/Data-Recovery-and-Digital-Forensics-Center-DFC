@@ -110,6 +110,32 @@ const FLOWS = {
     await p.getByRole("radio", { name: "카빙" }).click();
     await p.waitForFunction((k) => document.querySelectorAll("main button img").length === k, S.carved);
   },
+  // What was found in one disk must not stand under the name of another.
+  async "another evidence"(b) {
+    const p = await open(b);
+    const post = (path, body) => p.evaluate(async ([u, d]) => (await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) })).json(), [path, body]);
+    const cid = (await post("/api/cases", { name: "증거 둘" })).id, ev = [];
+    for (const label of ["첫째 디스크", "둘째 디스크"]) ev.push((await post(`/api/cases/${cid}/evidence`, { path: S.file, label })).id);
+    check(p.at, ev[0] && ev[1] && ev[0] !== ev[1], `evidence: ${ev}`);
+    await p.evaluate(([c, e]) => { localStorage.setItem("dfc.case", c); localStorage.setItem("dfc.ev", e); }, [cid, ev[0]].map(String));
+    await p.reload();
+    const choose = async (label) => { await p.locator("header").getByText(/디스크/).first().click(); await p.locator(".ctx-pop .item", { hasText: label }).click(); await p.locator("header").getByText(label).waitFor(); };
+    for (const [hash, start, found] of [["/pro/carving", "카빙 시작", "main button.panel img"], ["/pro/partition", "손실 파티션 스캔", "main .tbl tbody tr, main .vrow"]]) {
+      await p.go(hash);
+      const n = () => p.locator(found).count(), none = await n();
+      await p.getByRole("button", { name: start }).click();
+      await p.locator("main .panel .bar.ok").first().waitFor();
+      await p.waitForTimeout(300);
+      const first = await n();
+      await choose("둘째 디스크");
+      await p.waitForTimeout(300);
+      check(hash, !(await p.locator("main .panel .bar.ok").count()) && (await n()) === none, "the results of another disk are still shown");
+      await choose("첫째 디스크");
+      await p.locator("main .panel .bar.ok").first().waitFor();
+      await p.waitForTimeout(300);
+      check(hash, (await n()) === first && (hash !== "/pro/carving" || first > 0), `results are not back: ${await n()} of ${first}`);
+    }
+  },
   async timeline(b) {
     const p = await open(b, { case: S.case, ev: S.disk });
     await p.go("/pro/timeline");

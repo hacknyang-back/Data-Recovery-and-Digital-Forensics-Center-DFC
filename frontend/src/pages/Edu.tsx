@@ -175,6 +175,7 @@ function Wizard({ w }: { w: any }) {
   const run = async (kind: string, params: any) => { setErr(""); try { const id = (await api("/api/jobs", { body: { kind, params, case_id: st.caseId } })).id; setJid(id); st.track(id); } catch (e: any) { setErr(e.message); } };
   useEffect(() => setJid(null), [i]);
   useEffect(() => setPick(0), [ev]);
+  useEffect(() => { if (job?.status === "done") st.refresh(); }, [job?.id, job?.status]);  // the next steps find the job in the case, also when its card was closed
   // "work on the copy": once the copy is complete it becomes the evidence in use for the following steps. Not one that has a warning
   // (another hash, compared in part, the end missing): registered evidence is never written to again, so the copy could not be
   // continued any more when the source is connected anew.
@@ -290,7 +291,7 @@ function VerifyLast({ j: last }: { j: any }) {
   if (last?.result?.files) shown.current = last;
   const had = last && shown.current?.id === last.id ? shown.current : null;
   const whole = useJob(last && !had ? last.id : null);
-  const j = had ?? (last && whole);
+  const j = had ?? (whole?.id === last?.id ? whole : null);
   if (last && !j?.result) return <p className="muted">{t("읽는 중…", "Reading…")}</p>;
   if (!j) return <p className="muted">{t("먼저 '되살리기'를 실행하세요.", "Run the recovery step first.")}</p>;
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10 }}>{j.result.files.map((f: any, k: number) => <a key={k} className="panel" style={{ padding: 8, textDecoration: "none", color: "inherit" }} href={`/api/files?path=${encodeURIComponent(f.out)}`} target="_blank">
