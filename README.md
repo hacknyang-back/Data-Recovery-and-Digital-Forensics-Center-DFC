@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기 렌즈를 든 회색 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
+  <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기를 든 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
     <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-F2B233" alt="릴리스 v0.5.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F2B233" alt="라이선스 Apache-2.0"></a>

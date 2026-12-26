@@ -20,7 +20,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -.01em; }
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); grid-template-rows: var(--h-top) minmax(0, 1fr); height: 100%; }
 .side { grid-row: 1 / -1; background: var(--nav-bg); color: var(--nav-text); display: flex; flex-direction: column; min-height: 0; }
 .side .brand { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; text-decoration: none; color: var(--nav-strong); }
-.side .brand svg { width: 40px; height: 36px; flex: none; }
+.side .brand img.cat { width: 40px; height: 40px; flex: none; }
 .side .brand b { display: block; font-size: 15px; letter-spacing: -.01em; }
 .side .brand b em { font-style: normal; color: var(--nav-brand); }
 .side .brand .win { margin-left: 6px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 9.5px; font-weight: 700; font-style: normal; line-height: 1.3; letter-spacing: .06em; vertical-align: 2px; color: var(--nav-brand); }
@@ -238,11 +238,15 @@ button.chip.on { box-shadow: inset 0 0 0 2px currentColor; }
 
 /* empty / cat helper */
 .empty { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 36px 20px; color: var(--text-2); }
-.empty svg.cat { width: 88px; height: 78px; }
+.empty img.cat { width: 88px; height: 88px; }
 .empty b { color: var(--text); font-size: 15px; }
 .empty p { margin: 0; max-width: 52ch; }
 .say { display: flex; gap: 12px; align-items: flex-start; }
-.say svg.cat { width: 56px; height: 50px; flex: none; }
+.say img.cat { width: 56px; height: 56px; flex: none; }
+img.cat { border-radius: 50%; }
+img.cat[data-mood="scan"] { animation: cat-scan 1.6s ease-in-out infinite; }
+@keyframes cat-scan { 25% { transform: rotate(-5deg); } 75% { transform: rotate(5deg); } }
+@media (prefers-reduced-motion: reduce) { img.cat[data-mood="scan"] { animation: none; } }
 .say .bubble { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 10px 14px; box-shadow: var(--shadow-1); }
 .say .bubble::before { content: ""; position: absolute; left: -7px; top: 16px; width: 12px; height: 12px; background: inherit;
   border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg); }

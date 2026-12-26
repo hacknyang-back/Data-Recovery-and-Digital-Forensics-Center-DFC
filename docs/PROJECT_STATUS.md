@@ -1,4 +1,6 @@
-# Project status — 2026-12-25 (v0.5.0)
+# Project status — 2026-12-26 (v0.5.1, not released)
+
+v0.5.1은 루페의 그림만 바꾼 판이며 아직 발행 전입니다. 아래 상태는 0.5.0과 같습니다.
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.

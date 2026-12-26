@@ -7,15 +7,14 @@ students. The primary job of every screen: show what is really on the evidence, 
 Since 2026-12-22 the neutral surfaces, text, lines, soft state colours, radii and the four modes come from the
 HackNyang Shared Foundation tokens (1.0.0, since 2026-12-25 1.3.0; `frontend/src/vendor/hn`, copied unchanged with HSF `tools/vendor.py`;
 DFC's five brand slots in `frontend/src/brand/hn-brand.css`). DFC keeps amber, grade, real/sim and lens colours.
-Shared with the HackNyang family (reference: `~/fac-readme`, read-only): the cat-head silhouette with brown inner
-ears, the dark **visor** (`#0F1720`) used as an instrument panel that stays dark in both themes, Pretendard + a
+Shared with the HackNyang family (reference: `~/fac-readme`, read-only):
+the dark **visor** colour (`#0F1720`) used as an instrument panel that stays dark in both themes, Pretendard + a
 monospace face, semantic colours never used as decoration, ko/en and Light/Dark as first-class.
 
 DFC's own identity:
-- **Character "루페 (Loupe)"** — a slate tabby (FAC's cat is orange). The forehead stripes read as sector bands,
-  the visor carries a **loupe lens** on the right and shows **disk blocks** instead of FAC's `>_` prompt, and an
-  amber **evidence tag** hangs from the right ear. Moods change only the visor content: idle (one block lit),
-  scan (sweeping line), found (all blocks lit + check), lost (×), think (?). `brand/Cat.tsx`.
+- **Character "루페 (Loupe)"** — the round picture of Loupe's card on the HackNyang home page (`frontend/src/brand/loupe-300.png`,
+  source and SHA-256 in `docs/brand/PROVENANCE.md`). It is never redrawn. `brand/Cat.tsx` shows it for every mood; what a mood
+  means is written in the text beside it, and "scan" tilts the picture gently (no motion with reduced-motion).
 - **Evidence tape** — yellow/black stripes reserved for the protection state (read-only seal in the top bar).
   Red stripes only when something can write.
 - **Lens panels** — the visor as a dark instrument window for disk maps, hex, sector maps, timelines and graphs.
@@ -25,7 +24,7 @@ What DFC took from HSF and what it kept, decided 2026-12-22.
 
 | Taken from HSF | Kept from DFC | Not adopted |
 |---|---|---|
-| Tokens for page/surface/head/muted backgrounds, text 1–3, lines, soft ok/warn/err colours, radii, shadows | Loupe and the cat-head mark, amber evidence tag, recovery grade A–D colours, real/sim chips, dark lens panels in every mode | HSF shell (`hn-foundation.js`): floating Ember rail, top bar, search, HSF component classes. Its React integration is untested |
+| Tokens for page/surface/head/muted backgrounds, text 1–3, lines, soft ok/warn/err colours, radii, shadows | Loupe, recovery grade A–D colours, real/sim chips, dark lens panels in every mode | HSF shell (`hn-foundation.js`): floating Ember rail, top bar, search, HSF component classes. Its React integration is untested |
 | Five brand slots (`brand/hn-brand.css`): mark `#B97F10` light / `#F2B233` dark | **Amber primary button** (`--amber`, dark text): an exception to HSF DESIGN rule 2 ("brand not on buttons"), by user decision | — |
 | Four modes on `<html data-design="classic|ember" data-theme="light|dark">` | Pretendard + JetBrains Mono, DFC icon set, information density | — |
 

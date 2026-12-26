@@ -13,7 +13,7 @@
   }
   .side { --hn-brand: var(--amber); color-scheme: dark; }
   .ctx { height: 32px; } .iconbtn, .search-btn { height: 30px; } .iconbtn { width: 30px; } .ctx-pop { top: 40px; }
-  .side .brand { padding: 8px 10px 6px; } .side .brand svg { width: 32px; height: 28px; } .side .brand small { display: none; }
+  .side .brand { padding: 8px 10px 6px; } .side .brand img.cat { width: 32px; height: 32px; } .side .brand small { display: none; }
   .side .tiles { gap: 6px; padding: 2px 8px 4px; } .side .tile { padding: 5px 8px; } .side .tile small { display: none; }
   .side h4 { margin: 8px 8px 2px; font-size: 12px; } .side nav { padding: 0 6px 8px; } .side .foot { padding: 6px 10px; }
   .page { padding: 10px 12px 40px; }
@@ -27,7 +27,7 @@
   .tbl th { padding: 5px 10px; } .tbl td { padding: 3px 10px; } .vt .vhead { height: 28px; }
   .chip { height: 20px; font-size: 12px; } .grade { width: 21px; height: 21px; border-radius: 3px; font-size: 12px; } .grade.lg { width: 36px; height: 36px; font-size: 18px; }
   .tabs { margin-bottom: 8px; } .tabs button { padding: 5px 10px; }
-  .kv { gap: 2px 12px; } .empty { padding: 18px 16px; } .empty svg.cat { width: 64px; height: 56px; } .learn { margin-bottom: 8px; padding: 6px 10px; }
+  .kv { gap: 2px 12px; } .empty { padding: 18px 16px; } .empty img.cat { width: 64px; height: 64px; } .learn { margin-bottom: 8px; padding: 6px 10px; }
   .steps > div { padding: 5px 8px; } .dock .card { padding: 8px 10px; } .hexv { line-height: 1.5; }
   .split3 { height: calc(100vh - var(--h-top) - 78px); }
 }
