@@ -1,6 +1,20 @@
-# Test report — v0.5.0, v0.4.0, v0.3.2, v0.3.1
+# Test report — v0.5.1(발행 전), v0.5.0, v0.4.0, v0.3.2, v0.3.1
 
 > Windows에서 돌린 시험의 결과는 [windows/VERIFICATION.md](windows/VERIFICATION.md)에 있습니다. 아래 v0.3.2와 ‘Linux에서 공통 코드 시험’은 **합치기 전** 두 브랜치의 기록입니다.
+
+## v0.5.1 — 2026-12-26 (발행 전, 루페의 그림)
+
+GitHub Actions의 새 우분투 24.04와 22.04, 커밋 `2d1e605`에서 [Linux 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/51894641234)을 한 번 돌렸습니다.
+
+| 검사 | 두 판 모두 |
+| --- | --- |
+| 설치와 화면 빌드 | 성공 |
+| 전체 시험, 일반 사용자 | pytest **484 통과, 실패 0**, 107 건너뜀, `all checks passed` |
+| root가 필요한 시험 | **187 통과, 실패 0**, 2 건너뜀 |
+
+개발 PC에서는 화면을 라이트와 다크, 넓은 폭과 휴대폰 폭, 네 디자인으로 찍어 카드 원본과 비교했고, 32픽셀 아이콘을 눈으로 봤습니다.
+
+**NOT RUN:** Windows에서의 빌드, 시험, 실행과 아이콘 표시(ZIP과 엔진 소스 묶음을 만들지 못함). Firefox와 Safari, 실제 휴대폰, 실제 디스크. 화면 사진 다시 찍기(마스코트 자리만 바꿈). 새 검토자의 보안 검토(그림만 바꿈).
 
 ## v0.5.0 — 2026-12-25
 
