@@ -159,41 +159,59 @@ def _blocks(src, work, chunk, extra=0, start=0, should_stop=None):
 
 
 # ---------------- finding headers ----------------
-def _plain_finder(marks, chunk, jpeg=()):
-    def find(buf):
+def _plain_finder(marks, chunk, jpeg=(), n_headers=None):
+    n_headers = len(marks) if n_headers is None else n_headers
+    ends = [re.compile(re.escape(m)) for m in marks[n_headers:]]
+
+    def find(buf, off):
         hits = []
-        for t, what in enumerate(marks):
+        for t, what in enumerate(marks[:n_headers]):
             i = buf.find(what)
             while i != -1 and i < chunk:
                 if t not in jpeg or buf[i + 3:i + 4] and buf[i + 3] in JPEG_NEXT:
                     hits.append(i << 8 | t)
                 i = buf.find(what, i + 1)
-        return array("Q", sorted(hits))
+        return array("Q", sorted(hits)), [array("Q", (off + m.start() for m in e.finditer(buf, 0, chunk + len(what) - 1)))
+                                          for e, what in zip(ends, marks[n_headers:])]
     return find
 
 
-def _finder(src, marks, chunk, jpeg=()):
-    """Every place in a block where one of `marks` stands, in order, as position << 8 | number of the mark. The marks numbered in `jpeg` only count
+def _finder(src, marks, chunk, jpeg=(), n_headers=None):
+    """What a block holds: the places of the headers in order, as position in the block << 8 | number of the mark, and for each of our own end marks,
+    which follow the headers in `marks`, its places in the source. The marks numbered in `jpeg` only count
     before a likely marker (a header that a user typed counts as it is). YARA looks for all of them in one
     pass and without holding the interpreter, so blocks are searched side by side."""
-    plain = _plain_finder(marks, chunk, jpeg)
+    n_headers = len(marks) if n_headers is None else n_headers
+    plain = _plain_finder(marks, chunk, jpeg, n_headers)
     try:
         import yara
     except ImportError:
-        return lambda off, n: plain(src(off, n))
+        return lambda off, n: plain(src(off, n), off)
     tail = f" ( {' | '.join(f'{b:02X}' for b in JPEG_NEXT)} )"
     rules = yara.compile(source="rule h { strings: %s condition: any of them }" % " ".join(
         f"$h{i} = {{ {m.hex(' ')}{tail if i in jpeg else ''} }}" for i, m in enumerate(marks)))
 
+    short = [m for m in marks if len(m) == 2]
+
+    def crowded(buf):
+        """A short mark in more than every 32nd place, going by 64 samples: YARA makes an object of each hit, a gigabyte in all threads together."""
+        some = b"".join(buf[i:i + 1024] for i in range(0, len(buf), max(1024, len(buf) // 64)))
+        return any(some.count(m) * 32 > len(some) for m in short)
+
     def find(off, n):
-        buf, hits = src(off, n), []
+        buf, hits, ends = src(off, n), [], [array("Q") for _ in marks[n_headers:]]
+        if crowded(buf):
+            return plain(buf, off)
         for m in rules.match(data=buf, warnings_callback=lambda *a: None):
             for s in m.strings:
                 t = int(s.identifier[2:])
                 if len(s.instances) >= 1_000_000:  # YARA stops counting there
-                    return plain(buf)
-                hits += [x.offset << 8 | t for x in s.instances if x.offset < chunk]
-        return array("Q", sorted(hits))
+                    return plain(buf, off)
+                if t >= n_headers:
+                    ends[t - n_headers] = array("Q", sorted(off + x.offset for x in s.instances if x.offset < chunk))
+                else:
+                    hits += [x.offset << 8 | t for x in s.instances if x.offset < chunk]
+        return array("Q", sorted(hits)), ends
     return find
 
 
@@ -341,13 +359,12 @@ class _Marks:
     def more(self):
         """Search one block further. False at the end."""
         try:
-            off, hits, self.done = next(self.blocks)
+            off, (hits, ends), self.done = next(self.blocks)
         except StopIteration:
             self.done = float("inf")
             return False
-        for h in hits:
-            if (h & 255) in self.places:
-                self.places[h & 255].append(off + (h >> 8))
+        for m, a in self.places.items():
+            a.extend(ends[m - self.n_headers] if m >= self.n_headers else array("Q", [off + (h >> 8) for h in hits if h & 255 == m]))
         if hits:
             self.waiting.append((off, hits))
         return True
@@ -357,8 +374,7 @@ class _Marks:
             if self.waiting:
                 off, hits = self.waiting.popleft()
                 for h in hits:
-                    if h & 255 < self.n_headers:
-                        yield off + (h >> 8), h & 255
+                    yield off + (h >> 8), h & 255
                 for a in self.places.values():  # nobody asks for what lies before the headers to come
                     del a[:bisect_left(a, off)]
 
@@ -412,7 +428,7 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
     crowded = False  # a file was in more places than are written down
 
     def searched():
-        for off, hits in _blocks(src, _finder(src, marks, chunk, {names.index("jpg")} if ours("jpg") else ()), chunk, longest, start, should_stop):
+        for off, hits in _blocks(src, _finder(src, marks, chunk, {names.index("jpg")} if ours("jpg") else (), len(names)), chunk, longest, start, should_stop):
             if progress:
                 progress(min(1.0, off / size))
             yield off, hits, off + chunk
@@ -431,11 +447,12 @@ def carve(read, size, types=None, custom=None, chunk=CHUNK, progress=None, shoul
         if pos not in zips:
             for j in scan.between(mark["zip"], max(pos, parsed), end):
                 parsed = j + 1
-                if z := walker.zip(j):
+                z = walker.zip(j)
+                if z and z[0] >= pos:  # nobody asks for what lies behind
                     if len(zips) >= ZIPS:
                         for old in [a for a in zips if a < pos]:
                             del zips[old]
-                        if len(zips) >= ZIPS:
+                        if len(zips) > ZIPS // 2:  # clearing up has to be worth it, or each new one costs a walk over all of them
                             raise _TooMuch
                     zips.setdefault(*z)
                     if z[0] == pos:
@@ -568,6 +585,12 @@ def carve_to_dir(src_path, out_dir, limits=None, record=None, resumed=False, **k
             _open_folders.discard(out)
 
 
+def _about(results, cut):
+    """The folder can hold the files of several jobs, so the note names those that it speaks of."""
+    names = [os.path.basename(h["out"]) for h in results]
+    return f"{cut}\n이 작업이 쓴 파일 {len(names):,}개 / {len(names):,} files of this job: {names[0]} … {names[-1]}\n\n" if names else f"{cut}\n\n"
+
+
 def _carve_into(out, src_path, limits, record, stop, kw):
     _set_aside(out)
     note = safety.write_result(out / UNFINISHED, "이 폴더의 결과는 끝까지 찾은 것이 아닙니다. 작업이 도중에 멈췄거나 아직 돌고 있습니다.\n"
@@ -596,8 +619,10 @@ def _carve_into(out, src_path, limits, record, stop, kw):
         src.close()
     if cut:
         note.unlink()
-        if not (out / LIMITED).exists():
-            safety.write_result(out / LIMITED, f"{cut}\n".encode(), src_path)
+        said = out / LIMITED
+        before = said.read_text(encoding="utf-8", errors="replace") if said.is_file() else ""
+        said.unlink(missing_ok=True)
+        safety.write_result(said, (before + _about(results, cut)).encode(), src_path)
     elif not (stop and stop()):
         note.unlink()
         record["completed"] = True

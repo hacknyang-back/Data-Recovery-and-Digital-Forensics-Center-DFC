@@ -58,7 +58,7 @@ def test_more_headers_in_a_block_than_yara_counts():
     n = 1_100_000
     img = b"PK\x03\x04" * n
     marks = [b"PK\x03\x04"]
-    assert len(carve._finder(carve.Source(lambda o, k: img[o:o + k], len(img)), marks, len(img))(0, len(img))) == n
+    assert len(carve._finder(carve.Source(lambda o, k: img[o:o + k], len(img)), marks, len(img))(0, len(img))[0]) == n
 
 
 def test_the_same_file_in_several_places_is_named_in_each():
@@ -431,3 +431,44 @@ def test_files_of_an_unfinished_job_of_the_version_before(evidence):
     j = jobs.wait(jid)
     assert j["status"] == "done" and files_in(out) == sorted(os.path.basename(f["out"]) for f in j["result"]["files"])
     assert [f.read_bytes() for f in out.rglob("00077_0x1234.jpg")] == [b"half"]
+
+
+def test_more_zip_ends_than_are_held():
+    """With the table full, each further end cleared one place and walked over all the others: 17 seconds for 4.5 MB."""
+    n = 3000
+    heads, ends, base = b"PK\3\4".ljust(26, b"\0") * n, [], 26 * n
+    for i in range(carve.ZIPS - 1):
+        ends.append(b"PK\5\6" + bytes(16) + b"\xff\xff")
+    at = base + 22 * len(ends)
+    for i in range(n):  # leads back to a header
+        ends.append(b"PK\5\6" + bytes(12) + (at + 22 * i - 26 * i).to_bytes(4, "little") + b"\xff\xff")
+    img = heads + b"".join(ends)
+    t = time.perf_counter()
+    for _ in carve.carve(lambda o, k: img[o:o + k], len(img), limits=[]):
+        pass
+    assert time.perf_counter() - t < 8
+
+
+def test_blocks_full_of_end_marks():
+    """YARA makes an object of each hit: 1.1 GB for 60 MB of them."""
+    photo = corpus.jpg(random.Random(8), 9000, "thumbnail")
+    img = photo + b"\xff\xd9" * (10 << 20) + photo
+    tracemalloc.start()
+    hits = list(carve.carve(lambda o, n: img[o:o + n], len(img)))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    whole, thumbnail = hits
+    assert whole["data"] == photo and thumbnail["data"] in photo and all(h["valid"]["ok"] for h in hits)
+    behind = len(img) - len(photo)
+    assert whole["copies"] == [behind] and thumbnail["copies"] == [behind + thumbnail["offset"]] and peak < 250 << 20
+
+
+def test_a_folder_with_a_limited_and_a_complete_job_says_which_files_are_which(evidence, tmp_path, monkeypatch):
+    cid, eid, _, _ = evidence
+    out = tmp_path / "out"
+    with monkeypatch.context() as m:
+        m.setattr(carve, "_output_limit", lambda size, out: 30_000)
+        j = run("carve", cid, eid, out_dir=str(out))
+    assert run("carve", cid, eid, out_dir=str(out))["provenance"]["completed"] is True
+    said = (out / carve.LIMITED).read_text(encoding="utf-8")
+    assert os.path.basename(j["result"]["files"][-1]["out"]) in said and f"{len(j['result']['files'])} files of this job" in said

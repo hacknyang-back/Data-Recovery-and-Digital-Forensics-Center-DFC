@@ -183,6 +183,10 @@ def licences(dst, app):
             (lic / "engines" / f"cygwin-{name}").mkdir(exist_ok=True)
             data = {".gz": gzip.decompress, ".bz2": bz2.decompress}.get(f.suffix, bytes)(f.read_bytes())
             (lic / "engines" / f"cygwin-{name}" / re.sub(r"\.(gz|bz2)$", "", f.name)).write_bytes(data)
+        if name != "zlib0" and name not in CYGWIN_LICENCES:
+            raise SystemExit(f"{pkg} is new in this package: add its licence texts to CYGWIN_LICENCES")
+        if len(found) < len(CYGWIN_LICENCES.get(name, [])):  # they must go with the programs: a package without them is not to be given to anyone
+            raise SystemExit(f"licence texts of {pkg} are missing in {doc}: run fetch-tools.ps1 -Build again")
         if not found:
             missing.append(pkg + (" (zlib licence, text in licenses\\python\\LICENSE.txt)" if name == "zlib0" else ""))
     for name, src in (("testdisk", tw / "testdisk" / "COPYING.txt"), ("wireshark", tw / "wireshark" / "COPYING.txt"),
