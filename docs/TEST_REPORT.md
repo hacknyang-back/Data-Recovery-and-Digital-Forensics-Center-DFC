@@ -21,6 +21,8 @@
 
 **NOT RUN:** 실제 디스크와 USB(`smartctl`이 진짜 디스크에 묻는 것 포함), 실제 LVM·LUKS·RAID, 커널 5.15, Windows 10, Windows에서 공개 표본이 필요한 시험, 다른 Windows 계정으로 직접 로그인해 포터블 폴더를 열어 보기(폴더의 권한만 확인), Firefox와 Safari, 화면 낭독기.
 
+발행한 뒤: 첨부 6개를 로그인 없이 다시 받아 체크섬과 묶음 안 파일 210개의 해시를 확인했습니다. ZIP을 켜 본 결과는 [windows/VERIFICATION.md](windows/VERIFICATION.md)에 있습니다.
+
 ## v0.5.1 — 2026-12-26 (루페의 그림)
 
 Windows 11에서는 커밋 `633567a`(그 뒤에는 문서만 바뀜)에서 `test.ps1`을 한 번 돌려 **463 통과, 43 건너뜀, 실패 0**, 타입 검사와 복구 정확도(등급 17/17) 통과였습니다. 자세한 것은 [windows/VERIFICATION.md](windows/VERIFICATION.md)에 있습니다. 아래는 Linux입니다.
