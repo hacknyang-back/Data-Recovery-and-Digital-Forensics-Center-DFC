@@ -1,6 +1,38 @@
-# Test report — v0.5.2, v0.5.1, v0.5.0, v0.4.0, v0.3.2, v0.3.1
+# Test report — v0.6.0, v0.5.2, v0.5.1, v0.5.0, v0.4.0, v0.3.2, v0.3.1
 
 > Windows에서 돌린 시험의 결과는 [windows/VERIFICATION.md](windows/VERIFICATION.md)에 있습니다. 아래 v0.3.2와 ‘Linux에서 공통 코드 시험’은 **합치기 전** 두 브랜치의 기록입니다.
+
+## v0.6.0 — 2026-12-27 (같은 답을 더 빨리)
+
+모두 GitHub Actions가 새로 만드는 PC에서, 발행한 코드와 같은 커밋 `d2108e0`에서 돌렸습니다. 그 뒤에는 문서만 바뀌었습니다.
+
+| 검사 | Ubuntu 24.04 | Ubuntu 22.04 | Windows Server 2025 |
+| --- | --- | --- | --- |
+| 설치, 화면 빌드 | 성공 | 성공 | 성공(엔진을 소스에서 빌드하는 것까지) |
+| 전체 시험(타입 검사와 복구 정확도 포함) | pytest **599 통과, 실패 0**, 112 건너뜀 | pytest **599 통과, 실패 0**, 112 건너뜀 | pytest **563 통과, 실패 0**, 43 건너뜀 |
+| root가 필요한 시험 | **207 통과, 실패 0**, 2 건너뜀 | **207 통과, 실패 0**, 2 건너뜀 | – |
+
+[Linux 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52009221991), [Windows 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52009221975).
+
+**정답 목록으로 채점.** 이미지를 만들 때 적은 위치, 크기, SHA-256과 견줬습니다. 발행한 코드의 값입니다.
+
+| 자료 | 꺼낸 파일 | 찾은 파티션 |
+| --- | --- | --- |
+| 무작위로 만든 작은 이미지 3,000개(읽기 오류가 나는 744개 포함) | 26,689개 중 26,687 | 1,264개 중 1,264, 잘못 보고한 것 1 |
+| 1 GiB, 무작위로 찬 것 | 283개 중 283 | 7개 중 7 |
+| 8 GiB, 무작위로 찬 것 | 1,200개 중 1,200 | 7개 중 7 |
+
+- 이미지의 SHA-256은 모든 측정의 앞뒤가 같았습니다.
+- TestDisk 7.2와 PhotoRec 7.2로 같은 이미지를 풀어 봤습니다. 그 도구만 찾은 것은 없었습니다. 자료를 우리가 만들었으므로 어느 도구가 더 좋다는 뜻은 아닙니다.
+- **무작위로 깬 이미지**에서 증거의 해시, 확인하지 못한 곳의 기록, 시간과 메모리의 한도, 강제로 끈 작업의 표시를 봅니다([시험 코드](../backend/tests/test_v060.py)).
+- 검토에서 나온 결함의 시험은 고치기 전 코드에서 돌려 실패하는 것을 봤습니다.
+- Rust 후보는 발행한 코드에 없습니다. 그래서 Rust로 돈 시험도, 갈아타는 시험도 없습니다. 겨룰 때의 채점은 `candidate/rust-scan` 가지의 모듈을 직접 불러서 했습니다.
+
+**개발 PC에서는 전체 시험을 돌리지 않았습니다(NOT RUN).** 아래 시험이 PC의 진짜 디스크 번호를 묻기 때문입니다. 셋 다 위의 Windows Server에서 돌았고 통과했습니다.
+- `test_windows.py::test_partition_to_disk_mapping_agrees_between_file_volume_and_drive_letter`
+- `test_output_location.py`에서 `winplat.backing_files`를 흉내 없이 부르는 두 시험
+
+**NOT RUN:** 실제 디스크와 USB, 실제 불량 섹터(읽기 오류는 흉내), 하드디스크처럼 느린 매체에서 재기, Windows 10, Windows에서 공개 표본이 필요한 시험 15개, 실제 LVM·LUKS·RAID, Firefox와 Safari, 화면 낭독기, 하루 이상 켜 두기.
 
 ## v0.5.2 — 2026-12-27 (남아 있던 약점)
 

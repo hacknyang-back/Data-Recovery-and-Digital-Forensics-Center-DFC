@@ -211,7 +211,7 @@ Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 
 
 ## 검증 결과와 한계
 
-v0.5.2의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각각 **538 통과, 실패 0**(root 시험 207 통과), 새 Windows Server 2025에서 **502 통과, 43 건너뜀, 실패 0**입니다. Windows의 건너뜀 가운데 15개는 공개 표본을 받지 않아서입니다. 아래 표는 v0.5.0의 검증(2026-12-25)입니다. 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
+v0.6.0의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각각 **599 통과, 실패 0**(root 시험 207 통과), 새 Windows Server 2025에서 **563 통과, 43 건너뜀, 실패 0**입니다. Windows의 건너뜀 가운데 15개는 공개 표본을 받지 않아서입니다. 아래 표는 v0.5.0의 검증(2026-12-25)입니다. 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
 
 | 검사 | 결과 |
 | --- | --- |

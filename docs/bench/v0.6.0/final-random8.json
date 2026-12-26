@@ -1,0 +1,81 @@
+{
+ "image": "random8.img",
+ "warm": false,
+ "times": 3,
+ "cores": 16,
+ "rows": {
+  "read none": {
+   "seconds": 5.12,
+   "all_seconds": [
+    5.1,
+    5.12,
+    5.12
+   ],
+   "cpu": 3.297,
+   "memory_mb": 30,
+   "reading": null,
+   "score": null,
+   "limits": null
+  },
+  "carve python": {
+   "seconds": 9.377,
+   "all_seconds": [
+    9.377,
+    9.327,
+    9.531
+   ],
+   "cpu": 36.812,
+   "memory_mb": 72,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 1200,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 183,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "partitions python": {
+   "seconds": 6.537,
+   "all_seconds": [
+    6.561,
+    6.537,
+    6.372
+   ],
+   "cpu": 6.078,
+   "memory_mb": 26,
+   "reading": null,
+   "score": {
+    "answers": 7,
+    "exact": 7,
+    "missed": 0,
+    "extra": 0
+   },
+   "limits": []
+  },
+  "save python": {
+   "seconds": 15.029,
+   "all_seconds": [
+    15.029,
+    14.861,
+    15.927
+   ],
+   "cpu": 42.672,
+   "memory_mb": 73,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 1200,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 183,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  }
+ }
+}

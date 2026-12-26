@@ -1,6 +1,6 @@
-# Project status — 2026-12-27 (v0.5.2)
+# Project status — 2026-12-27 (v0.6.0)
 
-v0.5.2는 남아 있던 약점을 고친 판입니다. 새 기능은 없고, 아래 상태는 0.5.0과 같습니다. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
+v0.6.0은 파티션 찾기와 카빙을 더 빠르고 정확하게 다시 만들고 화면의 메모리를 줄인 판입니다([이야기와 숫자](PERFORMANCE_v0.6.0.md)). 나머지 상태는 0.5.2와 같습니다. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -10,8 +10,8 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 |---|---|---|---|
 | 01 | Disk Explorer | 검증 | raw + E01 via TSK/pyewf; MBR/GPT; FAT16/FAT32/NTFS/ext4/ext2 verified (labs + Plaso E01 vs `fls`). **Block map** (`blkls -l -e` + data runs + grades, zoom to used extent) agrees with Deleted grades (test). Three-pane UI: lens, files, inspector (MACB, runs → Hex). SMART via smartctl in triage (device only). |
 | 02 | Deleted Recovery | 검증 | Grades A–D with reasons; 17/17 grade agreement; **screen = engine = `icat` byte-for-byte** (NTFS, FAT32, Windows lab). UI: grade filters, recoverability meters, map highlight of each file's runs, reasons panel. |
-| 03 | Partition Recovery | 검증 | Own scan + overlay preview; TestDisk cross-check shown per candidate; candidates drawn as ghosts on the disk bar. Device write mode intentionally absent. |
-| 04 | File Carving | 검증 | Engine choice in UI (DFC / PhotoRec), positions strip over the disk, gallery + detail drawer → Hex. No fragment reassembly. |
+| 03 | Partition Recovery | 검증 | Own scan (one pass, graded against a list of what was put into 3,000 generated images) + overlay preview; real start computed from backup boot sectors and superblocks; TestDisk cross-check shown per candidate; candidates drawn as ghosts on the disk bar. Device write mode intentionally absent. |
+| 04 | File Carving | 검증 | One pass, ends found by file structure (JPEG, PNG, GIF, PDF, ZIP); unreadable places are skipped and listed; unfinished results are marked. Engine choice in UI (DFC / PhotoRec), positions strip over the disk, gallery + detail drawer → Hex. No fragment reassembly. |
 | 05 | Media Recovery | 검증 | Gallery over recovered/carved images: every picture is decodable and byte-identical to the lab original, and is drawn in the browser (tests). No EXIF/date filter yet. |
 | 06 | Disk Imaging | 검증 | Engine choice DFC 2-phase (resumable map) / GNU ddrescue / **E01 via ewfacquire + ewfverify** (round trip on NTFS/ext4/FAT32: stored MD5 = raw MD5, pyewf stream identical, grades identical). |
 | 07 | Hex & Sector | 검증 | 512 B paging, templates, search, goto, jump chips for partitions/FS starts, links from Disk/Carving. Bookmarks missing. |
