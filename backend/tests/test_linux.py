@@ -128,6 +128,23 @@ def test_results_never_go_to_the_disk_they_come_from(sysfs, monkeypatch, source,
             safety.check_output_dir(out, source)
 
 
+@pytest.mark.parametrize("data, evidence, holds", [
+    ("/mnt/btrfs", "/dev/sda", True), ("/mnt/btrfs", "/dev/sdb1", True), ("/mnt/btrfs", "/dev/sdc", False), ("/lvm", "/dev/sda", True),
+    ("/loop", "/dev/loop1", True),  # another loop device over the same file
+    ("/loop", "/mnt/btrfs/disk.img", True), ("/inner", "/mnt/btrfs/disk.img", True), ("/loop", "/mnt/btrfs/other.img", False),
+    ("/mnt/btrfs", "/mnt/btrfs/disk.img", False), ("/mnt/btrfs", "/dev/loop0", False),  # an image beside the data folder, not around it
+    ("/mnt/btrfs", "/dev/sda2", False), ("/lvm", "/dev/sda1", False), ("/mnt/btrfs", "/dev/dm-0", False),  # another partition of the same disk
+    ("/lvm", "/dev/sda2", True), ("/lvm", "/dev/dm-0", True), ("/mnt/btrfs", "/dev/sda1", True), ("/usb", "/dev/loop2", True), ("/inner", "/dev/sda", True)])
+def test_evidence_around_the_data_folder(sysfs, monkeypatch, data, evidence, holds):
+    """DFC gave notice that it was writing to the evidence, and went on writing."""
+    monkeypatch.setattr(safety.config, "DATA_DIR", data)
+    if holds:
+        with pytest.raises(safety.SafetyError, match="DFC_DATA_DIR"):
+            safety.refuse_own_data(evidence, evidence.startswith("/dev/"))
+    else:
+        safety.refuse_own_data(evidence, evidence.startswith("/dev/"))
+
+
 def test_results_never_go_into_another_mounted_evidence_image(sysfs, monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda self, _real=Path.exists: str(self) == "/loop" or _real(self))
     assert safety.check_output_dir("/loop", "/mnt/btrfs/other.img")
@@ -191,6 +208,20 @@ def test_without_landlock_the_command_still_runs(tmp_path):
             "ctypes.CDLL = lambda *a, **k: Old()\n"
             "print(m['confine'](sys.argv[1]))")
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "False"
+
+
+def test_smartctl_writes_to_nothing_but_the_drive(tmp_path, monkeypatch):
+    """It reads what the drive answers, and a drive can be made to answer anything. All other tools were confined already."""
+    if not landlock():
+        pytest.skip("needs Landlock")
+    drive, elsewhere, tool = tmp_path / "sdx", tmp_path / "elsewhere", tmp_path / "smartctl"
+    drive.write_bytes(b"drive\n")
+    tool.write_text(f"#!/bin/sh\necho bad > {elsewhere}\necho asked >> \"$3\"\necho '{{\"smart_status\": {{\"passed\": true}}}}'\n")
+    tool.chmod(0o755)
+    monkeypatch.setattr(adapters, "require", lambda e: {"path": str(tool)})
+    assert adapters.smart(drive)[0]["passed"] is True
+    assert not elsewhere.exists()
+    assert drive.read_text() == "drive\nasked\n"  # some drives only answer when their device is opened for writing
 
 
 @pytest.mark.skipif(not (landlock() and engines.detect("testdisk")["available"]), reason="needs TestDisk and Landlock")
@@ -594,6 +625,26 @@ def test_results_do_not_go_onto_another_evidence_disk(tmp_path, undo):
     assert j["status"] == "failed" and [p.name for p in at.iterdir()] == ["lost+found"], j
     facts = json.dumps(c.get(f"/api/evidence/{ids[1]}/triage").json(), ensure_ascii=False)
     assert "마운트되어 있습니다" in facts  # and DFC tells that the system itself can write to this disk
+
+
+def test_a_disk_with_the_data_folder_in_it_is_not_accepted(tmp_path, undo, monkeypatch):
+    """Registered with a notice only: case records and temporary copies kept being written into the evidence."""
+    cid = c.post("/api/cases", json={"name": "own folder"}).json()["id"]
+    img, at = tmp_path / "disk.img", tmp_path / "at"
+    with open(img, "wb") as f:
+        f.truncate(32 << 20)
+    made("mkfs.ext4", "-q", str(img))
+    dev = attach(undo, img)
+    before = c.post(f"/api/cases/{cid}/evidence", json={"path": str(dev)}).json()  # registered while the folder was elsewhere
+    jobs.wait(before["hash_job"])
+    mount(undo, dev, at)
+    (at / "DFC").mkdir()
+    monkeypatch.setattr(safety.config, "DATA_DIR", at / "DFC")
+    for evidence in (dev, img):
+        r = c.post(f"/api/cases/{cid}/evidence", json={"path": str(evidence)})
+        assert r.status_code == 403 and "DFC_DATA_DIR" in r.json()["detail"], evidence
+    assert len(c.get(f"/api/cases/{cid}").json()["evidence"]) == 1
+    assert c.get(f"/api/evidence/{before['id']}/fs").status_code == 403
 
 
 def test_the_name_of_a_disk_that_was_replaced_protects_nothing(tmp_path, undo):

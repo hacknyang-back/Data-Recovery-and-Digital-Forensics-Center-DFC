@@ -70,7 +70,7 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.5.1</span>
+        <div className="foot"><span>v0.5.2</span>
           <Looks />
           <span>by HackNyang</span></div>
       </aside>

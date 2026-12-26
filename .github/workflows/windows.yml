@@ -1,0 +1,37 @@
+# Windows판을 새 Windows에서 준비하고 전체 시험을 돌린다. 직접 만든 이미지만 쓴다.
+# 장치 정보를 묻는 시험(드라이브와 디스크 번호, 연결된 이미지)도 여기에서는 버리는 PC에서 돈다.
+name: Windows 시험
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      PYTEST_ADDOPTS: -rs
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 옛 버전의 자료 폴더를 만드는 시험이 태그를 쓴다
+          persist-credentials: false
+      - name: 준비
+        run: powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1
+      - name: 실습 이미지와 E01용 엔진 빌드
+        run: powershell -ExecutionPolicy Bypass -File scripts\windows\fetch-tools.ps1 -Build
+      - name: 화면 시험용 브라우저 (docs/windows/BUILD.md)
+        run: |
+          $dev = "$PWD\tools\dev"; $env:PATH = "$dev\node-v26.14.0-win-x64;$env:PATH"; $env:PLAYWRIGHT_BROWSERS_PATH = "$dev\playwright\browsers"
+          npm.cmd install --prefix "$dev\playwright" playwright@1.66.0; if ($LASTEXITCODE) { exit 1 }
+          node "$dev\playwright\node_modules\playwright\cli.js" install chromium; if ($LASTEXITCODE) { exit 1 }
+      - name: 전체 시험
+        run: powershell -ExecutionPolicy Bypass -File scripts\windows\test.ps1

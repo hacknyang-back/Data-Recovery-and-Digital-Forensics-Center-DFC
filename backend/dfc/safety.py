@@ -182,6 +182,7 @@ class _Below:
 
     def __init__(self, holders):
         self.disks, self.images, self.sure, self.holders, self._seen = set(), set(), True, holders, set()
+        self.through = set()  # every /sys folder on the way down: partitions, LVM volumes, disks
         self.virtual = set()  # disks that a program makes out of a file, when nobody can tell out of which
 
     def device(self, dev):
@@ -194,8 +195,10 @@ class _Below:
 
     def _folder(self, real):
         """One /sys/devices/.../block/... folder: a partition's disk, the disks below LVM, LUKS and RAID, a loop device's image."""
+        self.through.add(real)
         if (real / "partition").exists():
             real = real.parent
+            self.through.add(real)
         if real in self._seen:
             return
         self._seen.add(real)
@@ -409,6 +412,41 @@ def registered_disks(path, size):
         return set()
 
 
+def _holds(device, below):
+    """Whether something that lies on `below` is written to this very device. Another partition of the same disk is not touched by it."""
+    for _ in range(20):  # a loop device made on a device is that device
+        dev = os.stat(device).st_rdev
+        real = (SYSFS / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}").resolve()
+        if real in below.through:
+            return True
+        whole = real.parent if (real / "partition").exists() else real
+        backing = whole / "loop" / "backing_file"
+        if whole in below.through or not backing.exists():
+            return False
+        device = backing.read_text(errors="surrogateescape").rstrip("\n")
+        if not is_block_device(device):
+            return bool(({_file_id(device)} - {None} | {device}) & below.images)
+    return False
+
+
+def refuse_own_data(path, device):
+    """DFC writes to its data folder all the time: case records, temporary copies, results. Evidence that holds this folder would change with
+    every step, so it is not accepted."""
+    if IS_WINDOWS:
+        behind = {_file_id(f) for f in winplat.backing_files(config.DATA_DIR)[0]}
+        inside = _file_id(path) in behind - {None}
+    else:
+        own = _Below(holders=True).path(config.DATA_DIR)
+        if device:
+            inside = _holds(path, own)
+        else:
+            inside = _file_id(path) in own.images - {None}
+    if inside:
+        raise SafetyError("DFC의 자료 폴더가 이 증거 안에 있습니다. 사건 기록과 임시 파일이 증거에 쓰이므로 받지 않습니다. DFC를 끄고 DFC_DATA_DIR를 다른 디스크의 폴더로 "
+                          "정한 뒤 다시 시작하세요 / DFC's data folder is inside this evidence, where case records and temporary files would keep being "
+                          "written. Stop DFC, set DFC_DATA_DIR to a folder on another disk and start again")
+
+
 def mounts():
     """(mounted at, device number, read-only, kind, source) of every mount."""
     for line in MOUNTINFO.read_text(errors="surrogateescape").splitlines():
@@ -434,17 +472,12 @@ _WRITABLE = {"ko": "이 증거 파일은 쓰기 가능하게 연결된 다른 �
 
 
 def _linux_surroundings(path, device):
-    own = _Below(holders=True).path(config.DATA_DIR).disks
     if not device:
+        own = _Below(holders=True).path(config.DATA_DIR).disks
         there = _Below(holders=True).path(path)
         _, number, ro = _where(path)
         return [_WRITABLE] * bool(there.disks and not there.disks & own and not ro)
     disks, notes = _Below(holders=False).device(os.stat(path).st_rdev).disks, []
-    if disks & own:
-        notes.append({"ko": "DFC의 자료 폴더가 이 증거 디스크에 있습니다. 사건 기록과 임시 파일이 이 디스크에 계속 쓰입니다. DFC를 끄고 DFC_DATA_DIR를 다른 디스크의 폴더로 "
-                            "정한 뒤 다시 시작하세요",
-                      "en": "DFC's data folder is on this evidence disk: case records and temporary files keep being written to it. Stop DFC, set "
-                            "DFC_DATA_DIR to a folder on another disk and start again"})
     at = []
     for where, number, ro, kind, source in mounts():
         if not ro and is_block_device(source) and _Below(holders=False).device(os.stat(source).st_rdev).disks & disks:

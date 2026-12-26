@@ -1,5 +1,6 @@
 """Linux artifacts read straight from an ext image through TSK (no mounting): accounts, auth logs, shell history,
 cron/systemd persistence, package history, systemd journal (own parser of the documented file format)."""
+import json
 import re
 import struct
 import time
@@ -215,8 +216,8 @@ def _utc(s):
     return calendar.timegm(time.strptime(s, "%Y-%m-%d %H:%M:%S"))
 
 
-def analyze(img, offset, year=None, errors=None, limits=None):
-    errors, limits = [] if errors is None else errors, [] if limits is None else limits
+def analyze(img, offset, year=None, errors=None, limits=None, room=None):
+    errors, limits, room = [] if errors is None else errors, [] if limits is None else limits, room or SHOWN_LIMIT
     fs = pytsk3.FS_Info(img, offset=offset)
     auth, assumptions = [], []
     for name in ("auth.log.1", "auth.log", "secure"):
@@ -231,7 +232,7 @@ def analyze(img, offset, year=None, errors=None, limits=None):
                 assumptions.append({"ko": f"/var/log/{name}: {how['ko']}; 시간대 정보 없음 → UTC로 표시",
                                     "en": f"/var/log/{name}: {how['en']}; no time zone → shown as UTC"})
     auth.sort(key=lambda e: e["ts"])
-    journals = []
+    journals = Shown(room)
     for d in list_dir(fs, "/var/log/journal"):
         for n in list_dir(fs, f"/var/log/journal/{d}"):
             if n.endswith(".journal"):
@@ -242,7 +243,7 @@ def analyze(img, offset, year=None, errors=None, limits=None):
                 except Exception as x:  # damaged journal: named, the others are still read
                     errors.append(f"{p}: {str(x) or type(x).__name__}")
                     continue
-                journals += got
+                journals.add(got)
                 limits += [f"{p}: {x}" for x in short]
                 if len(got) == 20000 or len(data) == 256 << 20:
                     limits.append(f"{p}: 저널은 파일마다 처음 20,000개(256 MB)까지만 읽습니다 / journal files are read up to 20,000 entries (256 MB)")
@@ -253,11 +254,12 @@ def analyze(img, offset, year=None, errors=None, limits=None):
     if assumptions and re.fullmatch(r"[A-Za-z0-9_+\-/]{1,64}", zone) and zone not in ("Etc/UTC", "UTC"):
         assumptions.append({"ko": f"이 시스템의 시간대 설정은 {zone}입니다. 위 시각은 실제로는 이 시간대의 현지 시각일 수 있습니다",
                             "en": f"this system was set to {zone}: the times above may really be local time in that zone"})
-    host = (read_path(fs, "/etc/hostname") or b"").decode(errors="replace").strip()
+    host = (read_path(fs, "/etc/hostname", limit=400) or b"").decode(errors="replace").strip()
     return {"hostname": host, "os_release": (read_path(fs, "/etc/os-release") or b"").decode(errors="replace")[:400],
-            "accounts": accounts(fs), "auth": auth, "brute_force": brute_force(auth),
-            "persistence": persistence(fs), "history": shell_history(fs), "packages": packages,
-            "journal": shown(sorted(journals, key=lambda e: e["ts"]), limits), "assumptions": assumptions}
+            "accounts": fitting(accounts(fs), "/etc/passwd", limits, room // 4), "auth": fitting(auth, "auth.log", limits, room),
+            "brute_force": fitting(brute_force(auth), "brute force", limits, room // 4), "persistence": fitting(persistence(fs), "cron, systemd", limits, room // 4),
+            "history": fitting(shell_history(fs), "shell history", limits, room // 4), "packages": fitting(packages, "dpkg.log", limits, room // 4),
+            "journal": journals.rows(limits), "assumptions": assumptions}
 
 
 # ---------------- systemd journal (format: systemd/docs JOURNAL_FILE_FORMAT.md) ----------------
@@ -268,8 +270,9 @@ INCOMPAT_COMPRESSED_XZ, INCOMPAT_COMPRESSED_LZ4, INCOMPAT_KEYED_HASH, INCOMPAT_C
 
 FIELD_LIMIT = 1 << 20  # one value; what is longer is cut
 JOURNAL_LIMIT = 256 << 20  # all values of a file together
+NAMED_LIMIT = 4_000_000  # how often the entries of a file name a value: 200 for each of 20,000 entries, real ones have about 25
 SHOWN_VALUE = 2_000
-SHOWN_LIMIT = 256 << 20  # what the tables of one analysis show, with every value counted as often as it is named
+SHOWN_LIMIT = 256 << 20  # bytes that the tables of one analysis take in the database, with every value counted as often as it is named
 
 
 def journal_entries(data: bytes, limit=100_000, limits=None):
@@ -283,7 +286,7 @@ def journal_entries(data: bytes, limit=100_000, limits=None):
     header_size = struct.unpack_from("<Q", data, 88)[0]
     arena = struct.unpack_from("<Q", data, 96)[0]
     end = min(len(data), header_size + arena)
-    out, off, values, total, cut = [], header_size, {}, 0, 0
+    out, off, values, total, cut, named = [], header_size, {}, 0, 0, 0
     while off + 16 <= end and len(out) < limit:
         typ, flags = data[off], data[off + 1]
         size = struct.unpack_from("<Q", data, off + 8)[0]
@@ -293,6 +296,12 @@ def journal_entries(data: bytes, limit=100_000, limits=None):
             realtime = struct.unpack_from("<Q", data, off + 24)[0]
             items_off = off + 64
             step = 4 if compact else 16
+            named += (size - 64) // step
+            if named > NAMED_LIMIT:
+                if limits is not None:
+                    limits.append(f"저널의 항목이 값을 {NAMED_LIMIT:,}번 넘게 가리켜 처음 {len(out):,}개까지만 읽었습니다 / the entries name more than {NAMED_LIMIT:,} values: only "
+                                  f"the first {len(out):,} were read")
+                break
             fields = {}
             for p in range(items_off, off + size, step):
                 ref = struct.unpack_from("<I" if compact else "<Q", data, p)[0]
@@ -318,22 +327,80 @@ def journal_entries(data: bytes, limit=100_000, limits=None):
     return out
 
 
+class Shown:
+    """The first entries, in the order of time, that fit in `room` bytes as they are stored: as JSON, where a Hangul syllable takes 6 bytes and an emoji
+    12, and where one long value that every entry names is there every time. When they do not all fit, long values are cut first. What cannot be
+    shown is let go when the next journal is added, so that many of them do not fill the memory."""
+
+    def __init__(self, room=SHOWN_LIMIT):
+        self.room, self.kept, self.count, self.cutting = room, [], 0, False  # kept: (entry, size)
+
+    def add(self, entries):
+        self.count += len(entries)
+        rows = self.kept + self._measured(entries)
+        if not self.cutting and sum(n for _, n in rows) > self.room:
+            self.cutting = True
+            rows = self._measured([e for e, _ in self.kept]) + self._measured(entries)
+        rows.sort(key=lambda r: r[0]["ts"])
+        room = self.room
+        for i, (_, n) in enumerate(rows):
+            room -= n
+            if room < 0:
+                del rows[i:]
+                break
+        self.kept = rows
+
+    def _measured(self, entries):
+        """[(entry, size)], with short values once some have to be cut: only as many entries as there is room for."""
+        lengths, short, rows, room = {}, {}, [], self.room  # a value that many entries name is measured, and cut, once
+
+        def stored(text):
+            n = lengths.get(text)
+            if n is None:
+                n = lengths[text] = len(json.dumps(text))
+            return n
+
+        def cut(text):
+            if len(text) <= SHOWN_VALUE:
+                return text
+            if text not in short:
+                short[text] = text[:SHOWN_VALUE] + "…"
+            return short[text]
+        for e in sorted(entries, key=lambda e: e["ts"]) if self.cutting else entries:
+            if self.cutting:
+                e = {**e, "fields": {cut(k): cut(v) for k, v in e["fields"].items()}}
+            n = 80 + sum(stored(k) + stored(v) + 4 for k, v in e["fields"].items())  # 80: the time and what stands around it
+            rows.append((e, n))
+            room -= n
+            if self.cutting and room < 0:
+                break
+        return rows
+
+    def rows(self, limits):
+        mb = self.room >> 20
+        if self.cutting:
+            limits.append(f"저널의 내용이 {mb} MB를 넘어 긴 값은 처음 {SHOWN_VALUE:,}자만 표시 / the journal holds more than {mb} MB: "
+                          f"long values are shown up to {SHOWN_VALUE:,} characters")
+        if len(self.kept) < self.count:
+            limits.append(f"저널 {self.count:,}개 중 처음 {len(self.kept):,}개만 표에 표시(내용이 {mb} MB를 넘음) / table shows the first {len(self.kept):,} of "
+                          f"{self.count:,} journal entries: they hold more than {mb} MB")
+        return [e for e, _ in self.kept]
+
+
 def shown(entries, limits, room=SHOWN_LIMIT):
-    """The first entries that fit. They are stored as text, where one long value that every entry names is there every time: when they
-    do not all fit, long values are cut first."""
-    size = lambda e: sum(len(k) + len(v) for k, v in e["fields"].items())
-    if sum(map(size, entries)) > room:
-        cut = lambda v: v if len(v) <= SHOWN_VALUE else v[:SHOWN_VALUE] + "…"
-        entries = [{**e, "fields": {cut(k): cut(v) for k, v in e["fields"].items()}} for e in entries]
-        limits.append(f"저널의 내용이 {SHOWN_LIMIT >> 20} MB를 넘어 긴 값은 처음 {SHOWN_VALUE:,}자만 표시 / the journal holds more than {SHOWN_LIMIT >> 20} MB: "
-                      f"long values are shown up to {SHOWN_VALUE:,} characters")
-    for i, e in enumerate(entries):
-        room -= size(e)
+    table = Shown(room)
+    table.add(entries)
+    return table.rows(limits)
+
+
+def fitting(rows, what, limits, room):
+    """The first rows of another table that fit in `room` bytes as they are stored."""
+    for i, r in enumerate(rows):
+        room -= len(json.dumps(r)) + 2
         if room < 0:
-            limits.append(f"저널 {len(entries):,}개 중 처음 {i:,}개만 표에 표시(내용이 {SHOWN_LIMIT >> 20} MB를 넘음) / table shows the first {i:,} of "
-                          f"{len(entries):,} journal entries: they hold more than {SHOWN_LIMIT >> 20} MB")
-            return entries[:i]
-    return entries
+            limits.append(f"{what}: {len(rows):,}개 중 처음 {i:,}개만 표에 표시 / table shows the first {i:,} of {len(rows):,}")
+            return rows[:i]
+    return rows
 
 
 def _journal_data(data, off, compact):

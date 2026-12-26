@@ -26,7 +26,7 @@ async function open(browser, state = {}, extra = {}) {
     await page.waitForSelector("main h1, main h2", { timeout: 15000 });
     check(page.at, await quiet(), "still loading after 12 s");
   };
-  await page.goto(url);
+  await page.goto(S.open);
   await page.waitForSelector(".shell");
   return page;
 }

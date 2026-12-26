@@ -109,7 +109,7 @@ def _ev(eid):
 
 def _img(e):
     try:
-        return disk.open_image(e["path"])
+        return disk.open_image(services.as_registered(e)["path"])
     except disk.UNREADABLE as x:
         raise HTTPException(422, f"이미지를 열 수 없음: {x}")
 
@@ -316,7 +316,7 @@ def triage(eid: int):
                 facts.append({"ko": f"SMART 조회 실패(권한 필요할 수 있음): {str(smart['error'])[:120]}", "en": f"SMART query failed (may need permissions): {str(smart['error'])[:120]}"})
             else:
                 facts.append({"ko": "SMART 정상", "en": "SMART OK"})
-    facts += safety.surroundings(e["path"], e["is_device"])
+    facts += safety.surroundings(e["path"], e["is_device"]) + disk.not_unpacked(e["path"], e["kind"])
     info = disk.filesystems(_img(e))
     if not info["volume"]["partitions"] and not any(f["fs"] for f in info["filesystems"]):
         steps.append({"do": "partition_scan", "why": {"ko": "파티션 테이블과 파일시스템을 찾지 못함 → 손실 파티션 탐색", "en": "No partition table or file system found → search for lost partitions"}})
@@ -446,12 +446,13 @@ def serve_output(path: str):
 
 
 # ---------------- timeline / search ----------------
-@jobs.kind("timeline")
+@jobs.kind("timeline", cancellable=True)
 def _timeline(params, ctx):
-    e = services.evidence(params["evidence_id"])
+    e = services.as_registered(services.evidence(params["evidence_id"]))
     rows, assumed, limits, unread = [], [], [], []
     if e["kind"] == "pcap":
         r = network.analyze(e["path"])
+        limits += r["limits"]
         for d in r["dns"]:
             rows.append((float(d["frame.time_epoch"]), "network", "dns.query", f"{d['ip.src']} → {d['dns.qry.name']}"))
         for h in r["http"]:
@@ -507,7 +508,7 @@ def search(cid: int, q: str):
         if e["kind"] in ("raw", "e01", "device"):
             limits = []
             try:
-                img = disk.open_image(e["path"])
+                img = disk.open_image(services.as_registered(e)["path"])
                 for f in disk.filesystems(img)["filesystems"]:
                     if f["fs"]:
                         hits += [{"kind": "file", "evidence_id": e["id"], "offset": f["offset"], "inode": x["inode"],

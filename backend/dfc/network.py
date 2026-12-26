@@ -2,7 +2,7 @@
 import struct
 from collections import Counter, defaultdict
 
-from . import engines
+from . import engines, jobs
 
 
 def _tshark(path, *args, timeout=300, writes=None):
@@ -14,49 +14,74 @@ def _tshark(path, *args, timeout=300, writes=None):
     return cmd, out.stdout
 
 
-def _fields(path, flt, fields):
+ROWS = 200_000  # of each list; what a real capture of an incident needs is far below
+ROOM = 64 << 20  # characters of each list
+FIELD = 2_000  # characters of one value
+
+
+def _fields(path, flt, fields, cmds):
+    """One {field: value} for each packet that `flt` lets through, as TShark finds them: nothing is collected here."""
     args = ["-T", "fields", "-E", "separator=\t", "-E", "occurrence=f"]
     if flt:
         args += ["-Y", flt]
     for f in fields:
         args += ["-e", f]
-    cmd, out = _tshark(path, *args)
-    rows = [dict(zip(fields, ln.split("\t"))) for ln in out.splitlines() if ln.strip()]
-    return cmd, rows
+    cmd = [engines.require("tshark")["path"], "-n", "-r", str(path), *args]
+    cmds.append(cmd)
+    for line in engines.lines_on(path, cmd, timeout=300):
+        jobs.stop_here()
+        if line.strip():
+            values = line.split("\t")
+            values += [""] * (len(fields) - len(values))  # the end of a very long line is not there
+            yield dict(zip(fields, (v if len(v) <= FIELD else v[:FIELD] + "…" for v in values)))
+
+
+def _first(rows, what, limits):
+    """The rows as a list, as many as there is room for."""
+    out, room = [], ROOM
+    for r in rows:
+        room -= sum(map(len, r.values()))
+        if len(out) >= ROWS or room < 0:
+            limits.append(f"{what}: 처음 {len(out):,}개까지만 읽었습니다 / only the first {len(out):,} were read")
+            break
+        out.append(r)
+    return out
 
 
 def analyze(path):
-    cmds = []
-    cmd, pk = _fields(path, None, ["frame.time_epoch", "ip.src", "ip.dst", "tcp.srcport", "tcp.dstport",
-                                   "udp.srcport", "udp.dstport", "frame.protocols", "frame.len"])
-    cmds.append(cmd)
+    cmds, limits = [], []
     conv = defaultdict(lambda: {"packets": 0, "bytes": 0, "first": None, "last": None})
-    protos = Counter()
-    for r in pk:
+    protos, packets, left_out = Counter(), 0, 0
+    for r in _fields(path, None, ["frame.time_epoch", "ip.src", "ip.dst", "tcp.srcport", "tcp.dstport",
+                                  "udp.srcport", "udp.dstport", "frame.protocols", "frame.len"], cmds):
+        packets += 1
         protos[(r["frame.protocols"] or "?").split(":")[-1]] += 1
         if not r["ip.src"]:
             continue
         sp, dp = r["tcp.srcport"] or r["udp.srcport"], r["tcp.dstport"] or r["udp.dstport"]
         a, b = sorted([(r["ip.src"], sp), (r["ip.dst"], dp)])
         k = (a, b, "tcp" if r["tcp.srcport"] else "udp")
+        if len(conv) >= ROWS and k not in conv:
+            left_out += 1
+            continue
         c = conv[k]
         c["packets"] += 1
         c["bytes"] += int(r["frame.len"] or 0)
         t = float(r["frame.time_epoch"])
         c["first"] = min(c["first"] or t, t)
         c["last"] = max(c["last"] or t, t)
+    if left_out:
+        limits.append(f"대화: 처음 나온 {ROWS:,}개까지만 셌습니다. 패킷 {left_out:,}개가 빠졌습니다 / conversations: only the first {ROWS:,} were counted, {left_out:,} packets "
+                      "belong to others")
     conversations = [{"a": f"{a[0]}:{a[1]}", "b": f"{b[0]}:{b[1]}", "proto": p, **v}
                      for (a, b, p), v in sorted(conv.items(), key=lambda kv: -kv[1]["bytes"])]
-    cmd, dns = _fields(path, "dns.flags.response == 0", ["frame.time_epoch", "ip.src", "dns.qry.name"])
-    cmds.append(cmd)
-    cmd, http = _fields(path, "http.request", ["frame.time_epoch", "ip.src", "ip.dst", "http.request.method",
-                                               "http.host", "http.request.uri", "http.user_agent"])
-    cmds.append(cmd)
-    cmd, tls = _fields(path, "tls.handshake.extensions_server_name", ["frame.time_epoch", "ip.src", "ip.dst",
-                                                                      "tls.handshake.extensions_server_name"])
-    cmds.append(cmd)
-    return {"packets": len(pk), "protocols": protos.most_common(), "conversations": conversations,
-            "dns": dns, "http": http, "tls": tls,
+    dns = _first(_fields(path, "dns.flags.response == 0", ["frame.time_epoch", "ip.src", "dns.qry.name"], cmds), "DNS", limits)
+    http = _first(_fields(path, "http.request", ["frame.time_epoch", "ip.src", "ip.dst", "http.request.method",
+                                                 "http.host", "http.request.uri", "http.user_agent"], cmds), "HTTP", limits)
+    tls = _first(_fields(path, "tls.handshake.extensions_server_name", ["frame.time_epoch", "ip.src", "ip.dst",
+                                                                        "tls.handshake.extensions_server_name"], cmds), "TLS SNI", limits)
+    return {"packets": packets, "protocols": protos.most_common(), "conversations": conversations,
+            "dns": dns, "http": http, "tls": tls, "limits": limits,
             "graph": {"nodes": sorted({x for c in conversations for x in (c["a"].rsplit(":", 1)[0],
                                                                             c["b"].rsplit(":", 1)[0])}),
                       "edges": [{"from": c["a"].rsplit(":", 1)[0], "to": c["b"].rsplit(":", 1)[0],

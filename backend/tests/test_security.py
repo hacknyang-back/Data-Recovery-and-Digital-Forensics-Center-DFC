@@ -263,11 +263,23 @@ def test_dfc_is_never_open_to_every_network(server, host):
     assert "DFC_HOST" in p.log.read_text(encoding="utf-8", errors="replace")
 
 
+def opened(p, port):
+    """As whoever started DFC opens it: on Windows with the address that it printed."""
+    web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor())
+    if winplat.IS_WINDOWS:
+        key = re.search(r"\?key=(\S+)", p.log.read_text(encoding="utf-8", errors="replace"))[1]
+        try:
+            web.open(f"http://127.0.0.1:{port}/?key={key}", timeout=5)
+        except urllib.error.HTTPError as x:  # no user interface built: the key was accepted all the same
+            assert x.code == 404
+    return web
+
+
 def test_the_account_that_started_dfc_gets_in(server):
     start, port, _ = server
     for host in ("127.0.0.1", "localhost"):
         p = start(DFC_HOST=host)
-        assert urllib.request.urlopen(f"http://127.0.0.1:{port}/api/cases", timeout=5).status == 200, p.log.read_text()
+        assert opened(p, port).open(f"http://127.0.0.1:{port}/api/cases", timeout=5).status == 200, p.log.read_text(encoding="utf-8")
         p.terminate()
         p.wait(20)
 
@@ -278,7 +290,7 @@ def test_the_sender_of_a_request_cannot_be_made_up(server):
     start, port, _ = server
     p = start()
     r = urllib.request.Request(f"http://127.0.0.1:{port}/api/cases", headers={"X-Forwarded-For": "8.8.8.8", "X-Forwarded-Proto": "https"})
-    assert urllib.request.urlopen(r, timeout=5).status == 200
+    assert opened(p, port).open(r, timeout=5).status == 200
     p.terminate()
     p.wait(20)
     log = p.log.read_text(encoding="utf-8", errors="replace")
