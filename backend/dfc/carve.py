@@ -31,7 +31,8 @@ SECTOR = 512
 # ---------------- reading ----------------
 class Source:
     """The evidence as bytes. A part that cannot be read comes back as zeros and is remembered in `unread` as (offset, length)."""
-    TRIES = 4096  # failed reads after which a bad region is no longer narrowed down to single sectors: a dying disk takes seconds for each
+    # a dying disk takes seconds for each failed read: the more there were, the less exactly the bad places are narrowed down
+    FINE = ((4096, SECTOR), (8192, 64 << 10), (float("inf"), 1 << 40))
 
     def __init__(self, read, size, close=None):
         self._read, self.size, self.close = read, size, close or (lambda: None)
@@ -41,8 +42,23 @@ class Source:
     def __call__(self, off, n):
         n = max(0, min(n, self.size - off))
         with self._lock:
-            b = self._try(off, n)
-            return b if b is not None else b"".join(self._around(off, n))
+            out, at, end = [], off, off + n
+            for a, m in self.unread[max(0, bisect_left(self.unread, (off,)) - 1):]:  # what failed once is not asked again
+                if a >= end:
+                    break
+                if a + m <= at:
+                    continue
+                if a > at:
+                    out += self._part(at, a - at)
+                out.append(bytes(min(end, a + m) - max(at, a)))
+                at = min(end, a + m)
+            if at < end:
+                out += self._part(at, end - at)
+            return out[0] if len(out) == 1 else b"".join(out)
+
+    def _part(self, off, n):
+        b = self._try(off, n)
+        return [b] if b is not None else list(self._around(off, n))
 
     def _try(self, off, n):
         """n bytes, or None. A short answer is asked again for the rest: only an error or nothing at all counts as unreadable."""
@@ -67,7 +83,7 @@ class Source:
             b = self._try(o, m)
             if b is not None:
                 yield b
-            elif m <= SECTOR and o // SECTOR == (o + m - 1) // SECTOR or self.failed > self.TRIES:
+            elif m <= (fine := next(size for tries, size in self.FINE if self.failed <= tries)) and (fine > SECTOR or o // SECTOR == (o + m - 1) // SECTOR):
                 self._note(o, m)
                 yield bytes(m)
             else:
@@ -680,11 +696,15 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
         if not any(e["groups"]) and any(a < start < b for a, b in proved.get(e["uuid"], ())):
             continue  # the journal of that very file system holds copies of its first superblock
         group = min(e["groups"])
+        lone = not any(e["groups"]) and not _ext_starts_here(src, e)
         evidence = [f"백업 슈퍼블록(블록 그룹 {group}, LBA {e['groups'][group]})에서 시작 위치를 계산 / start computed from a backup superblock" if group
                     else "ext 슈퍼블록 매직 0xEF53과 구조 일치"]
         if n := len(e["groups"]) - 1:
             evidence.append(f"다른 슈퍼블록 {n}개도 같은 시작 위치를 가리킴 / {n} more superblocks lead to the same start")
         found[start, "ext"] = {"start_lba": start // SECTOR, "offset": start, "fs": "ext2/3/4", "sectors": e["sectors"], "evidence": evidence}
+        if lone:  # only one, and nothing that belongs behind it
+            evidence[0] += " (이 위치를 뒷받침하는 다른 근거가 없음: 저널에 남은 사본일 수 있음 / nothing else supports this place: it may be a copy in a journal)"
+            found[start, "ext"]["confidence"] = "low"
     if outside and limits is not None:
         limits.append(f"이 이미지 밖에서 시작하는 ext 파일시스템의 백업 슈퍼블록 {outside:,}개는 후보에 넣지 않았습니다 / {outside:,} backup superblocks belong to ext file "
                       "systems that start outside this image; they are not listed")
@@ -693,5 +713,5 @@ def scan_partitions(read, size, limits=None, chunk=CHUNK, progress=None, should_
     for c in out:
         if c.get("hidden") == c["start_lba"]:
             c["evidence"].append(f"hidden sectors 필드({c['start_lba']})가 실제 위치와 일치")
-        c["confidence"] = "high" if len(c["evidence"]) > 1 else "medium"
+        c.setdefault("confidence", "high" if len(c["evidence"]) > 1 else "medium")
     return out
