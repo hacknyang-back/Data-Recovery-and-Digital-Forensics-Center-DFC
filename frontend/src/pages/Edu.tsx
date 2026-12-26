@@ -158,8 +158,12 @@ function Wizard({ w }: { w: any }) {
   const { c: cur } = useCase();
   const copied = useRef(new Set<number>()), sourceOf = useRef(new Map<number, number>());  // evidence of a copy -> evidence it was made from
   // latest finished job of a kind for the evidence in use: moving between steps or reloading never loses a result
-  const last = (kind: string) => (job?.kind === kind && job.status === "done" && job.params?.evidence_id === ev ? job
-    : cur?.jobs.find((x: any) => x.kind === kind && x.status === "done" && x.params?.evidence_id === ev));
+  const finished = useRef<Record<string, any>>({});  // by kind: the case lists a job only once it has been read again, the next step must not say "not done yet" until then
+  if (job?.status === "done" && job.result) finished.current[job.kind] = job;
+  const last = (kind: string) => {
+    const mine = finished.current[kind], listed = cur?.jobs.find((x: any) => x.kind === kind && x.status === "done" && x.params?.evidence_id === ev);
+    return mine?.params?.evidence_id === ev && !(listed?.id > mine.id) ? mine : listed;
+  };
   const lost = w.scan === "partition";
   const pscan = lost ? last("partition_scan") : null;
   const opening: any[] = (pscan?.result.candidates ?? []).filter((c: any) => c.opens);
@@ -170,7 +174,8 @@ function Wizard({ w }: { w: any }) {
   const tri = useApi<any>(ev ? `/api/evidence/${ev}/triage` : null, [ev]);
   const fsd = useApi<any>(ev ? `/api/evidence/${ev}/fs` : null, [ev]);
   const offset = fsd.data?.filesystems?.find((f: any) => f.fs)?.offset ?? 0;
-  const del = useApi<any[]>(["results", "scan", "recover"].includes(step) && w.scan === "deleted" && ev ? `/api/evidence/${ev}/deleted?offset=${offset}` : null, [ev, step, offset]);
+  const del = useApi<any[]>(["results", "scan", "recover"].includes(step) && w.scan === "deleted" && ev && fsd.data ? `/api/evidence/${ev}/deleted?offset=${offset}` : null, [ev, step, offset]);
+  const delError = fsd.error || del.error, delBusy = !del.data && !delError;  // not read yet, or not readable, is not "nothing there"
   const photos = (del.data ?? []).filter((d) => /\.(jpe?g|png|gif)$/i.test(d.name));
   const run = async (kind: string, params: any) => { setErr(""); try { const id = (await api("/api/jobs", { body: { kind, params, case_id: st.caseId } })).id; setJid(id); st.track(id); } catch (e: any) { setErr(e.message); } };
   useEffect(() => setJid(null), [i]);
@@ -187,7 +192,7 @@ function Wizard({ w }: { w: any }) {
       .then((r) => { sourceOf.current.set(r.id, job.params.evidence_id); st.setEvId(r.id); st.refresh(); }, (e) => setErr(e.message));
   }, [job?.id, job?.status]);
   const copying = step === "image" && ["queued", "running"].includes(job?.status);  // leaving now would go on with the original, without a word
-  const mood: Mood = job?.status === "running" ? "scan" : job?.status === "failed" ? "lost" : step === "results" && !(lost ? found : photos).length && !del.loading && !inside.loading ? "lost" : STEP[step][4];
+  const mood: Mood = job?.status === "running" ? "scan" : job?.status === "failed" ? "lost" : step === "results" && !(lost ? found : photos).length && !(lost ? inside.loading : delBusy) ? "lost" : STEP[step][4];
   return (
     <Page id="easy" title={tt(w.title)} actions={<><a className="btn ghost" href="#/edu/easy"><Icon name="back" />Easy Center</a>
       <a className="btn ghost" href={`#/pro/${w.scan === "partition" ? "partition" : w.scan === "none" ? "imaging" : "deleted"}`}><Icon name="bench" />{t("전문가 화면으로", "Open expert screen")}</a></>}>
@@ -228,8 +233,8 @@ function Wizard({ w }: { w: any }) {
               {job?.status === "done" && <p className={`chip ${job.gaps ? "warn" : "ok"}`}>{job.result.bad_bytes ? t(`복제 완료 · 읽지 못한 곳 ${fmtBytes(job.result.bad_bytes)}`, `Copy done · ${fmtBytes(job.result.bad_bytes)} unreadable`) : t("복제 완료", "Copy done")} · SHA-256 {job.result.sha256?.slice(0, 16)}…</p>}
               {job?.status === "done" && w.scan !== "none" && <p className="muted small">{usable(job) ? t("다음 단계부터는 이 복제본으로 작업해요.", "The next steps work on this copy.")
                 : t("확인이 필요한 복제본이라 다음 단계에 쓰지 않아요. 지금 넘어가면 원본을 읽기 전용으로 살펴봐요.", "This copy has to be checked first, so the next steps do not use it. Going on now reads the original, read-only.")}</p>}</>}
-            {step === "scan" && w.scan === "deleted" && <p style={{ margin: 0, fontSize: 16 }}>{del.loading ? t("찾는 중…", "Scanning…") : <>{t("지워진 사진", "Deleted pictures found")}: <b style={{ fontSize: 22 }}>{photos.length}</b></>}</p>}
-            {step === "scan" && w.scan === "deleted" && del.error && <p className="err">{del.error}</p>}
+            {step === "scan" && w.scan === "deleted" && <p style={{ margin: 0, fontSize: 16 }}>{delBusy ? t("찾는 중…", "Scanning…") : !delError && <>{t("지워진 사진", "Deleted pictures found")}: <b style={{ fontSize: 22 }}>{photos.length}</b></>}</p>}
+            {["scan", "results", "recover"].includes(step) && w.scan === "deleted" && delError && <p className="err">{delError}</p>}
             {step === "scan" && lost && <><button className="btn" onClick={() => run("partition_scan", { evidence_id: ev })}><Icon name="search" />{t("사라진 파티션 찾기", "Find lost partitions")}</button><JobBar job={job} />
               {pscan && !pscan.result.candidates.length && <p className="chip warn">{t("찾은 파티션이 없어요. 전문가 화면의 카빙을 시도해 보세요.", "No partition found. Try carving in the expert screens.")}</p>}
               {pscan && <ul>{pscan.result.candidates.map((c: any, k: number) => <li key={k}>{c.fs} — {t("시작 위치", "starts at")} LBA {c.start_lba}, {c.opens ? t(`파일 ${c.preview_files}개가 보여요`, `${c.preview_files} entries visible`) : t("열리지 않아요", "does not open")}</li>)}</ul>}</>}
@@ -238,7 +243,7 @@ function Wizard({ w }: { w: any }) {
               <Icon name="undelete" />{t(`파일 ${found.length}개 꺼내기 (${fmtBytes(found.reduce((n, f) => n + f.size, 0))})`, `Copy out ${found.length} files (${fmtBytes(found.reduce((n, f) => n + f.size, 0))})`)}</button>
               {!found.length && !inside.loading && <p className="muted small">{t("먼저 '찾기'에서 파티션을 찾아 주세요.", "Find the partition in the Scan step first.")}</p>}<JobBar job={job} /></>}
             {step === "results" && !lost && (photos.length ? <table className="tbl"><tbody>{photos.map((d, k) => <tr key={k}><td><Grade g={d.grade} /></td><td>{d.name}</td><td className="num">{fmtBytes(d.size)}</td><td>{t(GRADE_TEXT[d.grade][0], GRADE_TEXT[d.grade][1])}</td></tr>)}</tbody></table>
-              : <Empty mood="lost" title={t("지워진 사진이 보이지 않아요", "No deleted pictures found")}>{t("전문가 화면의 카빙을 시도해 보세요.", "Try carving in the expert screens.")}</Empty>)}
+              : delBusy ? <p className="muted">{t("찾는 중…", "Scanning…")}</p> : !delError && <Empty mood="lost" title={t("지워진 사진이 보이지 않아요", "No deleted pictures found")}>{t("전문가 화면의 카빙을 시도해 보세요.", "Try carving in the expert screens.")}</Empty>)}
             {step === "recover" && !lost && <><button className="btn" disabled={!photos.some((d) => d.grade !== "C" && d.inode)} onClick={() => run("recover_deleted", { evidence_id: ev, offset, inodes: photos.filter((d) => d.grade !== "C" && d.inode).map((d) => d.inode) })}>
               <Icon name="undelete" />{t(`사진 ${photos.filter((d) => d.grade !== "C" && d.inode).length}장 되살리기`, `Recover ${photos.filter((d) => d.grade !== "C" && d.inode).length} pictures`)}</button>
               <p className="muted small">{t("이미 덮어써진(C) 사진은 되살려도 원래 사진이 아니라서 빼 두었어요.", "Overwritten (C) pictures are left out; they would not be the original.")}</p><JobBar job={job} /></>}
@@ -285,11 +290,8 @@ function VerifyCopy({ j }: { j: any }) {
 
 function VerifyLast({ j: last }: { j: any }) {
   const { t } = useT();
-  // The step before hands over its job with the files; right after it the same job comes from the case, which names its jobs without them.
-  // What is on the screen stays there: read anew, the pictures would vanish and come back.
-  const shown = useRef<any>(null);
-  if (last?.result?.files) shown.current = last;
-  const had = last && shown.current?.id === last.id ? shown.current : null;
+  // A job of this visit comes with its files. One from the case, which names its jobs without them, is read.
+  const had = last?.result?.files ? last : null;
   const whole = useJob(last && !had ? last.id : null);
   const j = had ?? (whole?.id === last?.id ? whole : null);
   if (last && !j?.result) return <p className="muted">{t("읽는 중…", "Reading…")}</p>;

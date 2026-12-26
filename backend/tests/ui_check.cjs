@@ -80,7 +80,7 @@ const FLOWS = {
     await p.getByRole("tab", { name: /메모·결론/ }).click();
     await p.getByLabel("메모", { exact: true }).fill("HOLIDAY.JPG 확인");
     await p.getByRole("button", { name: "메모 추가" }).click();
-    await p.locator("main").getByText("HOLIDAY.JPG 확인").waitFor();
+    await p.locator("main .panel p").getByText("HOLIDAY.JPG 확인").waitFor();  // the saved one: the words are in the text box before that
     await p.getByLabel("사건 검색").fill("holiday");
     await p.getByRole("button", { name: "검색", exact: true }).click();
     await p.getByText(/검색 결과 [1-9]/).waitFor();
@@ -243,14 +243,18 @@ const FLOWS = {
     await p.go("/edu/easy/e-undelete-photos");
     await p.getByRole("button", { name: "연습용 USB 이미지로 해 보기" }).click();
     const next = () => p.getByRole("button", { name: /다음/ }).last().click();
-    await p.getByText("추천 순서").waitFor(); await next();
-    await p.getByText("지워진 사진").waitFor(); await next();
-    await p.locator("main table tbody tr").first().waitFor(); await next();
+    await p.getByText("추천 순서").waitFor();
+    const early = [];  // while the list is on its way, the next two steps say so, not that there is nothing
+    await p.route(/\/deleted\?offset=/, async (r) => { early.push(await p.locator("main .panel").first().innerText()); await new Promise((f) => setTimeout(f, 500)); early.push(await p.locator("main .panel").first().innerText()); await r.continue().catch(() => {}); });
+    await next(); await next();
+    await p.locator("main table tbody tr").first().waitFor();
+    check(p.at, early.length && !early.some((x) => /보이지 않아요|지워진 사진: 0/.test(x)), `said before the list was read: ${early}`);
+    await next();
+    // Slow on purpose: a job or a case that has to be read shows in what the screen does meanwhile. Not "main img": that is the cat.
+    await p.route(/\/api\/(jobs|cases)\/\d+$/, async (r) => { await new Promise((f) => setTimeout(f, 700)); await r.continue().catch(() => {}); });
+    await p.evaluate(() => { const n = window.shown = []; new MutationObserver(() => { const k = document.querySelectorAll("main .panel img").length; if (n.at(-1) !== k) n.push(k); }).observe(document.body, { childList: true, subtree: true }); });
     await p.getByRole("button", { name: /장 되살리기/ }).click();
     await p.getByText(/완료/).first().waitFor();
-    // Slow on purpose: a list that has to be read shows in what the screen does meanwhile. Not "main img": that is the cat.
-    await p.route(/\/api\/jobs\/\d+$/, async (r) => { await new Promise((f) => setTimeout(f, 700)); await r.continue().catch(() => {}); });
-    await p.evaluate(() => { const n = window.shown = []; new MutationObserver(() => { const k = document.querySelectorAll("main .panel img").length; if (n.at(-1) !== k) n.push(k); }).observe(document.body, { childList: true, subtree: true }); });
     await next();
     await p.locator("main .panel img").first().waitFor();
     await p.waitForTimeout(1500);
@@ -258,7 +262,10 @@ const FLOWS = {
     check(p.at, shown.slice(shown.findIndex((k) => k > 0)).every((k) => k > 0), `pictures came and went: ${shown}`);
     await p.getByRole("button", { name: /이전/ }).last().click();
     await p.getByRole("button", { name: /장 되살리기/ }).waitFor();
-    await next();  // opened anew: the list is read again
+    await next();
+    await p.locator("main .panel img").first().waitFor();
+    await p.reload();  // opened anew: the job comes from the case and its files are read
+    for (let k = 0; k < 5; k++) await next();  // to the last step, at once
     await p.locator("main .panel img").first().waitFor();
     await p.waitForFunction(() => [...document.querySelectorAll("main .panel img")].every((x) => x.complete && x.naturalWidth > 0));
     out.facts.easy = await p.locator("main .panel img").count();
