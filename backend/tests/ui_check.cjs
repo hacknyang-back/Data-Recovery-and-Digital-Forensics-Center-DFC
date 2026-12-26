@@ -113,6 +113,31 @@ const FLOWS = {
     await p.getByRole("radio", { name: "카빙" }).click();
     await p.waitForFunction((k) => document.querySelectorAll("main button img").length === k, S.carved);
   },
+  // A finished job's card goes away after 12 s. It must not take along the card of a job started since: that image's hash would never show.
+  async "two images in a row"(b) {
+    const p = await open(b);
+    await p.go("/cases");
+    await p.getByLabel("새 사건 이름").fill("이미지 둘");
+    await p.getByRole("button", { name: "사건 만들기" }).click();
+    const seen = [];
+    let hold = true;  // the second hash takes longer than the first card stays
+    await p.route(/\/api\/jobs\/\d+$/, async (r) => {
+      const a = await r.fetch(), j = await a.json();
+      if (j.kind === "hash_evidence" && !seen.includes(j.id)) seen.push(j.id);
+      if (hold && j.id === seen[1]) j.status = "running";
+      await r.fulfill({ response: a, json: j });
+    });
+    await p.route(/\/api\/cases\/\d+$/, async (r) => { const a = await r.fetch(), c = await a.json(); if (hold && c.evidence?.[1]) for (const e of c.evidence) if (e.id === Math.max(...c.evidence.map((x) => x.id))) e.sha256 = null; await r.fulfill({ response: a, json: c }); });
+    const hashes = p.getByText(`SHA-256 ${S.fileSha}`), add = async () => { await p.getByLabel("증거 경로").fill(S.file); await p.getByRole("button", { name: "등록" }).click(); };
+    await add();
+    await hashes.first().waitFor();
+    await add();
+    await p.getByText("SHA-256 …").waitFor();
+    await p.waitForTimeout(13000);
+    check(p.at, seen.length === 2 && (await p.locator(".dock .card").count()) === 1, `${await p.locator(".dock .card").count()} cards for the one job that still runs`);
+    hold = false;
+    await hashes.nth(1).waitFor();
+  },
   // What was found in one disk must not stand under the name of another.
   async "another evidence"(b) {
     const p = await open(b);

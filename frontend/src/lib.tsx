@@ -139,8 +139,11 @@ export function StateProvider({ children }: { children: ReactNode }) {
   const [tracked, setTracked] = persisted<number[]>("jobs", [], sessionStorage);
   const [bump, setBump] = useState(0);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.lang = lang; }, [theme, lang]);
-  const track = (id: number) => setTracked([...tracked.filter((x) => x !== id), id].slice(-6));
-  const untrack = (id: number) => setTracked(tracked.filter((x) => x !== id));
+  // The list as it is now: a card's 12 s timer calls the untrack of an earlier render, which must not undo what was tracked since.
+  const jobs = useRef(tracked);
+  const setJobs = (ids: number[]) => { jobs.current = ids; setTracked(ids); };
+  const track = (id: number) => setJobs([...jobs.current.filter((x) => x !== id), id].slice(-6));
+  const untrack = (id: number) => setJobs(jobs.current.filter((x) => x !== id));
   return <Ctx.Provider value={{ lang, setLang, theme, setTheme, design, setDesign, learn, setLearn, caseId, setCaseId, evId, setEvId,
     tracked, track, untrack, bump, refresh: () => setBump((b) => b + 1) }}>{children}</Ctx.Provider>;
 }
