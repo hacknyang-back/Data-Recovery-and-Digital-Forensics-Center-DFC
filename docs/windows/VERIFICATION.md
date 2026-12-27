@@ -4,7 +4,7 @@
 
 | 항목 | 판정 | 확인한 것 |
 |---|---|---|
-| 자동 시험 | PASS | 새 Windows Server 2025에서 `install.ps1`, `fetch-tools.ps1 -Build`, `test.ps1`을 [처음부터 끝까지](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52018710283): **563 통과, 43 건너뜀, 실패 0**(커밋 `a3a9a10`, 그 뒤에는 문서만 바뀜) |
+| 자동 시험 | PASS | 새 Windows Server 2025에서 `install.ps1`, `fetch-tools.ps1 -Build`, `test.ps1`을 [처음부터 끝까지](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52026441894): **563 통과, 43 건너뜀, 실패 0**(커밋 `eff194e`, 그 뒤에는 문서만 바뀜) |
 | 새 폴더에서 처음부터 | PASS | `build.ps1`로 만든 ZIP을 한글과 공백이 있는 새 폴더에 풀고 `portable.txt`를 두어 켰다. FAT 실습 이미지 하나로 카빙(DFC, PhotoRec), 파티션 찾기, 삭제 파일 복구, 타임라인, 아티팩트, 복제, 보고서를 돌렸다. 증거의 해시와 프로그램 파일 4,452개가 그대로이다 |
 | 옛 버전의 자료 | PASS | 발행한 0.5.2로 사건 하나(증거 2개, 작업 8개)를 만들고, 카빙 하나는 도는 도중에 프로그램을 강제로 껐다. 0.6.0에서 모두 열린다. 끊긴 카빙은 "중단됨"으로 보이고, 이어 하면 전에 남은 170개를 따로 옮긴 뒤 새로 289개를 꺼낸다. 증거 두 개의 재검증이 맞다 |
 | 카빙 결과의 차이 | PASS | Windows 실습 이미지에서 0.5.2는 7개, 0.6.0은 4개를 꺼냈다. 4개는 정답 목록과 해시까지 같다. 나머지 3개는 DOCX 하나를 뒤쪽부터 다시 잘라 낸 가짜였다 |

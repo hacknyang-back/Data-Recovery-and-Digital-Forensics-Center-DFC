@@ -4,7 +4,7 @@
 
 ## v0.6.0 — 2026-12-27 (같은 답을 더 빨리)
 
-모두 GitHub Actions가 새로 만드는 PC에서, 발행한 코드와 같은 커밋 `a3a9a10`에서 돌렸습니다. 그 뒤에는 문서만 바뀌었습니다.
+모두 GitHub Actions가 새로 만드는 PC에서, 발행한 코드와 같은 커밋 `eff194e`에서 돌렸습니다. 그 뒤에는 문서만 바뀌었습니다.
 
 | 검사 | Ubuntu 24.04 | Ubuntu 22.04 | Windows Server 2025 |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@
 | 전체 시험(타입 검사와 복구 정확도 포함) | pytest **599 통과, 실패 0**, 112 건너뜀 | pytest **599 통과, 실패 0**, 112 건너뜀 | pytest **563 통과, 실패 0**, 43 건너뜀 |
 | root가 필요한 시험 | **207 통과, 실패 0**, 2 건너뜀 | **207 통과, 실패 0**, 2 건너뜀 | – |
 
-[Linux 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52018710365), [Windows 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52018710283).
+[Linux 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52026441843), [Windows 시험](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52026441894).
 
 **정답 목록으로 채점.** 이미지를 만들 때 적은 위치, 크기, SHA-256과 견줬습니다. 발행한 코드의 값입니다.
 
