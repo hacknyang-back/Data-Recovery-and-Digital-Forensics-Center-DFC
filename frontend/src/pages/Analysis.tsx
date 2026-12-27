@@ -96,7 +96,7 @@ export function TimelinePage() {
   const { t, lang } = useT();
   const st = useSt();
   const { c } = useCase();
-  const { job, submit, err } = useSubmit();
+  const { job, submit, err } = useSubmit(false);  // of the whole case
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 300);
   const hadEvents = useRef<number | null>(null);  // once a case showed events, an empty search result never swaps the search box away
@@ -195,6 +195,17 @@ function Swimlanes({ rows, sources, win, setWin, bursts }: { rows: any[]; source
   const span = Math.max(1, t1 - t0);
   const X = (ts: number) => L + ((ts - t0) / span) * (W - L - 8);
   const T = (x: number) => t0 + ((x - L) / (W - L - 8)) * span;
+  // one shape per source, and one mark for all events of the same place: 20,000 events were 20,000 elements
+  const bars = useMemo(() => {
+    const at = new Map<string, Set<number>>();
+    for (const r of rows) {
+      const k = `${!win || (r.ts >= win[0] && r.ts <= win[1]) ? 1 : 0}${r.source}`;
+      if (!at.has(k)) at.set(k, new Set());
+      at.get(k)!.add(Math.round(X(r.ts) * 2) / 2 - 1);
+    }
+    return [...at].flatMap(([k, xs]) => { const s = k.slice(1), li = sources.indexOf(s);
+      return li < 0 ? [] : [[s, k[0] === "1", [...xs].map((x) => `M${x} ${li * lane + 6}h2v${lane - 10}h-2z`).join("")] as [string, boolean, string]]; });
+  }, [rows, sources.join(), win]);
   const px = (e: React.PointerEvent) => { const r = ref.current!.getBoundingClientRect(); return Math.max(L, Math.min(W - 8, ((e.clientX - r.left) / r.width) * W)); };
   const ticks = 6;
   return <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block", touchAction: "none", cursor: "crosshair" }} role="img" aria-label="timeline swimlanes"
@@ -206,8 +217,7 @@ function Swimlanes({ rows, sources, win, setWin, bursts }: { rows: any[]; source
       <text x={L - 8} y={i * lane + lane / 2 + 5} fontSize="12" textAnchor="end" fill="#DCE4EC">{SRC[s] ? (lang === "ko" ? SRC[s][1] : SRC[s][2]) : s}</text>
     </g>)}
     {bursts.map((b, i) => <rect key={i} x={X(b.start) - 2} y={0} width={Math.max(4, X(b.end) - X(b.start) + 4)} height={sources.length * lane + 2} fill="rgba(242,178,51,.10)" stroke="rgba(242,178,51,.45)" strokeDasharray="3 3" />)}
-    {rows.map((r, i) => { const li = sources.indexOf(r.source); if (li < 0) return null; const x = X(r.ts);
-      return <rect key={i} x={x - 1} y={li * lane + 6} width="2" height={lane - 10} fill={srcCol(r.source)} opacity={win && (r.ts < win[0] || r.ts > win[1]) ? .2 : .85} />; })}
+    {bars.map(([s, near, d]) => <path key={s + near} d={d} fill={srcCol(s)} opacity={near ? .85 : .2} />)}
     {win && <rect x={X(win[0])} y={0} width={Math.max(2, X(win[1]) - X(win[0]))} height={sources.length * lane + 2} fill="none" stroke="#F2B233" strokeWidth="2" />}
     {drag && <rect x={Math.min(...drag)} y={0} width={Math.abs(drag[1] - drag[0])} height={sources.length * lane + 2} fill="rgba(242,178,51,.18)" stroke="#F2B233" />}
     {Array.from({ length: ticks + 1 }, (_, i) => { const ts = t0 + (span * i) / ticks; return <text key={i} x={X(ts)} y={H - 4} fontSize="10.5" fill="#93A1B1" textAnchor={i === 0 ? "start" : i === ticks ? "end" : "middle"} fontFamily="var(--font-mono)">

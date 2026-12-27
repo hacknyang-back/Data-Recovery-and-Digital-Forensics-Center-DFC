@@ -25,6 +25,9 @@ function get<T>(path: string): Promise<T> {
   return p;
 }
 
+/* Whose data an address gives: another evidence's or case's answer is never shown while the new one is on its way. */
+const ownerOf = (path: string | null) => /^\/api\/(?:evidence|cases)\/\d+/.exec(path ?? "")?.[0];
+
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,8 +35,8 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const seq = useRef(0);
   const okPath = useRef<string | null>(null);  // the path the shown data came from
   const load = useCallback(() => {
-    if (!path) { setData(null); return; }
     const my = ++seq.current;  // drop responses of superseded requests (fast evidence switching)
+    if (!path) { setData(null); setLoading(false); return; }
     setLoading(true); setError(null);
     // a failed read never leaves another path's (e.g. another evidence's) answer on screen; a failed refresh of the same path keeps it beside the error
     get<T>(path).then((d) => { if (my === seq.current) { okPath.current = path; setData(d); } },
@@ -41,7 +44,8 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
       .finally(() => my === seq.current && setLoading(false));
   }, [path, ...deps]);
   useEffect(load, [load]);
-  return { data, error, loading, reload: load };
+  const other = !!path && data !== null && ownerOf(okPath.current) !== ownerOf(path);
+  return { data: other ? null : data, error, loading: loading || other, reload: load };
 }
 
 /* One shared poller per job: every screen showing job #n reads the same request (the dock and a page's
@@ -56,10 +60,18 @@ export function pollJob(id: number) {
   clearTimeout(jobTimers.get(id)); jobTimers.delete(id);
   if (!jobSubs.get(id)?.size || document.hidden || jobBusy.has(id)) return;
   jobBusy.add(id);
-  api(`/api/jobs/${id}`).then((j) => { jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); return active(j) ? 500 : 0; }, () => 1500)
+  api(`/api/jobs/${id}`).then((j) => { jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); release(id); return active(j) ? 500 : 0; }, () => 1500)
     .then((wait) => { jobBusy.delete(id); if (wait && jobSubs.get(id)?.size) jobTimers.set(id, setTimeout(() => pollJob(id), wait)); });
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) jobSubs.forEach((_, id) => (!jobCache.has(id) || active(jobCache.get(id))) && pollJob(id)); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) jobSubs.forEach((_, id) => (!jobCache.has(id) || active(jobCache.get(id)) || (jobWhole.get(id) && jobCache.get(id).released)) && pollJob(id)); });
+
+/* A result can hold thousands of files. Only the screen that shows it keeps it: once that is left, the state of the job is all that stays here. */
+const jobWhole = new Map<number, number>();  // how many screens show the result
+const stateOf = (j: any) => (j?.result ? { ...j, result: null, released: true } : j);
+function release(id: number) {
+  const j = jobCache.get(id);
+  if (!jobWhole.get(id) && j && !active(j)) jobCache.set(id, stateOf(j));
+}
 
 /** Stop or resume a job, then re-read it (polling had ended for a finished job). Returns an error message or "". */
 export async function jobAction(id: number, act: "cancel" | "resume") {
@@ -68,18 +80,26 @@ export async function jobAction(id: number, act: "cancel" | "resume") {
   finally { pollJob(id); }
 }
 
-/** Poll a job until it finishes. */
-export function useJob(id: number | null) {
-  const [job, setJob] = useState<any>(() => (id ? jobCache.get(id) ?? null : null));
+/** Poll a job until it finishes. With `whole` false only its state is of interest (the dock), not its result. */
+export function useJob(id: number | null, whole = true) {
+  const known = () => { const j = id ? jobCache.get(id) : null; return whole ? (j?.released ? null : j ?? null) : stateOf(j) ?? null; };
+  const [job, setJob] = useState<any>(known);
   useEffect(() => {
     if (!id) { setJob(null); return; }
-    setJob(jobCache.get(id) ?? null);
+    setJob(known());
+    const show = whole ? setJob : (j: any) => setJob(stateOf(j));
     let subs = jobSubs.get(id);
     if (!subs) jobSubs.set(id, (subs = new Set()));
-    subs.add(setJob);
-    if (!jobCache.has(id) || (active(jobCache.get(id)) && !jobTimers.has(id))) pollJob(id);
-    return () => { subs!.delete(setJob); if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); } };
-  }, [id]);
+    subs.add(show);
+    if (whole) jobWhole.set(id, (jobWhole.get(id) ?? 0) + 1);
+    const j = jobCache.get(id);
+    if (!j || (whole && j.released) || (active(j) && !jobTimers.has(id))) pollJob(id);
+    return () => {
+      subs!.delete(show);
+      if (whole) { jobWhole.set(id, jobWhole.get(id)! - 1); if (!jobWhole.get(id)) jobWhole.delete(id); release(id); }
+      if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); }
+    };
+  }, [id, whole]);
   return job;
 }
 
@@ -119,8 +139,11 @@ export function StateProvider({ children }: { children: ReactNode }) {
   const [tracked, setTracked] = persisted<number[]>("jobs", [], sessionStorage);
   const [bump, setBump] = useState(0);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.lang = lang; }, [theme, lang]);
-  const track = (id: number) => setTracked([...tracked.filter((x) => x !== id), id].slice(-6));
-  const untrack = (id: number) => setTracked(tracked.filter((x) => x !== id));
+  // The list as it is now: a card's 12 s timer calls the untrack of an earlier render, which must not undo what was tracked since.
+  const jobs = useRef(tracked);
+  const setJobs = (ids: number[]) => { jobs.current = ids; setTracked(ids); };
+  const track = (id: number) => setJobs([...jobs.current.filter((x) => x !== id), id].slice(-6));
+  const untrack = (id: number) => setJobs(jobs.current.filter((x) => x !== id));
   return <Ctx.Provider value={{ lang, setLang, theme, setTheme, design, setDesign, learn, setLearn, caseId, setCaseId, evId, setEvId,
     tracked, track, untrack, bump, refresh: () => setBump((b) => b + 1) }}>{children}</Ctx.Provider>;
 }
@@ -137,11 +160,14 @@ export function useT() {
 }
 
 /** Submit a job; it is tracked in the job dock until dismissed. */
-export function useSubmit() {
+export function useSubmit(ofEvidence = true) {
   const [jid, setJid] = useState<number | null>(null);
   const [err, setErr] = useState("");
-  const job = useJob(jid);
   const st = useSt();
+  useEffect(() => { if (ofEvidence) setErr(""); }, [st.evId]);
+  const any = useJob(jid);
+  // another evidence was chosen: this one's results must not stand under the other's name. They are back when it is chosen again.
+  const job = ofEvidence && any?.params?.evidence_id != null && any.params.evidence_id !== st.evId ? null : any;
   const submit = async (kind: string, params: any) => {
     setErr("");
     try {

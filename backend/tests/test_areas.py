@@ -126,15 +126,14 @@ def test_recovered_pictures_open_and_are_the_originals(name):
     run("carve", cid, evidence_id=eid)
     want = {f["sha256"] for f in m["files"] if f["deleted"] and f["expected"] == "recoverable" and f["path"].lower().endswith((".jpg", ".png"))}
     got = {}
-    for j in c.get(f"/api/cases/{cid}").json()["jobs"]:
-        for f in (j["result"] or {}).get("files", []):
-            if f["out"].lower().endswith((".jpg", ".jpeg", ".png")):
-                r = c.get("/api/files", params={"path": f["out"]})
-                assert r.status_code == 200 and r.headers["content-type"] in ("image/jpeg", "image/png")
-                assert hashlib.sha256(r.content).hexdigest() == f["sha256"] == sha(f["out"])
-                if f["valid"]["ok"]:
-                    Image.open(io.BytesIO(r.content)).load()
-                got.setdefault(j["kind"], set()).add(f["sha256"])
+    for f in c.get(f"/api/cases/{cid}/files").json():
+        if f["out"].lower().endswith((".jpg", ".jpeg", ".png")):
+            r = c.get("/api/files", params={"path": f["out"]})
+            assert r.status_code == 200 and r.headers["content-type"] in ("image/jpeg", "image/png")
+            assert hashlib.sha256(r.content).hexdigest() == f["sha256"] == sha(f["out"])
+            if f["valid"]["ok"]:
+                Image.open(io.BytesIO(r.content)).load()
+            got.setdefault(f["kind"], set()).add(f["sha256"])
     assert want and want <= got["recover_deleted"] and want & got["carve"]
 
 

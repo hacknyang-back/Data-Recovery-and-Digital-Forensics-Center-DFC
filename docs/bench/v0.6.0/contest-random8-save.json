@@ -1,0 +1,83 @@
+{
+ "image": "random8.img",
+ "warm": false,
+ "times": 3,
+ "rows": {
+  "read none": {
+   "seconds": 4.841,
+   "all_seconds": [
+    5.465,
+    4.817,
+    4.841
+   ],
+   "cpu": 2.812,
+   "memory_mb": 30,
+   "reading": null,
+   "score": null,
+   "limits": null
+  },
+  "save old": {
+   "seconds": 57.971,
+   "all_seconds": [
+    61.987,
+    57.971,
+    54.181
+   ],
+   "cpu": 56.391,
+   "memory_mb": 106,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 556,
+    "wrong": 466,
+    "missed": 178,
+    "extra_inside_a_file": 1399,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 8
+   },
+   "limits": []
+  },
+  "save python": {
+   "seconds": 14.704,
+   "all_seconds": [
+    14.704,
+    15.51,
+    14.138
+   ],
+   "cpu": 39.328,
+   "memory_mb": 74,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 1200,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 183,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "save rust": {
+   "seconds": 12.449,
+   "all_seconds": [
+    12.449,
+    12.885,
+    11.361
+   ],
+   "cpu": 14.25,
+   "memory_mb": 92,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 1200,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 183,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  }
+ }
+}

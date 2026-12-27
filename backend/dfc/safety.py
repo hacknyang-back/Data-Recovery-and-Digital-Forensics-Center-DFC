@@ -431,12 +431,13 @@ def _holds(device, below):
 
 def refuse_own_data(path, device):
     """DFC writes to its data folder all the time: case records, temporary copies, results. Evidence that holds this folder would change with
-    every step, so it is not accepted."""
+    every step, so it is not accepted. When nobody can tell what is behind that folder, this is said: the answer is a list of texts for the user."""
     if IS_WINDOWS:
-        behind = {_file_id(f) for f in winplat.backing_files(config.DATA_DIR)[0]}
-        inside = _file_id(path) in behind - {None}
+        files, sure = winplat.backing_files(config.DATA_DIR)
+        inside = _file_id(path) in {_file_id(f) for f in files} - {None}
     else:
         own = _Below(holders=True).path(config.DATA_DIR)
+        sure = not own.virtual and (own.sure or not device)
         if device:
             inside = _holds(path, own)
         else:
@@ -445,6 +446,10 @@ def refuse_own_data(path, device):
         raise SafetyError("DFC의 자료 폴더가 이 증거 안에 있습니다. 사건 기록과 임시 파일이 증거에 쓰이므로 받지 않습니다. DFC를 끄고 DFC_DATA_DIR를 다른 디스크의 폴더로 "
                           "정한 뒤 다시 시작하세요 / DFC's data folder is inside this evidence, where case records and temporary files would keep being "
                           "written. Stop DFC, set DFC_DATA_DIR to a folder on another disk and start again")
+    return [] if sure else [{
+        "ko": "DFC의 자료 폴더가 어느 디스크에 있는지 확인하지 못했습니다(가상 디스크이거나 알 수 없는 저장 방식). 그 폴더가 이 증거 안에 있으면 사건 기록이 증거에 쓰입니다. 자료 폴더를 이 PC의 다른 디스크에 두고 쓰세요",
+        "en": "DFC could not tell which disk its data folder is on (a virtual disk or an unknown kind of storage). If that folder is inside this evidence, case "
+              "records are written into the evidence: keep the data folder on another disk of this PC"}]
 
 
 def mounts():

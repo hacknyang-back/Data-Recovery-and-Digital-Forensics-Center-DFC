@@ -27,8 +27,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyProduct("HackNyang DFC")]
 [assembly: AssemblyCompany("HackNyang")]
 [assembly: AssemblyDescription("Data Recovery & Digital Forensics Center (Windows)")]
-[assembly: AssemblyVersion("0.5.2.0")]
-[assembly: AssemblyInformationalVersion("DFC 루페 0.5.2 (Windows)")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyInformationalVersion("DFC 루페 0.6.0 (Windows)")]
 
 static class Program
 {
@@ -213,7 +213,7 @@ sealed class MainForm : Form
         status.UseMnemonic = false;
         buttons.AutoSize = true; buttons.WrapContents = false; buttons.BackColor = BackColor;
         Controls.Add(logo); Controls.Add(status); Controls.Add(buttons);
-        Resize += delegate { Center(); };
+        Resize += delegate { Center(); Spare(); };
         Say(Program.T("루페가 준비하고 있어요…", "Loupe is getting ready…"));
         backend.Died += delegate { try { BeginInvoke((Action)Crashed); } catch (InvalidOperationException) { } };
         Shown += async delegate { await Boot(); };
@@ -233,6 +233,21 @@ sealed class MainForm : Form
         logo.SetBounds((w - s) / 2, top, s, s);
         status.SetBounds((int)(24 * k), top + s + (int)(16 * k), w - (int)(48 * k), (int)(150 * k));
         buttons.Location = new Point((w - buttons.Width) / 2, status.Bottom);
+    }
+
+    /// <summary>While the window is minimized the page keeps running, jobs too, but the browser may hand back its memory.</summary>
+    void Spare()
+    {
+        if (web == null) return;
+        try
+        {
+            if (web.CoreWebView2 == null) return;
+            var want = WindowState == FormWindowState.Minimized ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            if (web.CoreWebView2.MemoryUsageTargetLevel != want) web.CoreWebView2.MemoryUsageTargetLevel = want;
+        }
+        catch (NotImplementedException) { }  // a WebView2 runtime from before this setting
+        catch (InvalidOperationException) { }  // the browser has just gone; Boot starts another
+        catch (COMException) { }
     }
 
     void Say(string text, params Button[] bs)

@@ -3,7 +3,7 @@ import { area } from "../areas";
 import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
 import { api, Assumptions, CopyAnew, CopyNotes, fmtBytes, fmtTs, JobBar, Learn, useApi, useCase, useEngines, usePlatform, useSubmit, useT } from "../lib";
-import { Drawer, Empty, Grade, GRADE_TEXT, KV, Lens, NeedEvidence, Page, Panel, Seg, Split, Stat, useDebounced, VTable } from "../ui";
+import { Drawer, Empty, Grade, GRADE_TEXT, KV, Lens, NeedEvidence, Page, Panel, Pic, Seg, Split, Stat, useDebounced, VGrid, VTable } from "../ui";
 import { BlockMap, HexView, MapLegend, PartitionBar, RecoverMeter, SectorMap, useBlockMap, ZoomToggle } from "../viz";
 
 /** Current evidence + its file systems; picks the first readable one. */
@@ -227,7 +227,7 @@ export function DeletedPage() {
           </Panel>
         </>}
       </div>}
-      {open && <Drawer title={open.path ?? open.out.split("/").pop()} onClose={() => setOpen(null)}>
+      {open && <Drawer title={open.path ?? open.out.split(/[\\/]/).pop()} onClose={() => setOpen(null)}>
         {IMG.test(open.out) && <img src={fileUrl(open.out)} alt="" style={{ maxWidth: "100%", borderRadius: 8, marginBottom: 12 }} />}
         <KV rows={[[t("크기", "Size"), fmtBytes(open.size)], ["SHA-256", <span className="mono">{open.sha256}</span>], [t("구조 검증", "Structure check"), open.valid.why], [t("저장 위치", "Saved to"), <span className="mono">{open.out}</span>]]} />
         <a className="btn ghost" style={{ marginTop: 12 }} href={fileUrl(open.out)} download><Icon name="download" />{t("다운로드", "Download")}</a>
@@ -248,7 +248,7 @@ function Results({ files, onOpen }: { files: any[]; onOpen?: (f: any) => void })
   return <div style={{ marginTop: 10 }}>
     <div className="row" style={{ marginBottom: 8 }}><Cat mood={ok ? "found" : "lost"} size={40} /><b>{t(`${files.length}개 복구 · 구조 검증 통과 ${ok}개`, `${files.length} recovered · ${ok} pass the structure check`)}</b></div>
     <div className="scroll" style={{ maxHeight: 360 }}><table className="tbl"><thead><tr><th>{t("파일", "File")}</th><th className="num">{t("크기", "Size")}</th><th>SHA-256</th><th>{t("검증", "Check")}</th></tr></thead>
-      <tbody>{files.map((f, i) => <tr key={i} className="click" onClick={() => onOpen?.(f)}><td className="ell">{f.path ?? f.out.split("/").pop()}</td><td className="num">{fmtBytes(f.size)}</td>
+      <tbody>{files.map((f, i) => <tr key={i} className="click" onClick={() => onOpen?.(f)}><td className="ell">{f.path ?? f.out.split(/[\\/]/).pop()}</td><td className="num">{fmtBytes(f.size)}</td>
         <td className="mono">{f.sha256.slice(0, 16)}…</td><td><Valid v={f.valid} /></td></tr>)}</tbody></table></div>
   </div>;
 }
@@ -273,6 +273,7 @@ export function PartitionPage() {
         </Lens>}
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
+        {job?.result && <CopyNotes r={job.result} />}
         {job?.status === "done" && <Panel title={t("후보", "Candidates")} icon="partition" sub={job.result.testdisk?.[0]?.error ? t(`TestDisk 교차 확인 실패: ${job.result.testdisk[0].error}`, `TestDisk cross-check failed: ${job.result.testdisk[0].error}`)
           : job.result.testdisk ? t("TestDisk 교차 확인 포함", "cross-checked with TestDisk") : t("TestDisk 없음: 교차 확인 생략", "TestDisk absent: no cross-check")} flush>
           {cands.length ? <table className="tbl"><thead><tr><th>FS</th><th className="num">{t("시작 LBA", "Start LBA")}</th><th className="num">{t("크기", "Size")}</th><th>{t("신뢰도", "Confidence")}</th><th>{t("근거", "Evidence")}</th><th>{t("열림 확인", "Opens")}</th><th>TestDisk</th></tr></thead>
@@ -281,7 +282,8 @@ export function PartitionPage() {
               <td className="small">{c.evidence.join(" · ")}</td>
               <td>{c.opens ? <span className="chip ok"><Icon name="check" />{t(`항목 ${c.preview_files}개`, `${c.preview_files} entries`)}</span> : <span className="chip bad">{t("열리지 않음", "does not open")}</span>}</td>
               <td>{c.testdisk_agrees === undefined ? <span className="muted">—</span> : c.testdisk_agrees ? <span className="chip ok">{t("일치", "agrees")}</span> : <span className="chip warn">{t("불일치", "differs")}</span>}</td></tr>)}</tbody></table>
-            : <Empty mood="lost" title={t("후보 없음", "No candidates")}>{t("부트 섹터·슈퍼블록이 남아 있지 않습니다. 파일 카빙을 시도하세요.", "No boot sectors or superblocks survive. Try file carving.")}</Empty>}
+            : <Empty mood="lost" title={t("후보 없음", "No candidates")}>{job.result.limits?.length ? t("읽은 곳에서는 부트 섹터·슈퍼블록을 찾지 못했습니다. 확인하지 못한 곳이 있습니다.", "None in the places that could be read. Some places were not examined.")
+                : t("부트 섹터·슈퍼블록이 남아 있지 않습니다. 파일 카빙을 시도하세요.", "No boot sectors or superblocks survive. Try file carving.")}</Empty>}
         </Panel>}
         <Panel title={t("실제 디바이스에 적용", "Apply to a real device")} icon="lock" style={{ borderColor: "color-mix(in srgb, var(--danger) 40%, var(--border))" }}>
           <p className="muted" style={{ margin: 0 }}>{t("미리보기는 원본을 건드리지 않는 오버레이(읽기 시 패치)로만 합니다. 실제 디바이스에 파티션 테이블을 쓰는 기능은 보호 모드로 분리되어 이 버전에서 꺼져 있습니다. 후보를 이미지에서 검증한 뒤 파일 추출로 복구하세요.",
@@ -293,6 +295,18 @@ export function PartitionPage() {
 }
 
 /* ============================================================== Carving */
+/** Thousands of carved files as one shape per type: files that share a place on the bar are drawn once. */
+function marks(files: any[], size: number) {
+  const at = new Map<string, Map<number, number>>();
+  for (const f of files) {
+    if (f.offset == null) continue;
+    const k = `${f.type}|${f.valid.ok ? 1 : ""}`, x = Math.round((f.offset / size) * 2000) / 2;
+    if (!at.has(k)) at.set(k, new Map());
+    at.get(k)!.set(x, Math.max(at.get(k)!.get(x) ?? 2, Math.round((f.size / size) * 2000) / 2));
+  }
+  return [...at].map(([k, xs]) => { const [y, h] = k.endsWith("1") ? [8, 24] : [16, 16];
+    return [k, [...xs].map(([x, w]) => `M${x} ${y}h${w}v${h}h-${w}z`).join("")] as [string, string]; });
+}
 const TYPE_COL: Record<string, string> = { jpg: "#F2B233", png: "#35D0BA", gif: "#8FB41F", pdf: "#FF8A8A", zip: "#8DB4FF" };
 export function CarvingPage() {
   const { t } = useT();
@@ -328,30 +342,31 @@ export function CarvingPage() {
         </Panel>
         {err && <p className="err">{err}</p>}
         <JobBar job={job} />
+        {job?.result && <CopyNotes r={job.result} />}
         {job?.status === "done" && <>
           <div className="grid4">{Object.entries(job.result.stats).map(([k, v]: any) => <Stat key={k} label={k.toUpperCase()} value={v.count} tone={TYPE_COL[k]} sub={t(`구조 유효 ${v.valid}`, `${v.valid} valid`)} />)}</div>
           {ev && files.some((f) => f.offset != null) && <Lens title={t("디스크 어디에서 찾았나", "Where on the disk")} sub={fmtBytes(ev.size)}>
             <svg viewBox="0 0 1000 40" width="100%" height="40" role="img" aria-label={t("카빙 위치", "carve positions")}>
               <rect x="0" y="8" width="1000" height="24" rx="5" fill="#1A2633" />
-              {files.filter((f) => f.offset != null).map((f, i) => <rect key={i} x={(f.offset / ev.size) * 1000} y={f.valid.ok ? 8 : 16} width={Math.max(2, (f.size / ev.size) * 1000)} height={f.valid.ok ? 24 : 16}
-                fill={TYPE_COL[f.type] ?? "#C9D3DD"} opacity={f.valid.ok ? 1 : .45}><title>{`${f.type} @ ${f.offset} (${fmtBytes(f.size)})`}</title></rect>)}
+              {files.length <= 400 ? files.filter((f) => f.offset != null).map((f, i) => <rect key={i} x={(f.offset / ev.size) * 1000} y={f.valid.ok ? 8 : 16} width={Math.max(2, (f.size / ev.size) * 1000)} height={f.valid.ok ? 24 : 16}
+                fill={TYPE_COL[f.type] ?? "#C9D3DD"} opacity={f.valid.ok ? 1 : .45}><title>{`${f.type} @ ${f.offset} (${fmtBytes(f.size)})`}</title></rect>)
+                : marks(files, ev.size).map(([k, d]) => { const [type, ok] = k.split("|"); return <path key={k} d={d} fill={TYPE_COL[type] ?? "#C9D3DD"} opacity={ok ? 1 : .45} />; })}
             </svg>
             <div className="row small">{Object.keys(job.result.stats).map((k) => <span key={k} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><i style={{ width: 11, height: 11, borderRadius: 3, background: TYPE_COL[k] ?? "#C9D3DD", display: "inline-block" }} />{k}</span>)}
               <span className="muted">{t("낮고 흐린 막대 = 구조 검증 실패", "short faded bar = failed structure check")}</span></div>
           </Lens>}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 12 }}>
-            {files.map((f, i) => <button key={i} className="panel" style={{ padding: 8, textAlign: "left", cursor: "pointer" }} onClick={() => setOpen(f)}>
-              {IMG.test(f.out) ? <img src={fileUrl(f.out)} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "4/3", objectFit: "cover", borderRadius: 8, background: "var(--surface-3)" }} />
+          <VGrid items={files} min={170} r={(f, i) => <button key={i} className="panel" style={{ padding: 8, textAlign: "left", cursor: "pointer" }} onClick={() => setOpen(f)}>
+              {IMG.test(f.out) ? <Pic src={fileUrl(f.out)} alt="" style={{ width: "100%", aspectRatio: "4/3", objectFit: "cover", borderRadius: 8, background: "var(--surface-3)" }} />
                 : <div style={{ aspectRatio: "4/3", display: "grid", placeItems: "center", borderRadius: 8, background: "var(--surface-3)" }}><Icon name="file" size={36} /></div>}
               <div className="row small" style={{ marginTop: 6, justifyContent: "space-between" }}><b>{f.type}</b><Valid v={f.valid} /></div>
-              <div className="small muted mono">@{f.offset ?? "?"} · {fmtBytes(f.size)}</div></button>)}
-          </div>
+              <div className="small muted mono ell">@{f.offset ?? "?"} · {fmtBytes(f.size)}</div></button>} />
           {!files.length && <Panel><Empty mood="lost" title={t("찾은 파일이 없습니다", "Nothing found")}>{t("다른 형식이나 PhotoRec 엔진을 시도해 보세요.", "Try other types or the PhotoRec engine.")}</Empty></Panel>}
         </>}
       </div>}
       {open && <Drawer title={`${open.type} @ ${open.offset ?? "?"}`} onClose={() => setOpen(null)}>
         {IMG.test(open.out) && <img src={fileUrl(open.out)} alt="" style={{ maxWidth: "100%", borderRadius: 8, marginBottom: 12 }} />}
         <KV rows={[[t("오프셋", "Offset"), <span className="mono">{open.offset}</span>], [t("섹터", "Sector"), open.sector], [t("크기", "Size"), fmtBytes(open.size)], ["SHA-256", <span className="mono">{open.sha256}</span>],
+          ...(open.copies?.length ? [[t("같은 파일이 있는 다른 위치", "Same file also at"), <span className="mono">{open.copies.slice(0, 20).join(", ")}{open.copies.length > 20 ? ` … (${open.copies.length})` : ""}</span>] as [any, any]] : []),
           [t("구조 검증", "Check"), <Valid v={open.valid} />], [t("저장 위치", "Saved to"), <span className="mono">{open.out}</span>]]} />
         <div className="row" style={{ marginTop: 12 }}><a className="btn ghost" href={fileUrl(open.out)} download><Icon name="download" />{t("다운로드", "Download")}</a>
           {open.offset != null && <a className="btn ghost" href="#/pro/hex" onClick={() => sessionStorage.setItem("dfc.hexgo", String(open.offset))}><Icon name="hex" />{t("Hex에서 위치 보기", "Show in Hex")}</a>}</div>
@@ -366,9 +381,8 @@ export function MediaPage() {
   const { c } = useCase();
   const [kind, setKind] = useState("all");
   const [open, setOpen] = useState<number | null>(null);
-  const media = useMemo(() => (c?.jobs ?? []).filter((j: any) => j.status === "done" && j.result?.files)
-    .flatMap((j: any) => j.result.files.map((f: any) => ({ ...f, job: j.id, kind: j.kind })))
-    .filter((f: any) => IMG.test(f.out) && (kind === "all" || f.kind === kind)), [c, kind]);
+  const { data: files, error } = useApi<any[]>(c ? `/api/cases/${c.id}/files` : null, [c]);
+  const media = useMemo(() => (files ?? []).filter((f: any) => IMG.test(f.out) && (kind === "all" || f.kind === kind)), [files, kind]);
   useEffect(() => {
     if (open === null) return;
     const k = (e: KeyboardEvent) => { if (e.key === "ArrowRight") setOpen((o) => Math.min((o ?? 0) + 1, media.length - 1)); if (e.key === "ArrowLeft") setOpen((o) => Math.max((o ?? 0) - 1, 0)); };
@@ -379,20 +393,19 @@ export function MediaPage() {
     <Page id="media" actions={<Seg opts={[["all", t("전체", "All")], ["recover_deleted", t("삭제 복구", "Deleted")], ["carve", t("카빙", "Carved")]]} on={kind} set={setKind} />}>
       {!c ? <NeedEvidence /> : <>
         <Learn link="c-carving">{t("같은 사진이 삭제 복구와 카빙 양쪽에서 나올 수 있습니다. SHA-256이 같으면 같은 파일입니다.", "The same picture can come from both deleted recovery and carving; equal SHA-256 means the same file.")}</Learn>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 12 }}>
-          {media.map((m: any, i: number) => <button key={i} className="panel" style={{ padding: 8, textAlign: "left", cursor: "pointer" }} onClick={() => setOpen(i)}>
-            <img src={fileUrl(m.out)} alt={m.path ?? m.out} loading="lazy" style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 8, background: "var(--surface-3)" }} />
-            <div className="small" style={{ marginTop: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.path ?? m.out.split("/").pop()}</div>
-            <div className="row small" style={{ justifyContent: "space-between" }}><Valid v={m.valid} /><span className="muted">#{m.job}</span></div></button>)}
-        </div>
-        {!media.length && <Panel><Empty mood="idle" title={t("아직 사진이 없습니다", "No pictures yet")} action={<div className="row"><a className="btn" href="#/pro/deleted">{t("삭제 파일 복구", "Deleted Recovery")}</a><a className="btn ghost" href="#/pro/carving">{t("파일 카빙", "File Carving")}</a></div>}>
+        {error && <p className="err" role="alert">{error}</p>}
+        <VGrid items={media} min={160} r={(m: any, i: number) => <button key={i} className="panel" style={{ padding: 8, textAlign: "left", cursor: "pointer" }} onClick={() => setOpen(i)}>
+            <Pic src={fileUrl(m.out)} alt={m.path ?? m.out} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 8, background: "var(--surface-3)" }} />
+            <div className="small" style={{ marginTop: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.path ?? m.out.split(/[\\/]/).pop()}</div>
+            <div className="row small" style={{ justifyContent: "space-between" }}><Valid v={m.valid} /><span className="muted">#{m.job}</span></div></button>} />
+        {files && !media.length && <Panel><Empty mood="idle" title={t("아직 사진이 없습니다", "No pictures yet")} action={<div className="row"><a className="btn" href="#/pro/deleted">{t("삭제 파일 복구", "Deleted Recovery")}</a><a className="btn ghost" href="#/pro/carving">{t("파일 카빙", "File Carving")}</a></div>}>
           {t("삭제 파일 복구나 카빙을 실행하면 이 사건의 결과 사진이 모두 모입니다.", "Run deleted recovery or carving; every picture from this case gathers here.")}</Empty></Panel>}
       </>}
       {f && <div className="overlay" style={{ placeItems: "center", padding: 20, background: "rgba(5,9,14,.85)" }} onClick={() => setOpen(null)}>
         <div onClick={(e) => e.stopPropagation()} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, width: "min(1200px, 96vw)", maxHeight: "90vh" }}>
           <img src={fileUrl(f.out)} alt="" style={{ maxWidth: "100%", maxHeight: "88vh", objectFit: "contain", margin: "auto" }} />
           <div className="panel pad" style={{ overflow: "auto" }}>
-            <div className="row" style={{ marginBottom: 10 }}><b style={{ flex: 1 }}>{f.path ?? f.out.split("/").pop()}</b><button className="iconbtn" onClick={() => setOpen(null)} aria-label="close"><Icon name="x" /></button></div>
+            <div className="row" style={{ marginBottom: 10 }}><b style={{ flex: 1 }}>{f.path ?? f.out.split(/[\\/]/).pop()}</b><button className="iconbtn" onClick={() => setOpen(null)} aria-label="close"><Icon name="x" /></button></div>
             <KV rows={[[t("출처", "Source"), `${f.kind === "carve" ? t("카빙", "carving") : t("삭제 복구", "deleted recovery")} · job #${f.job}`], [t("크기", "Size"), fmtBytes(f.size)],
               ["SHA-256", <span className="mono">{f.sha256}</span>], [t("구조", "Structure"), <Valid v={f.valid} />], [t("오프셋", "Offset"), f.offset]]} />
             <div className="row" style={{ marginTop: 12 }}><button className="btn ghost small" disabled={open === 0} onClick={() => setOpen(open! - 1)}><Icon name="back" />{t("이전", "Prev")}</button>
@@ -484,7 +497,9 @@ export function HexPage() {
   const [tpl, setTpl] = useState("");
   const [hover, setHover] = useState<any>(null);
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<number[] | null>(null);
+  const [search, setSearch] = useState<{ ev: number | null; hits: number[] | null }>({ ev: null, hits: null });
+  const hits = search.ev === evId ? search.hits : null;  // of this evidence
+  const setHits = (h: number[] | null) => setSearch({ ev: evId, hits: h });
   const [goto, setGoto] = useState("");
   const fs = useApi<any>(evId ? `/api/evidence/${evId}/fs` : null, [evId]);
   const { data, error } = useApi<any>(evId ? `/api/evidence/${evId}/hex?offset=${off}&length=512${tpl ? `&template=${tpl}` : ""}` : null, [evId, off, tpl]);

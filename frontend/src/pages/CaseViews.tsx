@@ -106,7 +106,7 @@ export function CasePage() {
         <Panel title={t("증거 등록", "Add evidence")} icon="plus">
           <form className="row" onSubmit={async (e) => {
             e.preventDefault(); setErr("");
-            try { await api(`/api/cases/${c.id}/evidence`, { body: { path } }); setPath(""); setTimeout(reload, 300); } catch (x: any) { setErr(x.message); }
+            try { const r = await api(`/api/cases/${c.id}/evidence`, { body: { path } }); setPath(""); reload(); st.track(r.hash_job); /* its card reads the case again when the hash is there */ } catch (x: any) { setErr(x.message); }
           }}>
             <input className="in mono" style={{ flex: 1 }} aria-label={t("증거 경로", "evidence path")} placeholder={win ? t("이미지·E01·PCAP·메모리·EVTX 파일 경로 (예: D:\\evidence\\usb.dd)", "Path to an image, E01, PCAP, memory dump or EVTX file (e.g. D:\\evidence\\usb.dd)")
               : t("이미지·E01·PCAP·메모리·EVTX 경로 또는 장치 (예: /data/usb.dd, /dev/sdb)", "Path to an image, E01, PCAP, memory dump, EVTX, or a device")} value={path} onChange={(e) => setPath(e.target.value)} />
@@ -187,7 +187,7 @@ function EvidenceGraph({ c, sel, onPick }: { c: any; sel: number | null; onPick:
   const H = Math.max(ev.length, jobs.length, 2) * 46 + 20;
   const y = (i: number, n: number) => 20 + (i + 0.5) * ((H - 20) / Math.max(n, 1));
   const ey = useMemo(() => new Map(ev.map((e, i) => [e.id, y(i, ev.length)])), [ev, H]);
-  const resultOf = (j: any) => j.status !== "done" || j.gaps ? t(...jobState(j).label) : j.result?.files ? t(`파일 ${j.result.files.length}개`, `${j.result.files.length} files`)
+  const resultOf = (j: any) => j.status !== "done" || j.gaps ? t(...jobState(j).label) : j.result?.n_files !== undefined ? t(`파일 ${j.result.n_files}개`, `${j.result.n_files} files`)
     : j.result?.candidates ? t(`후보 ${j.result.candidates.length}`, `${j.result.candidates.length} candidates`) : j.result?.verify !== undefined ? (j.result.verify ? t("해시 일치", "hash OK") : t("불일치", "mismatch")) : t("완료", "done");
   if (!ev.length) return <p className="muted">{t("증거가 없습니다.", "No evidence.")}</p>;
   const parentOf = (e: any) => ev.find((p) => p.id !== e.id && e.label?.startsWith(p.label + ":"));

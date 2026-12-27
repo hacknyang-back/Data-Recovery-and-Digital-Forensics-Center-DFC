@@ -64,6 +64,9 @@ const FLOWS = {
     await p.go("/cases");
     await p.getByLabel("새 사건 이름").fill("화면에서 만든 사건");
     await p.getByRole("button", { name: "사건 만들기" }).click();
+    let hashed = false;  // the hash of a large image takes minutes: it is not there yet until the page has been told that the job is done
+    await p.route(/\/api\/jobs\/\d+$/, async (r) => { const a = await r.fetch(), j = await a.json(); if (j.kind === "hash_evidence" && j.status === "done") hashed = true; await r.fulfill({ response: a, json: j }); });
+    await p.route(/\/api\/cases\/\d+$/, async (r) => { const a = await r.fetch(), c = await a.json(); if (!hashed) for (const e of c.evidence ?? []) e.sha256 = null; await r.fulfill({ response: a, json: c }); });
     await p.getByLabel("증거 경로").fill(S.file);
     await p.getByRole("button", { name: "등록" }).click();
     await p.getByText(`SHA-256 ${S.fileSha}`).waitFor();
@@ -77,7 +80,7 @@ const FLOWS = {
     await p.getByRole("tab", { name: /메모·결론/ }).click();
     await p.getByLabel("메모", { exact: true }).fill("HOLIDAY.JPG 확인");
     await p.getByRole("button", { name: "메모 추가" }).click();
-    await p.locator("main").getByText("HOLIDAY.JPG 확인").waitFor();
+    await p.locator("main .panel p").getByText("HOLIDAY.JPG 확인").waitFor();  // the saved one: the words are in the text box before that
     await p.getByLabel("사건 검색").fill("holiday");
     await p.getByRole("button", { name: "검색", exact: true }).click();
     await p.getByText(/검색 결과 [1-9]/).waitFor();
@@ -109,6 +112,68 @@ const FLOWS = {
     await p.getByLabel("close").click();
     await p.getByRole("radio", { name: "카빙" }).click();
     await p.waitForFunction((k) => document.querySelectorAll("main button img").length === k, S.carved);
+  },
+  // A finished job's card goes away after 12 s. It must not take along the card of a job started since: that image's hash would never show.
+  async "two images in a row"(b) {
+    const p = await open(b);
+    await p.go("/cases");
+    await p.getByLabel("새 사건 이름").fill("이미지 둘");
+    await p.getByRole("button", { name: "사건 만들기" }).click();
+    const seen = [];
+    let hold = true;  // the second hash takes longer than the first card stays
+    await p.route(/\/api\/jobs\/\d+$/, async (r) => {
+      const a = await r.fetch(), j = await a.json();
+      if (j.kind === "hash_evidence" && !seen.includes(j.id)) seen.push(j.id);
+      if (hold && j.id === seen[1]) j.status = "running";
+      await r.fulfill({ response: a, json: j });
+    });
+    await p.route(/\/api\/cases\/\d+$/, async (r) => { const a = await r.fetch(), c = await a.json(); if (hold && c.evidence?.[1]) for (const e of c.evidence) if (e.id === Math.max(...c.evidence.map((x) => x.id))) e.sha256 = null; await r.fulfill({ response: a, json: c }); });
+    const hashes = p.getByText(`SHA-256 ${S.fileSha}`), add = async () => { await p.getByLabel("증거 경로").fill(S.file); await p.getByRole("button", { name: "등록" }).click(); };
+    await add();
+    await hashes.first().waitFor();
+    await add();
+    await p.getByText("SHA-256 …").waitFor();
+    await p.waitForTimeout(13000);
+    check(p.at, seen.length === 2 && (await p.locator(".dock .card").count()) === 1, `${await p.locator(".dock .card").count()} cards for the one job that still runs`);
+    hold = false;
+    await hashes.nth(1).waitFor();
+  },
+  // What was found in one disk must not stand under the name of another.
+  async "another evidence"(b) {
+    const p = await open(b);
+    const post = (path, body) => p.evaluate(async ([u, d]) => (await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) })).json(), [path, body]);
+    const cid = (await post("/api/cases", { name: "증거 둘" })).id, ev = [];
+    for (const label of ["첫째 디스크", "둘째 디스크"]) ev.push((await post(`/api/cases/${cid}/evidence`, { path: S.file, label })).id);
+    check(p.at, ev[0] && ev[1] && ev[0] !== ev[1], `evidence: ${ev}`);
+    await p.evaluate(([c, e]) => { localStorage.setItem("dfc.case", c); localStorage.setItem("dfc.ev", e); }, [cid, ev[0]].map(String));
+    await p.reload();
+    const choose = async (label) => { await p.locator("header").getByText(/디스크/).first().click(); await p.locator(".ctx-pop .item", { hasText: label }).click(); await p.locator("header").getByText(label).waitFor(); };
+    for (const [hash, start, found] of [["/pro/carving", "카빙 시작", "main button.panel img"], ["/pro/partition", "손실 파티션 스캔", "main .tbl tbody tr, main .vrow"]]) {
+      await p.go(hash);
+      const n = () => p.locator(found).count(), none = await n();
+      await p.getByRole("button", { name: start }).click();
+      await p.locator("main .panel .bar.ok").first().waitFor();
+      await p.waitForTimeout(300);
+      const first = await n();
+      await choose("둘째 디스크");
+      await p.waitForTimeout(300);
+      check(hash, !(await p.locator("main .panel .bar.ok").count()) && (await n()) === none, "the results of another disk are still shown");
+      await choose("첫째 디스크");
+      await p.locator("main .panel .bar.ok").first().waitFor();
+      await p.waitForTimeout(300);
+      check(hash, (await n()) === first && (hash !== "/pro/carving" || first > 0), `results are not back: ${await n()} of ${first}`);
+    }
+    // While the new evidence is being read, the list of the old one is gone: "recover" would have sent its file numbers to the new one.
+    await p.go("/pro/deleted");
+    const rows = p.locator("main .vrow, main tbody tr");
+    await rows.first().waitFor();
+    const before = await rows.count();
+    await p.route(new RegExp(`/api/evidence/${ev[1]}/`), async (r) => { await new Promise((f) => setTimeout(f, 1200)); await r.continue().catch(() => {}); });
+    await choose("둘째 디스크");
+    await p.waitForTimeout(200);
+    check("/pro/deleted", !(await rows.count()), "the files of another disk are still listed");
+    await rows.first().waitFor();
+    check("/pro/deleted", (await rows.count()) === before, `${await rows.count()} rows of ${before}`);
   },
   async timeline(b) {
     const p = await open(b, { case: S.case, ev: S.disk });
@@ -178,12 +243,30 @@ const FLOWS = {
     await p.go("/edu/easy/e-undelete-photos");
     await p.getByRole("button", { name: "연습용 USB 이미지로 해 보기" }).click();
     const next = () => p.getByRole("button", { name: /다음/ }).last().click();
-    await p.getByText("추천 순서").waitFor(); await next();
-    await p.getByText("지워진 사진").waitFor(); await next();
-    await p.locator("main table tbody tr").first().waitFor(); await next();
+    await p.getByText("추천 순서").waitFor();
+    const early = [];  // while the list is on its way, the next two steps say so, not that there is nothing
+    await p.route(/\/deleted\?offset=/, async (r) => { early.push(await p.locator("main .panel").first().innerText()); await new Promise((f) => setTimeout(f, 500)); early.push(await p.locator("main .panel").first().innerText()); await r.continue().catch(() => {}); });
+    await next(); await next();
+    await p.locator("main table tbody tr").first().waitFor();
+    check(p.at, early.length && !early.some((x) => /보이지 않아요|지워진 사진: 0/.test(x)), `said before the list was read: ${early}`);
+    await next();
+    // Slow on purpose: a job or a case that has to be read shows in what the screen does meanwhile. Not "main img": that is the cat.
+    await p.route(/\/api\/(jobs|cases)\/\d+$/, async (r) => { await new Promise((f) => setTimeout(f, 700)); await r.continue().catch(() => {}); });
+    await p.evaluate(() => { const n = window.shown = []; new MutationObserver(() => { const k = document.querySelectorAll("main .panel img").length; if (n.at(-1) !== k) n.push(k); }).observe(document.body, { childList: true, subtree: true }); });
     await p.getByRole("button", { name: /장 되살리기/ }).click();
-    await p.getByText(/완료/).first().waitFor(); await next();
-    await p.locator("main img").first().waitFor();
+    await p.getByText(/완료/).first().waitFor();
+    await next();
+    await p.locator("main .panel img").first().waitFor();
+    await p.waitForTimeout(1500);
+    const shown = await p.evaluate(() => window.shown);  // once there, the pictures stay
+    check(p.at, shown.slice(shown.findIndex((k) => k > 0)).every((k) => k > 0), `pictures came and went: ${shown}`);
+    await p.getByRole("button", { name: /이전/ }).last().click();
+    await p.getByRole("button", { name: /장 되살리기/ }).waitFor();
+    await next();
+    await p.locator("main .panel img").first().waitFor();
+    await p.reload();  // opened anew: the job comes from the case and its files are read
+    for (let k = 0; k < 5; k++) await next();  // to the last step, at once
+    await p.locator("main .panel img").first().waitFor();
     await p.waitForFunction(() => [...document.querySelectorAll("main .panel img")].every((x) => x.complete && x.naturalWidth > 0));
     out.facts.easy = await p.locator("main .panel img").count();
     check(p.at, out.facts.easy > 0, "no recovered picture at the end");

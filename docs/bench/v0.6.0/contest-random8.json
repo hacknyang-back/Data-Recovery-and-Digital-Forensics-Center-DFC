@@ -1,0 +1,137 @@
+{
+ "image": "random8.img",
+ "warm": false,
+ "times": 3,
+ "rows": {
+  "read none": {
+   "seconds": 4.601,
+   "all_seconds": [
+    4.601,
+    4.73,
+    4.498
+   ],
+   "cpu": 2.781,
+   "memory_mb": 30,
+   "reading": null,
+   "score": null,
+   "limits": null
+  },
+  "carve old": {
+   "seconds": 44.394,
+   "all_seconds": [
+    50.149,
+    42.124,
+    44.394
+   ],
+   "cpu": 43.0,
+   "memory_mb": 105,
+   "reading": 15.825,
+   "score": {
+    "answers": 1200,
+    "exact": 556,
+    "wrong": 466,
+    "missed": 178,
+    "extra_inside_a_file": 1399,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 8
+   },
+   "limits": []
+  },
+  "carve python": {
+   "seconds": 9.823,
+   "all_seconds": [
+    11.153,
+    8.966,
+    9.823
+   ],
+   "cpu": 35.109,
+   "memory_mb": 72,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 1200,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 183,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "carve rust": {
+   "seconds": 6.118,
+   "all_seconds": [
+    7.165,
+    5.468,
+    6.118
+   ],
+   "cpu": 7.984,
+   "memory_mb": 92,
+   "reading": null,
+   "score": {
+    "answers": 1200,
+    "exact": 1200,
+    "wrong": 0,
+    "missed": 0,
+    "extra_inside_a_file": 183,
+    "extra_elsewhere": 8,
+    "extra_called_valid": 0
+   },
+   "limits": []
+  },
+  "partitions old": {
+   "seconds": 36.01,
+   "all_seconds": [
+    36.01,
+    34.978,
+    39.907
+   ],
+   "cpu": 35.688,
+   "memory_mb": 26,
+   "reading": 19.909,
+   "score": {
+    "answers": 7,
+    "exact": 5,
+    "missed": 2,
+    "extra": 4
+   },
+   "limits": []
+  },
+  "partitions python": {
+   "seconds": 6.229,
+   "all_seconds": [
+    6.229,
+    6.069,
+    6.994
+   ],
+   "cpu": 5.672,
+   "memory_mb": 26,
+   "reading": null,
+   "score": {
+    "answers": 7,
+    "exact": 7,
+    "missed": 0,
+    "extra": 0
+   },
+   "limits": []
+  },
+  "partitions rust": {
+   "seconds": 5.204,
+   "all_seconds": [
+    4.942,
+    5.204,
+    5.784
+   ],
+   "cpu": 4.016,
+   "memory_mb": 48,
+   "reading": null,
+   "score": {
+    "answers": 7,
+    "exact": 7,
+    "missed": 0,
+    "extra": 0
+   },
+   "limits": []
+  }
+ }
+}

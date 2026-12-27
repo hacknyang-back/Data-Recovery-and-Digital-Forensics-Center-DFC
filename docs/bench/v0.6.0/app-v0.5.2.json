@@ -1,0 +1,810 @@
+{
+ "install": {
+  "files": 4451,
+  "mb": 308
+ },
+ "idle": {
+  "cpu_percent_of_one_core": 0.8,
+  "cpu_percent_of_pc": 0.05,
+  "private_mb": {
+   "python": 46.5,
+   "window": 26.9,
+   "webview2": 487.6,
+   "all": 561.0,
+   "processes": 8
+  },
+  "working_set_mb": {
+   "python": 63.7,
+   "window": 49.7,
+   "webview2": 358.6,
+   "all": 472.0,
+   "processes": 8
+  },
+  "each": [
+   {
+    "pid": 20760,
+    "what": "HackNyang DFC.exe",
+    "private": 26.9,
+    "working": 49.7,
+    "cpu": 0.421875
+   },
+   {
+    "pid": 23676,
+    "what": "python.exe",
+    "private": 46.5,
+    "working": 63.7,
+    "cpu": 1.453125
+   },
+   {
+    "pid": 23308,
+    "what": "webview2 browser",
+    "private": 32.1,
+    "working": 120.8,
+    "cpu": 1.8125
+   },
+   {
+    "pid": 23652,
+    "what": "webview2 crashpad-handler",
+    "private": 3.2,
+    "working": 13.1,
+    "cpu": 0.015625
+   },
+   {
+    "pid": 6820,
+    "what": "webview2 gpu-process",
+    "private": 392.7,
+    "working": 75.2,
+    "cpu": 3.046875
+   },
+   {
+    "pid": 18544,
+    "what": "webview2 utility network",
+    "private": 12.0,
+    "working": 42.7,
+    "cpu": 0.25
+   },
+   {
+    "pid": 16476,
+    "what": "webview2 utility storage",
+    "private": 7.0,
+    "working": 20.0,
+    "cpu": 0.078125
+   },
+   {
+    "pid": 28524,
+    "what": "webview2 renderer",
+    "private": 40.6,
+    "working": 86.8,
+    "cpu": 0.4375
+   }
+  ]
+ },
+ "start_seconds": {
+  "first": 6.17,
+  "median": 2.76,
+  "all": [
+   6.17,
+   3.17,
+   3.14,
+   2.6,
+   2.76,
+   2.26
+  ]
+ },
+ "jobs": {
+  "partition_scan": {
+   "seconds": 4.94,
+   "all": [
+    4.94,
+    4.75,
+    5.3
+   ]
+  },
+  "partition_found": 9,
+  "carve": {
+   "seconds": 9.21,
+   "all": [
+    11.6,
+    9.21,
+    8.7
+   ]
+  },
+  "carve_found": 530,
+  "timeline": {
+   "seconds": 0.88,
+   "all": [
+    1.58,
+    0.88,
+    0.71
+   ]
+  },
+  "timeline_events": 80164,
+  "files_listed": 20042,
+  "file_list": {
+   "seconds": 1.093,
+   "all": [
+    1.056,
+    1.093,
+    1.124
+   ]
+  }
+ },
+ "screens": {
+  "blank": {
+   "js_mb": 1,
+   "nodes": 4,
+   "screen": "",
+   "private_mb": {
+    "python": 74.9,
+    "window": 27.0,
+    "webview2": 477.4,
+    "all": 579.3,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 91.5,
+    "window": 49.7,
+    "webview2": 349.4,
+    "all": 490.6,
+    "processes": 8
+   },
+   "renderer_mb": 37.7,
+   "each": [
+    [
+     "python.exe",
+     74.9,
+     91.5
+    ],
+    [
+     "HackNyang DFC.exe",
+     27.0,
+     49.7
+    ],
+    [
+     "webview2 browser",
+     31.3,
+     109.7
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.2,
+     13.1
+    ],
+    [
+     "webview2 gpu-process",
+     385.6,
+     76.7
+    ],
+    [
+     "webview2 utility network",
+     12.6,
+     41.5
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     19.9
+    ],
+    [
+     "webview2 renderer",
+     37.7,
+     88.5
+    ]
+   ]
+  },
+  "bench": {
+   "js_mb": 4.4,
+   "nodes": 517,
+   "screen": "루페가 증거를 지키고 있어요\n\n복구·포렌식·학습이 같은 엔진, 같은 사건 데이터 위에서 이어집니다. 원본은 ",
+   "private_mb": {
+    "python": 68.1,
+    "window": 27.0,
+    "webview2": 580.2,
+    "all": 675.3,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 85.9,
+    "window": 49.8,
+    "webview2": 399.5,
+    "all": 535.2,
+    "processes": 8
+   },
+   "renderer_mb": 51.0,
+   "each": [
+    [
+     "python.exe",
+     68.1,
+     85.9
+    ],
+    [
+     "HackNyang DFC.exe",
+     27.0,
+     49.8
+    ],
+    [
+     "webview2 browser",
+     30.6,
+     109.9
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.2,
+     13.1
+    ],
+    [
+     "webview2 gpu-process",
+     475.8,
+     110.6
+    ],
+    [
+     "webview2 utility network",
+     12.6,
+     41.6
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     51.0,
+     104.3
+    ]
+   ]
+  },
+  "disk": {
+   "js_mb": 9.8,
+   "nodes": 715,
+   "screen": "디스크 탐색기\n검증됨\n\n파티션·파일시스템·블록 맵\n\nHex로 구조 보기\n◉\n디스크 렌즈\nMBR · 1.0 G",
+   "private_mb": {
+    "python": 67.5,
+    "window": 27.0,
+    "webview2": 678.0,
+    "all": 772.5,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 85.4,
+    "window": 49.7,
+    "webview2": 417.7,
+    "all": 552.8,
+    "processes": 8
+   },
+   "renderer_mb": 64.5,
+   "each": [
+    [
+     "python.exe",
+     67.5,
+     85.4
+    ],
+    [
+     "HackNyang DFC.exe",
+     27.0,
+     49.7
+    ],
+    [
+     "webview2 browser",
+     32.2,
+     111.5
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.2,
+     13.1
+    ],
+    [
+     "webview2 gpu-process",
+     558.5,
+     112.0
+    ],
+    [
+     "webview2 utility network",
+     12.6,
+     41.7
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     64.5,
+     119.4
+    ]
+   ]
+  },
+  "deleted": {
+   "js_mb": 6.2,
+   "nodes": 386,
+   "screen": "삭제 파일 복구\n검증됨\n\n복구 가능성 등급과 근거\n\nEXT4 @ 1048576\nA\n거의 확실히 복구\n0\n모든",
+   "private_mb": {
+    "python": 65.4,
+    "window": 27.0,
+    "webview2": 622.4,
+    "all": 714.8,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 83.0,
+    "window": 49.7,
+    "webview2": 407.8,
+    "all": 540.5,
+    "processes": 8
+   },
+   "renderer_mb": 54.3,
+   "each": [
+    [
+     "python.exe",
+     65.4,
+     83.0
+    ],
+    [
+     "HackNyang DFC.exe",
+     27.0,
+     49.7
+    ],
+    [
+     "webview2 browser",
+     31.3,
+     110.7
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.2,
+     13.1
+    ],
+    [
+     "webview2 gpu-process",
+     514.2,
+     112.8
+    ],
+    [
+     "webview2 utility network",
+     12.4,
+     41.6
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     54.3,
+     109.6
+    ]
+   ]
+  },
+  "timeline": {
+   "js_mb": 15.1,
+   "nodes": 20678,
+   "screen": "타임라인·사건 재구성\n검증됨\n\n모든 출처를 하나의 시간축에\n\n현재 증거로 타임라인 생성\nCSV\n\n처음 20,",
+   "private_mb": {
+    "python": 68.8,
+    "window": 27.0,
+    "webview2": 761.9,
+    "all": 857.7,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 86.6,
+    "window": 49.8,
+    "webview2": 528.8,
+    "all": 665.2,
+    "processes": 8
+   },
+   "renderer_mb": 168.7,
+   "each": [
+    [
+     "python.exe",
+     68.8,
+     86.6
+    ],
+    [
+     "HackNyang DFC.exe",
+     27.0,
+     49.8
+    ],
+    [
+     "webview2 browser",
+     31.5,
+     111.0
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.2,
+     13.1
+    ],
+    [
+     "webview2 gpu-process",
+     539.1,
+     118.3
+    ],
+    [
+     "webview2 utility network",
+     12.4,
+     41.6
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     168.7,
+     224.8
+    ]
+   ]
+  },
+  "carving": {
+   "js_mb": 40.4,
+   "nodes": 85394,
+   "screen": "파일 카빙\n검증됨\n\n시그니처 기반 추출\n\n카빙 시작\n설정\n엔진\nDFC 카버\nPhotoRec\n시그니처·구조 검",
+   "private_mb": {
+    "python": 70.0,
+    "window": 26.9,
+    "webview2": 816.7,
+    "all": 913.6,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 86.8,
+    "window": 49.6,
+    "webview2": 627.3,
+    "all": 763.7,
+    "processes": 8
+   },
+   "renderer_mb": 261.3,
+   "each": [
+    [
+     "python.exe",
+     70.0,
+     86.8
+    ],
+    [
+     "HackNyang DFC.exe",
+     26.9,
+     49.6
+    ],
+    [
+     "webview2 browser",
+     32.5,
+     113.5
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.0,
+     13.0
+    ],
+    [
+     "webview2 gpu-process",
+     499.5,
+     119.2
+    ],
+    [
+     "webview2 utility network",
+     13.4,
+     43.2
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     261.3,
+     318.4
+    ]
+   ]
+  },
+  "carving-end": {
+   "js_mb": 41,
+   "nodes": 85370,
+   "screen": "파일 카빙\n검증됨\n\n시그니처 기반 추출\n\n카빙 시작\n설정\n엔진\nDFC 카버\nPhotoRec\n시그니처·구조 검",
+   "private_mb": {
+    "python": 65.3,
+    "window": 26.9,
+    "webview2": 1063.2,
+    "all": 1155.4,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 81.4,
+    "window": 49.6,
+    "webview2": 853.5,
+    "all": 984.5,
+    "processes": 8
+   },
+   "renderer_mb": 423.8,
+   "each": [
+    [
+     "python.exe",
+     65.3,
+     81.4
+    ],
+    [
+     "HackNyang DFC.exe",
+     26.9,
+     49.6
+    ],
+    [
+     "webview2 browser",
+     57.3,
+     139.2
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.0,
+     13.0
+    ],
+    [
+     "webview2 gpu-process",
+     523.8,
+     123.7
+    ],
+    [
+     "webview2 utility network",
+     48.3,
+     78.7
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     423.8,
+     478.9
+    ]
+   ]
+  },
+  "minimized": {
+   "private_mb": {
+    "python": 64.2,
+    "window": 26.9,
+    "webview2": 654.0,
+    "all": 745.1,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 80.4,
+    "window": 49.6,
+    "webview2": 709.5,
+    "all": 839.5,
+    "processes": 8
+   },
+   "renderer_mb": 346.4,
+   "each": [
+    [
+     "python.exe",
+     64.2,
+     80.4
+    ],
+    [
+     "HackNyang DFC.exe",
+     26.9,
+     49.6
+    ],
+    [
+     "webview2 browser",
+     43.2,
+     134.4
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.0,
+     13.0
+    ],
+    [
+     "webview2 gpu-process",
+     233.3,
+     88.2
+    ],
+    [
+     "webview2 utility network",
+     21.1,
+     51.5
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     346.4,
+     402.4
+    ]
+   ]
+  },
+  "restored": {
+   "private_mb": {
+    "python": 64.2,
+    "window": 26.9,
+    "webview2": 799.4,
+    "all": 890.5,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 80.4,
+    "window": 49.6,
+    "webview2": 696.1,
+    "all": 826.1,
+    "processes": 8
+   },
+   "renderer_mb": 330.8,
+   "each": [
+    [
+     "python.exe",
+     64.2,
+     80.4
+    ],
+    [
+     "HackNyang DFC.exe",
+     26.9,
+     49.6
+    ],
+    [
+     "webview2 browser",
+     42.3,
+     133.7
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.0,
+     13.0
+    ],
+    [
+     "webview2 gpu-process",
+     395.3,
+     90.9
+    ],
+    [
+     "webview2 utility network",
+     21.0,
+     51.5
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     330.8,
+     387.0
+    ]
+   ]
+  },
+  "after-carving": {
+   "js_mb": 12.8,
+   "nodes": 496,
+   "screen": "루페가 증거를 지키고 있어요\n\n복구·포렌식·학습이 같은 엔진, 같은 사건 데이터 위에서 이어집니다. 원본은 ",
+   "private_mb": {
+    "python": 71.1,
+    "window": 26.9,
+    "webview2": 720.2,
+    "all": 818.2,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 88.9,
+    "window": 49.6,
+    "webview2": 540.4,
+    "all": 678.9,
+    "processes": 8
+   },
+   "renderer_mb": 142.2,
+   "each": [
+    [
+     "python.exe",
+     71.1,
+     88.9
+    ],
+    [
+     "HackNyang DFC.exe",
+     26.9,
+     49.6
+    ],
+    [
+     "webview2 browser",
+     44.2,
+     135.5
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.0,
+     13.0
+    ],
+    [
+     "webview2 gpu-process",
+     503.0,
+     121.0
+    ],
+    [
+     "webview2 utility network",
+     20.8,
+     51.3
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     142.2,
+     199.6
+    ]
+   ]
+  },
+  "blank-again": {
+   "js_mb": 2.4,
+   "nodes": 4,
+   "screen": "",
+   "private_mb": {
+    "python": 71.1,
+    "window": 26.9,
+    "webview2": 618.2,
+    "all": 716.2,
+    "processes": 8
+   },
+   "working_set_mb": {
+    "python": 88.9,
+    "window": 49.6,
+    "webview2": 457.5,
+    "all": 596.0,
+    "processes": 8
+   },
+   "renderer_mb": 64.8,
+   "each": [
+    [
+     "python.exe",
+     71.1,
+     88.9
+    ],
+    [
+     "HackNyang DFC.exe",
+     26.9,
+     49.6
+    ],
+    [
+     "webview2 browser",
+     41.6,
+     132.9
+    ],
+    [
+     "webview2 crashpad-handler",
+     3.0,
+     13.0
+    ],
+    [
+     "webview2 gpu-process",
+     481.0,
+     117.3
+    ],
+    [
+     "webview2 utility network",
+     20.8,
+     51.3
+    ],
+    [
+     "webview2 utility storage",
+     7.0,
+     20.0
+    ],
+    [
+     "webview2 renderer",
+     64.8,
+     123.0
+    ]
+   ]
+  }
+ }
+}

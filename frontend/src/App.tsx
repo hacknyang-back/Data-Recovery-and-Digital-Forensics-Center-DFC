@@ -70,7 +70,7 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.5.2</span>
+        <div className="foot"><span>v0.6.0</span>
           <Looks />
           <span>by HackNyang</span></div>
       </aside>
@@ -217,7 +217,7 @@ function Dock() {
 function DockCard({ id }: { id: number }) {
   const { t } = useT();
   const st = useSt();
-  const job = useJob(id);
+  const job = useJob(id, false);
   const t0 = useRef<{ p: number; at: number } | null>(null);
   const [eta, setEta] = useState<number | null>(null);
   const [err, setErr] = useState("");
