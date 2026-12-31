@@ -1,0 +1,114 @@
+id: u07
+rev: 1
+question: {ko: "작은 파일은 데이터 영역을 찾지 않아도 읽을 수 있는가?", en: "Can a small file be read without looking for its data area?"}
+task: {ko: "NTFS의 MFT 레코드를 열어, 내용이 레코드 안에 있는 파일과 밖에 있는 파일을 견줍니다.", en: "Open MFT records of NTFS and compare a file kept inside its record with one kept outside."}
+outcome: {ko: "데이터 런에서 내용의 자리를 계산하고, 목록에 없는 파일이 왜 없는지 말할 수 있습니다.", en: "You can compute the place of the content from a data run and say why a file is missing from a list."}
+why:
+  ko: "FAT는 이름과 정보를 디렉터리 항목에 적었습니다. NTFS는 파일마다 **MFT 레코드(MFT record)**를 하나 두고 거기에 이름, 시각, 내용의 자리를 모읍니다. 레코드를 읽을 줄 알면 삭제된 파일이 남긴 것을 정확히 짚을 수 있습니다."
+  en: "FAT kept name and metadata in the directory entry. NTFS has an **MFT record** for every file and keeps name, times and the location of the content there. Reading the record tells exactly what a deleted file left."
+predict:
+  q: {ko: "글자 {{u07.inside.size}}바이트짜리 메모는 NTFS의 어디에 저장될까요?", en: "Where does NTFS store a note of {{u07.inside.size}} bytes?"}
+  options:
+  - {id: p1, ko: "클러스터 하나(4,096바이트)를 받아 거기에", en: "In a cluster of its own (4,096 bytes)"}
+  - {id: p2, ko: "이름과 시각을 적은 레코드 안에", en: "Inside the record with its name and times"}
+  - {id: p3, ko: "FAT처럼 표의 칸에", en: "In the field of a table, as on FAT"}
+observe:
+- id: record
+  type: tabs
+  title: {ko: "지운 두 파일의 MFT 레코드", en: "The MFT records of two deleted files"}
+  does: {ko: "①부터 누르세요. ②와 ③에서 ‘바깥 표시’가 어떻게 다른지 견주세요.", en: "Start with ①. Compare the “non-resident flag” in ② and ③."}
+  tabs:
+  - {src: u07.head, focus: flags, title: {ko: "① 레코드의 머리", en: "① Head of a record"}, note: {ko: "NOTES.TXT의 {{u07.head.no}}번 레코드입니다. `FILE`로 시작하고 1,024바이트입니다. 상태가 {{u07.head.flags}}이면 쓰지 않는 레코드, 곧 지운 파일입니다. 이름과 시각은 그대로 남아 있습니다.", en: "Record {{u07.head.no}}, NOTES.TXT. It starts with `FILE` and has 1,024 bytes. Flags of {{u07.head.flags}} mean that it is not in use: the file was deleted. Name and times are still there."}}
+  - {src: u07.inside, focus: text, title: {ko: "② 안에 있는 내용", en: "② Content inside"}, note: {ko: "$DATA 속성의 바깥 표시가 0입니다. 내용 {{u07.inside.size}}바이트가 **레코드 안에** 바로 이어집니다. 이런 파일을 resident라고 합니다. 데이터 영역에는 이 파일의 클러스터가 없습니다.", en: "The non-resident flag of the $DATA attribute is 0. The {{u07.inside.size}} bytes of content follow **inside the record**. Such a file is called resident. It has no clusters in the data area."}}
+  - {src: u07.holiday.piece, focus: lcn, title: {ko: "③ 밖에 있는 내용", en: "③ Content outside"}, note: {ko: "HOLIDAY.JPG는 바깥 표시가 1입니다(non-resident). 대신 **데이터 런(data run)**이 있습니다. 머리 `21`은 ‘클러스터 수 1바이트, 시작 클러스터 2바이트’라는 뜻입니다. 이어서 {{u07.holiday.count}}개, 시작 {{u07.holiday.lcn|n}}번(`02 0E`를 뒤집어 0x0E02)입니다.", en: "HOLIDAY.JPG has a flag of 1 (non-resident) and a **data run** instead. The header `21` means: 1 byte for the count, 2 bytes for the start. Then {{u07.holiday.count}} clusters, starting at {{u07.holiday.lcn|n}} (`02 0E` turned around, 0x0E02)."}}
+  - {src: u07.holiday.start, title: {ko: "④ 그 자리의 내용", en: "④ The content there"}, note: {ko: "NTFS의 클러스터 번호는 파티션의 처음부터 0으로 셉니다. {{u07.holiday.lcn|n}} × {{u07.cs|n}} + {{u04.start_offset|n}}(파티션의 시작) = {{u07.holiday.at|n}}바이트 자리에 JPEG의 `FF D8 FF`가 있습니다.", en: "NTFS counts clusters from 0 at the start of the partition. {{u07.holiday.lcn|n}} × {{u07.cs|n}} + {{u04.start_offset|n}} (start of the partition) = byte {{u07.holiday.at|n}}, where `FF D8 FF` of a JPEG is."}}
+- id: three
+  type: table
+  src: u07.table
+  title: {ko: "지운 세 파일을 견주면", en: "The three deleted files side by side"}
+  does: {ko: "레코드 {{u07.files.lost.record}}번의 지금 주인을 보세요.", en: "See who owns record {{u07.files.lost.record}} now."}
+  cols:
+  - {key: name, ko: "지운 파일", en: "Deleted file", mono: true}
+  - {key: record, ko: "레코드", en: "Record", num: true}
+  - {key: now, ko: "레코드의 지금 이름", en: "Name in the record now", mono: true}
+  - {key: listed, ko: "삭제 목록", en: "In the list"}
+  - {key: content, ko: "내용", en: "Content"}
+- id: logs
+  type: more
+  title: {ko: "더 알아보기: 이 표본에 없는 기록", en: "More: records this sample does not have"}
+  body:
+    ko: |
+      실제 Windows의 NTFS에는 변경 과정을 적는 `$LogFile`과 파일 변경을 적는 `$UsnJrnl`이 있어, 이름과 삭제 시각의 단서가 되기도 합니다. **이 표본에는 그 삭제 기록이 없습니다.** 표본은 리눅스의 NTFS 도구로 만들었고, 삭제는 DFC가 레코드의 상태, 클러스터 비트맵, 디렉터리 색인을 바꿔 만들었습니다.
+
+      그림이 아니라 실제 바이트를 보고 있지만, 모든 Windows의 삭제가 꼭 이 모습이라는 뜻은 아닙니다.
+    en: |
+      NTFS on a real Windows also has `$LogFile`, which notes changes in progress, and `$UsnJrnl`, which notes changes to files. They can give clues to names and times of deletion. **This sample has no such records of the deletions.** It was made with NTFS tools on Linux, and DFC made the deletions by changing the flags of the record, the cluster bitmap and the directory index.
+
+      You are looking at real bytes, not at a drawing, but this does not mean that every deletion on Windows looks exactly like this.
+tools:
+- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "지운 파일의 등급과 ‘남은 블록’을 보여 줍니다. NOTES.TXT의 블록 수와 목록에 없는 이름을 확인하세요.", en: "Shows grades and “Blocks left” of deleted files. Check the blocks of NOTES.TXT and which name is not listed."}}
+- {route: /pro/hex, ko: "Hex·섹터 뷰어", en: "Hex & Sector viewer", does: {ko: "이동 칸에 `{{u07.record_at}}`을 적으면 NOTES.TXT의 레코드가 나옵니다. FILE로 시작하고 아래에 글자가 보이는지 보세요.", en: "Type `{{u07.record_at}}` in the go-to field to see the record of NOTES.TXT. Check that it starts with FILE and shows text further down."}}
+lab: lab-ntfs-basic
+compare:
+- {ko: "메모 {{u07.inside.size}}바이트", en: "The note, {{u07.inside.size}} bytes", seen: {ko: "레코드 안. {{u07.content_at|n}}바이트 자리부터", en: "Inside the record, from byte {{u07.content_at|n}}"}, ok: true}
+- {ko: "사진 {{u07.holiday.size|n}}바이트", en: "The photo, {{u07.holiday.size|n}} bytes", seen: {ko: "레코드에는 자리만. 내용은 {{u07.holiday.at|n}}바이트 자리", en: "The record only holds the location; the content is at byte {{u07.holiday.at|n}}"}, ok: true}
+- {ko: "문서 BUDGET.PDF", en: "The document BUDGET.PDF", seen: {ko: "레코드는 REPORT.TXT의 것. 내용은 {{u07.lost.at|n}}바이트 자리에 그대로", en: "Its record belongs to REPORT.TXT; the content is still at byte {{u07.lost.at|n}}"}, ok: true}
+mistake:
+  wrong: {ko: "“삭제 목록에 없으니 그 파일은 완전히 없어졌다.”", en: "“It is not in the list of deleted files, so it is completely gone.”"}
+  right: {ko: "목록은 남아 있는 레코드로 만듭니다. BUDGET.PDF는 레코드를 다른 파일이 다시 써서 목록에 없지만, 내용은 디스크에 온전히 남아 있습니다.", en: "The list is made from the records that are left. BUDGET.PDF is missing because another file uses its record, yet its content is complete on the disk."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    material: {block: run, src: u07.contract.piece, title: {ko: "CONTRACT.PDF의 $DATA 속성", en: "The $DATA attribute of CONTRACT.PDF"}}
+    q: {ko: "CONTRACT.PDF의 데이터 런에서 시작 클러스터를 읽고, 이미지에서 내용이 시작하는 바이트 위치를 계산하세요. 클러스터는 {{u07.cs|n}}바이트, 파티션은 {{u04.start_offset|n}}바이트에서 시작합니다.", en: "Read the start cluster in the data run of CONTRACT.PDF and compute the byte of the image where its content starts. A cluster is {{u07.cs|n}} bytes; the partition starts at byte {{u04.start_offset|n}}."}
+    fields:
+    - {id: lcn, ko: "시작 클러스터", en: "Start cluster", unit: {ko: "", en: ""}, answer: "{{u07.contract.lcn}}", traps: [{value: "{{u07.contract.count}}", say: {ko: "그 값은 클러스터의 수입니다. 바로 뒤의 두 바이트가 시작 클러스터입니다.", en: "That is the number of clusters. The two bytes after it are the start cluster."}}, {value: "{{u07.contract.swapped}}", say: {ko: "앞에서부터 읽었습니다. 낮은 자리 바이트가 먼저이니 뒤집어 읽으세요.", en: "You read it from the front. The low byte comes first: turn it around."}}]}
+    - {id: at, ko: "바이트 위치", en: "Byte position", unit: {ko: "바이트", en: "bytes"}, answer: "{{u07.contract.at}}", traps: [{value: "{{u07.contract.in_part}}", say: {ko: "그 값은 파티션의 처음부터 센 위치입니다. 파티션의 시작 {{u04.start_offset|n}}을 더하세요.", en: "That counts from the start of the partition. Add its start, {{u04.start_offset|n}}."}}]}
+    look: {ko: "‘④ 그 자리의 내용’의 계산식에서 시작 클러스터만 바꿔 넣으세요.", en: "Take the calculation under “④ The content there” and replace only the start cluster."}
+    mark: {block: run, field: lcn}
+    explain: {ko: "{{u07.contract.lcn|n}} × {{u07.cs|n}} + {{u04.start_offset|n}} = {{u07.contract.at|n}}바이트입니다.", en: "{{u07.contract.lcn|n}} × {{u07.cs|n}} + {{u04.start_offset|n}} = byte {{u07.contract.at|n}}."}
+  - id: a2
+    type: numbers
+    material: {block: run, src: u07.holiday.piece, title: {ko: "HOLIDAY.JPG의 $DATA 속성", en: "The $DATA attribute of HOLIDAY.JPG"}}
+    q: {ko: "HOLIDAY.JPG의 데이터 런에서 클러스터 수를 읽고, 받은 자리가 모두 몇 바이트인지 계산하세요. 클러스터는 {{u07.cs|n}}바이트입니다.", en: "Read the cluster count in the data run of HOLIDAY.JPG and compute how many bytes it was given. A cluster is {{u07.cs|n}} bytes."}
+    fields:
+    - {id: count, ko: "클러스터 수", en: "Cluster count", unit: {ko: "개", en: "clusters"}, answer: "{{u07.holiday.count}}", traps: [{value: "{{u07.holiday.lcn}}", say: {ko: "그 값은 시작 클러스터입니다. 머리 바로 뒤의 1바이트가 클러스터 수입니다.", en: "That is the start cluster. The single byte right after the header is the count."}}]}
+    - {id: room, ko: "받은 바이트", en: "Bytes given", unit: {ko: "바이트", en: "bytes"}, answer: "{{u07.holiday.room}}", traps: [{value: "{{u07.holiday.size}}", say: {ko: "그 값은 파일 크기입니다. 받은 자리는 클러스터 단위라 더 큽니다.", en: "That is the file size. The space given is in whole clusters and larger."}}]}
+    look: {ko: "런 머리 `21` 뒤의 첫 바이트가 클러스터 수입니다. 16진수라는 것에 주의하세요.", en: "The first byte after the run header `21` is the count. Mind that it is hexadecimal."}
+    mark: {block: run, field: count}
+    explain: {ko: "`0A`는 십진수 {{u07.holiday.count}}입니다. {{u07.holiday.count}} × {{u07.cs|n}} = {{u07.holiday.room|n}}바이트이고, 파일은 그 가운데 {{u07.holiday.size|n}}바이트를 씁니다.", en: "`0A` is {{u07.holiday.count}} in decimal. {{u07.holiday.count}} × {{u07.cs|n}} = {{u07.holiday.room|n}} bytes, of which the file uses {{u07.holiday.size|n}}."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "BUDGET.PDF는 삭제 목록에 없습니다. 말할 수 있는 것은 무엇인가요?", en: "BUDGET.PDF is not in the list of deleted files. What can you say?"}
+    options:
+    - {id: k1, ko: "내용이 디스크에서 지워졌다", en: "Its content was erased from the disk"}
+    - {id: k2, ko: "이 디스크에는 그런 파일이 없었다", en: "There never was such a file on this disk"}
+    - {id: k3, ko: "목록을 만든 도구가 고장 났다", en: "The tool that made the list is broken"}
+    - {id: k4, ko: "레코드로는 찾을 수 없다. 내용이 남았는지는 다른 방법으로 찾아봐야 한다", en: "It cannot be found through a record. Whether the content is left has to be looked for in another way"}
+    answer: k4
+    look: {ko: "‘지운 세 파일을 견주면’에서 BUDGET.PDF 줄의 끝 칸을 보세요.", en: "See the last column of BUDGET.PDF under “The three deleted files side by side”."}
+    mark: {block: three, field: BUDGET.PDF}
+    explain: {ko: "레코드 {{u07.files.lost.record}}번은 이제 REPORT.TXT의 것입니다. 이름과 자리는 사라졌지만 내용은 남아 있어, 08단원에서 배울 카빙으로 찾을 수 있습니다.", en: "Record {{u07.files.lost.record}} now belongs to REPORT.TXT. Name and location are gone, but the content is left; carving, which comes in unit 08, finds it."}
+  - id: b2
+    type: choice
+    q: {ko: "지운 메모 NOTES.TXT의 레코드를 새 파일이 다시 쓰면 메모의 내용은 어떻게 될까요?", en: "What happens to the content of the deleted note NOTES.TXT when a new file uses its record?"}
+    options:
+    - {id: k1, ko: "내용은 레코드 안에 있으므로 이름과 함께 덮일 수 있다", en: "The content is inside the record, so it can be overwritten together with the name"}
+    - {id: k2, ko: "내용은 데이터 영역에 따로 있어 안전하다", en: "The content is in the data area and safe"}
+    - {id: k3, ko: "아무것도 바뀌지 않는다", en: "Nothing changes"}
+    - {id: k4, ko: "내용이 휴지통으로 옮겨진다", en: "The content moves to the recycle bin"}
+    answer: k1
+    look: {ko: "‘② 안에 있는 내용’에서 메모의 글자가 어디에 있었는지 떠올려 보세요.", en: "Recall under “② Content inside” where the text of the note was."}
+    mark: {block: record}
+    explain: {ko: "resident 파일은 내용도 레코드 안에 있습니다. 그래서 레코드가 다시 쓰이면 이름, 시각, 내용을 함께 잃을 수 있습니다. BUDGET.PDF처럼 밖에 있던 내용은 따로 남을 수 있습니다.", en: "A resident file has its content inside the record too. If the record is used again, name, times and content can be lost together. Content kept outside, like that of BUDGET.PDF, can survive on its own."}
+say: {ko: "메모와 사진의 내용이 각각 어디에 있었는지, 무엇을 보고 알았는지 적어 보세요.", en: "Write where the content of the note and of the photo was, and what told you."}
+bridge:
+  learned: {ko: "MFT 레코드에서 내용의 자리를 읽고, 목록에 없는 파일도 내용이 남을 수 있는 것을 봤습니다.", en: "You read the location of content in MFT records and saw that content can remain although a file is not listed."}
+  next: {ko: "ext4는 이름과 내용을 어떻게 이을까요? 그 연결이 끊기면 무엇이 남을까요?", en: "How does ext4 link a name to its content, and what is left when that link is cut?"}
+links: [c-deletion, f07-hex, p-mft-record]
+sources:
+- {title: "Microsoft: Master File Table", url: "https://learn.microsoft.com/en-us/windows/win32/fileio/master-file-table", says: {ko: "파일마다 레코드가 있고, 작은 파일은 레코드 안에 들어가며, 지운 파일의 레코드는 다시 쓰일 수 있다", en: "Every file has a record, small files fit inside it, and records of deleted files can be used again"}}
