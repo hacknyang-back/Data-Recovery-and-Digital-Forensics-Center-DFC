@@ -91,7 +91,7 @@ Still open:
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.
-- Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
+- A few ko/en mix-ups; some buttons fail silently. (The insider scenario no longer asks for a deletion time: corrected on `feature/loupe-academy`.)
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 

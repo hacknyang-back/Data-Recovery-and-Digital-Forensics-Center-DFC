@@ -125,7 +125,7 @@ Learning Center는 입문에서 심화까지 개념을 지도로 잇고, 각 개
 
 | 사건 시나리오 | 역량 평가 |
 | --- | --- |
-| [![퇴사 예정자의 설계 문서 유출 시나리오의 사건 개요, 증거 보드, 조사 질문](docs/screenshots/investigation.webp)](docs/screenshots/investigation.webp) | [![FAT 삭제, 부분 복구, 카빙 결과에 관한 객관식과 서술형 문항이 있는 Skill Assessment](docs/screenshots/assessment.webp)](docs/screenshots/assessment.webp) |
+| [![반납된 USB와 외부 통신 기록 시나리오의 사건 개요, 증거 보드, 통신 기록 발췌, 조사 질문](docs/screenshots/investigation.webp)](docs/screenshots/investigation.webp) | [![FAT 삭제, 부분 복구, 카빙 결과에 관한 객관식과 서술형 문항이 있는 Skill Assessment](docs/screenshots/assessment.webp)](docs/screenshots/assessment.webp) |
 
 ### 어디서나 찾고, 엔진을 확인하고
 

@@ -19,6 +19,10 @@ DFC's own identity:
   Red stripes only when something can write.
 - **Lens panels** — the visor as a dark instrument window for disk maps, hex, sector maps, timelines and graphs.
 
+- **Rank caps (academy only)** — `RankCat` in `pages/Academy.tsx` draws a cap with one to four amber stripes over the picture, and a loupe pin
+  after the last stage. The picture itself is not changed, the rank is always written beside it, and the map screen can hide the caps.
+  No other screen shows them.
+
 ## HackNyang Shared Foundation (since v0.3.1)
 What DFC took from HSF and what it kept, decided 2026-12-22.
 
