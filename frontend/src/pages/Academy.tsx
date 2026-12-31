@@ -75,7 +75,8 @@ function Promotion({ p }: { p: any }) {
   useEffect(() => { api("/api/academy/seen", { body: { stage: p.stage } }).catch(() => {}); }, [p.stage]);
   return <section className="panel pad promo" role="status"><RankCat rank={p.rank} badge={p.badge} size={84} />
     <div style={{ flex: 1, minWidth: 200 }}><span className="chip amber">{t(`${tt(p.title)} 완료`, `${tt(p.title)} completed`)}</span><h2 style={{ fontSize: 19, margin: "6px 0 10px" }}>{tt(p.reward)}</h2>
-      {p.next?.ready && <a className="btn" href={at(p.next)}><Icon name="play" />{no(p.next.no)} {tt(p.next.title)}</a>}</div></section>;
+      {p.next?.ready && <a className="btn" href={at(p.next)}><Icon name="play" />{no(p.next.no)} {tt(p.next.title)}</a>}
+      {p.next && !p.next.ready && <p className="muted" style={{ margin: 0 }}>{t(`다음 단원(${no(p.next.no)} ${tt(p.next.title)})은 준비 중입니다.`, `The next unit, ${no(p.next.no)} ${tt(p.next.title)}, is being prepared.`)}</p>}</div></section>;
 }
 
 /* ============================================================== map */
@@ -260,8 +261,8 @@ function TabsBlock({ b }: { b: any }) {
 function TableBlock({ b, mark }: { b: any; mark: Mark }) {
   const { tt } = useT();
   const cell = (v: any) => (v == null || v === "" ? "—" : typeof v === "number" ? v.toLocaleString("en-US") : tt(v));
-  return <div className="scroll"><table className="tbl lined"><thead><tr>{b.cols.map((c: any) => <th key={c.key} className={c.num ? "num" : ""}>{tt(c)}</th>)}</tr></thead>
-    <tbody>{b.data.map((r: any, i: number) => <tr key={i} className={mark?.field != null && String(r.id ?? r.n ?? r.name) === String(mark.field) ? "sel" : ""}>{b.cols.map((c: any) => <td key={c.key} className={`${c.mono ? "mono" : ""} ${c.num ? "num" : ""}`}>{cell(r[c.key])}</td>)}</tr>)}</tbody></table></div>;
+  return <div className="scroll"><table className={`tbl lined ${b.cols.length > 3 ? "many" : ""}`}><thead><tr>{b.cols.map((c: any) => <th key={c.key} className={c.num ? "num" : ""}>{tt(c)}</th>)}</tr></thead>
+    <tbody>{b.data.map((r: any, i: number) => <tr key={i} className={mark?.field != null && String(r.id ?? r.n ?? r.name) === String(mark.field) ? "sel" : ""}>{b.cols.map((c: any) => <td key={c.key} data-h={tt(c)} className={`${c.mono ? "mono" : ""} ${c.num ? "num" : ""}`}>{cell(r[c.key])}</td>)}</tr>)}</tbody></table></div>;
 }
 
 /** Clusters in the order of the disk. A letter says what the colour says; the same is written below as ranges. */

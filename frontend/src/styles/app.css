@@ -405,3 +405,7 @@ details > summary { cursor: pointer; color: var(--text-3); font-size: 12.5px; }
 .nums { display: flex; flex-wrap: wrap; gap: 14px; } .nums label { display: grid; gap: 4px; align-content: start; max-width: 300px; }
 .onward { display: grid; gap: 12px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--surface-2); }
 @media (max-width: 560px) { .course .hexv { font-size: 11px; } .course .hexv .o, .course .hexv .a { display: none; } }  /* all 16 bytes of a row fit */
+@media (max-width: 560px) {  /* a table of many columns becomes a list: every value with its name */
+  .tbl.lined.many thead { display: none; } .tbl.lined.many tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--lens-line); }
+  .lens .tbl.lined.many td { display: flex; gap: 10px; padding: 2px 4px; border: 0; text-align: left; } .tbl.lined.many td::before { content: attr(data-h); flex: 0 0 38%; color: var(--lens-text-2); font: 12px/1.6 var(--font-ui); }
+}
