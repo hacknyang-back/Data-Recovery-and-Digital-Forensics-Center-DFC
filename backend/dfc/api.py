@@ -7,15 +7,17 @@ import io
 import json
 import os
 import re
+import sqlite3
 import time
 from pathlib import Path
 
+import yaml
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db, disk, edu, engines, jobs, network, peer, safety, services, templates, winplat
+from . import academy, config, db, disk, edu, engines, jobs, network, peer, safety, services, templates, winplat
 
 from contextlib import asynccontextmanager
 
@@ -674,6 +676,60 @@ def assessment_grade(body: dict = Body(...)):
 @app.get("/api/edu/progress")
 def progress():
     return edu.progress_summary()
+
+
+def _course(call, *args):
+    """A call of the academy. What goes wrong in there is said there and stops nothing else."""
+    try:
+        return call(*args)
+    except academy.Unknown:
+        raise HTTPException(404, "그런 단원이 없습니다 / no such unit")
+    except academy.Refused as x:
+        raise HTTPException(409, str(x))
+    except sqlite3.Error as x:
+        raise HTTPException(503, f"저장하지 못했습니다. 통과로 적지 않았습니다. 다시 눌러 주세요 / could not be saved and does not count, press again ({x})")
+    except (OSError, ValueError, TypeError, AttributeError, LookupError, yaml.YAMLError) as x:
+        raise HTTPException(503, f"과정을 읽지 못했습니다. 다른 기능은 그대로 쓸 수 있습니다 / the course could not be read, everything else works ({type(x).__name__})")
+
+
+@app.get("/api/academy")
+def academy_summary():
+    return _course(academy.summary)
+
+
+@app.get("/api/academy/map")
+def academy_map():
+    return _course(academy.overview)
+
+
+@app.post("/api/academy/seen")
+def academy_seen(body: dict = Body(...)):
+    return _course(academy.seen, str(body.get("stage")))
+
+
+@app.get("/api/academy/units/{uid}")
+def academy_unit(uid: str):
+    return _course(academy.view, uid)
+
+
+@app.post("/api/academy/units/{uid}/check")
+def academy_check(uid: str, body: dict = Body(...)):
+    return _course(academy.submit, uid, str(body.get("check")), str(body.get("variant")), body.get("answer"))
+
+
+@app.post("/api/academy/units/{uid}/reveal")
+def academy_reveal(uid: str, body: dict = Body(...)):
+    return _course(academy.reveal, uid, str(body.get("check")), str(body.get("variant")))
+
+
+@app.post("/api/academy/units/{uid}/place")
+def academy_place(uid: str, body: dict = Body(...)):
+    return _course(academy.save_place, uid, body)
+
+
+@app.post("/api/academy/units/{uid}/lab")
+def academy_lab(uid: str):
+    return _course(academy.start_lab, uid)
 
 
 @app.get("/api/labs")

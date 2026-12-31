@@ -311,6 +311,88 @@ const FLOWS = {
     await p.getByText("모범 보고서 보기").click();
     await p.getByText("말할 수 없는 것").waitFor();
   },
+  /* A new learner clicks from 01 to the first promotion and to 04. Nothing is set from outside; the tools are open all the time. */
+  async course(b) {
+    const p = await open(b), main = p.locator("main");
+    const step = (n) => p.locator(`[data-step="${n}"].on`), press = (name) => main.getByRole("button", { name, exact: true }).click();
+    await p.go("/edu/course");
+    check(p.at, (await main.locator(".btn.big").count()) === 1, "more than one thing to start with");
+    await p.go("/edu/course/u03", "locked unit");
+    await main.getByText("아직 열리지 않은 단원입니다").waitFor();
+    for (const [h, what] of [["/edu/easy", "실수로 지운 사진"], ["/edu/practice", "사라진 파티션 찾기"], ["/pro/disk", "작업할 사건을 고르세요"], ["/edu/learn/c-fat", "FAT 파일시스템 구조"]]) {
+      await p.go(h, `without progress ${h}`);
+      await main.getByText(what).first().waitFor();
+    }
+    const through = async (u) => {
+      await p.waitForFunction((x) => location.hash.endsWith(x), u);
+      await step(0).waitFor();
+      for (const n of [0, 1, 2, 3]) { await step(n).locator(".in-step > .stack > div > .btn, .in-step > div > .btn").last().click(); await step(n + 1).waitFor(); }
+    };
+    const answer = async (n, ...want) => {
+      const f = p.locator("form.check").nth(n);
+      for (const [k, x] of want.entries()) if (await f.locator(".nums").count()) await f.locator(".nums input").nth(k).fill(x); else await f.locator("label.opt", { hasText: x }).locator("input").check();
+      await f.getByRole("button", { name: "확인하기", exact: true }).click();
+    };
+    await p.go("/edu/course");
+    await main.getByRole("link", { name: "첫 조사 시작" }).click();
+    await step(0).waitFor();
+    await step(0).locator("input").first().check();
+    await through("u01");
+    await answer(1, "USB를 반납한 사람");
+    await main.getByText("사람을 가리키는 기록이 있는지").waitFor();
+    await p.waitForTimeout(700);  // what is typed is saved a moment later
+    await p.reload();
+    await step(4).waitFor();  // back where it was left, with the answer still chosen
+    check("course: reload", await p.locator("form.check").nth(1).locator("input").first().isChecked(), "the draft is gone");
+    await answer(0, "항목의 첫 바이트가", "이름의 나머지는");
+    await p.locator("form.check").first().getByText("해결").waitFor();
+    // the answer of B is shown: another question has to be solved
+    await answer(1, "USB를 반납한 사람");
+    await press("답 보기");
+    await press("다른 자료로 다시 확인");
+    await main.getByText("이 항목으로 사진을 지운 시각을").waitFor();
+    await answer(1, "삭제 시각 칸은 없다");
+    await step(5).waitFor();
+    await main.getByRole("link", { name: /02 사본과/ }).click();
+    await through("u02");
+    await answer(0, "WEEKLY-2.TXT"); await p.locator("form.check").first().getByText("해결").waitFor();
+    await answer(1, "받은 때의 내용과 같다"); await step(5).waitFor();
+    await main.getByRole("link", { name: /03 저장/ }).click();
+    await through("u03");
+    await answer(0, "0x200", "1,127,936"); await p.locator("form.check").first().getByText("해결").waitFor();
+    check("course: before the last check", (await main.getByText("일병 루페가 됐어요").count()) === 0, "promoted too early");
+    await answer(1, "같은 바이트가 있다");
+    await main.getByText("일병 루페가 됐어요").waitFor();
+    await main.getByRole("link", { name: /04 MBR/ }).click();
+    await step(0).waitFor();
+    await p.go("/edu/course", "course after the promotion");
+    check(p.at, (await main.innerText()).includes("일병 · 초급") && !(await main.getByText("일병 루페가 됐어요").count()), "rank or a second celebration");
+    // to a tool with the training case and back; a real case has no way back to a lesson
+    await p.go("/edu/course/u04");
+    for (const n of [0, 1]) await step(n).locator(".btn").last().click();
+    await press("훈련 사건 만들기");
+    await main.getByRole("link", { name: "파티션 복구", exact: true }).first().click();
+    await p.waitForFunction(() => location.hash === "#/pro/partition");
+    await p.getByRole("link", { name: "04단원으로" }).click();
+    await step(2).waitFor();
+    await p.evaluate((c) => localStorage.setItem("dfc.case", c), S.case);
+    await p.reload();
+    await p.go("/pro/case", "real case");
+    check(p.at, (await p.getByText("04단원으로").count()) === 0, "a real case points to a lesson");
+    await p.context().close();
+  },
+  async "course cannot be loaded"(b) {
+    const p = await open(b);
+    p.at = "course chunk missing"; p.expectError = true;
+    await p.route(/assets\/Academy-/, (r) => r.abort());
+    await p.evaluate(() => { location.hash = "/edu/course"; });
+    await p.getByText("이 화면을 불러오지 못했습니다").waitFor();
+    out.problems = out.problems.filter((x) => !x.startsWith(`${p.at}:`));  // the browser reports the missing file, as it should
+    await p.go("/edu/easy", "Easy Center while the course is missing");
+    await p.getByText("실수로 지운 사진").first().waitFor();
+    await p.go("/pro/disk", "tools while the course is missing");
+    await p.context().close();
+  },
   async assessment(b) {
     const p = await open(b);
     await p.go("/edu/assessment");

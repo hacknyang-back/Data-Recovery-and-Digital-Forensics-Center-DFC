@@ -346,3 +346,53 @@ details > summary { cursor: pointer; color: var(--text-3); font-size: 12.5px; }
 /* grid/flex children default to min-width:auto, which lets the 16-byte hex grid push panes past the main area */
 .split3 > .pane, .split3 > .pane > *, .lens > .pb { min-width: 0; }
 .hexv { max-width: 100%; }
+
+/* academy: one column that reads like a page */
+.side .tile.wide { grid-column: 1 / -1; grid-template-columns: 16px 1fr; column-gap: 10px; align-items: center; }
+.side .tile.wide svg { grid-row: 1 / 3; }
+.page:has(> .course) { padding-bottom: 32px; }
+.course { max-width: 920px; gap: 10px; } .course .stack { gap: 12px; }
+.course .stack > .does { margin-top: -6px; }
+.course .btn.big { height: 44px; padding: 0 20px; font-size: 15px; }
+.course .btn { white-space: normal; height: auto; min-height: 34px; }
+.course .btn.big { min-height: 44px; }
+.course .ask { font-size: 22px; line-height: 1.4; }
+.course .does { margin: 6px 0 0; font-size: 12.5px; color: var(--text-2); }
+.course svg.ok { color: var(--ok-ink); vertical-align: -2px; } .course svg.no { color: var(--text-3); vertical-align: -2px; }
+.course code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-3); padding: 1px 5px; border-radius: 4px; }
+.course .prose { max-width: none; font-size: 14px; } .course .prose p:last-child, .course .prose ul:last-child { margin-bottom: 0; }
+.rankcat { position: relative; display: inline-block; flex: none; }
+.rankcat svg { position: absolute; left: 0; top: -14%; width: 100%; height: 100%; overflow: visible; }
+.promo { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; border-color: var(--amber); padding-top: 24px; }
+.promo .rankcat { animation: cat-scan .5s ease-in-out 2; }
+.stage > summary { display: flex; gap: 14px; align-items: center; padding: 14px 16px 12px; color: var(--text); font-size: 13.5px; }
+.stage ul { list-style: none; margin: 0; padding: 0 8px 8px; }
+.stage li > * { display: flex; gap: 12px; align-items: center; padding: 8px; border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
+.stage li > a:hover { background: var(--surface-2); } .stage li > .off { color: var(--text-3); }
+.intro p { margin: 0 0 6px; } .intro p:last-child { margin: 0; } .intro b { margin-right: 6px; }
+.step > h2 { font-size: 15px; }
+.step > h2 button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 11px 16px; border: 0; background: none; font-weight: inherit; text-align: left; cursor: pointer; }
+.step > h2 button:disabled { cursor: default; } .step:not(.on) > h2 button:disabled { color: var(--text-3); }
+.step > h2 i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-3); font-size: 11.5px; font-style: normal; flex: none; }
+.step.on > h2 i { background: var(--amber); color: #1B1405; }
+.step > .in-step { padding: 0 16px 14px; }
+.step { scroll-margin-top: 12px; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 6px 14px; }
+.line { display: flex; gap: 10px; align-items: baseline; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-ctl); } .line .chip { flex: none; }
+.course .lens > .pb { padding: 10px 14px; } .course .lens .does { color: var(--lens-text-2); margin: 0 0 8px; } .course .lens code { background: #1B2836; }
+.course .lens .note { color: var(--lens-text); }
+.note { margin-top: 8px; }
+.fields { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.lens .fields .chip.on { background: var(--amber); color: #1B1405; box-shadow: none; }
+.course .read { margin: 8px 0 0; min-height: 1.5em; overflow-wrap: anywhere; }
+.sum { margin: 6px 0 0; display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--lens-line); border-radius: var(--r-s); } .sum .mono { overflow-wrap: anywhere; word-break: break-all; }
+.sum .same { color: var(--lumen); } .sum .diff { color: #FF8A8A; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 4px; }
+.strip button { display: grid; gap: 2px; align-content: start; padding: 8px; border: 1px solid var(--lens-line); border-radius: var(--r-s); background: var(--lens-bg-2); text-align: left; cursor: pointer; }
+.strip button.on { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); } .strip small { color: var(--lens-text-2); font-size: 11.5px; }
+.marked { outline: 3px solid var(--amber); outline-offset: 4px; border-radius: var(--r-s); }
+.mistake { border-left: 3px solid var(--warn); padding: 2px 0 2px 12px; } .mistake p { margin: 4px 0 0; }
+.check.good { box-shadow: inset 3px 0 0 var(--ok); } .check.bad { box-shadow: inset 3px 0 0 var(--warn); }
+.nums { display: flex; flex-wrap: wrap; gap: 14px; } .nums label { display: grid; gap: 4px; align-content: start; max-width: 300px; }
+.onward { display: grid; gap: 12px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--surface-2); }
+@media (max-width: 560px) { .course .hexv { font-size: 11px; } .course .hexv .o, .course .hexv .a { display: none; } }  /* all 16 bytes of a row fit */

@@ -42,6 +42,7 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 ## 6 education centers
 | Center | Status | Notes |
 |---|---|---|
+| Loupe Academy | 구현 | In progress on `feature/loupe-academy`: units 01–04 of 18 with two checks each, ranks, locks for lessons only. Values shown are read from the lab samples and compared again by a test. |
 | Learning | 구현 | Every lesson opens in the browser test. Concept map (prereq graph, read state), lesson layout with real bytes + misconceptions, glossary. Needs NTFS/ext4/memory depth. |
 | Easy | 검증 | All 3 wizards end with the original files (graded against the manifest); the photo wizard is also clicked through in a browser. Loupe as guide (mood follows the job), same real jobs, expert-screen link; bad-sector simulation only in training cases. |
 | Visual Lab | 시뮬레이션 + 검증 | FAT create/delete/overwrite/fragment/TRIM with synced map/FAT/dirent hex, rewind, export → real image (TSK grade matches, tested). Live challenges (make an A, a C and a no-overwrite B). Hash avalanche (real SHA-256). ddrescue phases. Missing: NTFS/ext4/GPT/carving/memory/packet sims, real-image structure mode beyond Hex. |

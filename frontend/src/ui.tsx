@@ -229,3 +229,21 @@ export function useSorted<R>(rows: R[], init: { key: keyof R | null; dir: 1 | -1
   const sorted = useMemo(() => (s.key ? [...rows].sort((a: any, b: any) => (a[s.key!] > b[s.key!] ? s.dir : a[s.key!] < b[s.key!] ? -s.dir : 0)) : rows), [rows, s]);
   return { sorted, s, sortBy: (k: keyof R) => setS({ key: k, dir: s.key === k ? (-s.dir as 1 | -1) : 1 }) };
 }
+
+/** Where a content item is shown. */
+const ROUTE: Record<string, string> = { concepts: "edu/learn", visuals: "edu/visual", practice: "edu/practice", scenarios: "edu/investigation",
+  assessment: "edu/assessment", features: "pro", glossary: "edu/learn", easy: "edu/easy" };
+const FEATURE_ROUTE: Record<string, string> = { "f01-disk-explorer": "disk", "f02-deleted-recovery": "deleted", "f03-partition-recovery": "partition",
+  "f04-carving": "carving", "f05-media-recovery": "media", "f06-imaging": "imaging", "f07-hex": "hex", "f08-memory": "memory", "f09-windows": "windows",
+  "f10-linux": "linux", "f11-network": "network", "f12-browser-meta": "metadata", "f13-timeline": "timeline", "f14-evidence": "evidence", "f15-reports": "reports", "f16-case": "case" };
+export function hrefOf(r: any) {
+  if (r.kind === "features") return `#/pro/${r.route ?? FEATURE_ROUTE[r.id] ?? ""}`;
+  if (r.kind === "assessment") return "#/edu/assessment";
+  return `#/${ROUTE[r.kind]}/${r.id}`;
+}
+
+export function Sources({ items }: { items: any[] }) {
+  const { t, tt } = useT();
+  return <details className="small"><summary>{t("근거 자료", "Sources")} ({items.length})</summary>
+    <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{items.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.title}</a>{x.says && <> · {tt(x.says)}</>}</li>)}</ul></details>;
+}

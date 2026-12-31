@@ -1,0 +1,382 @@
+"""The course: what it shows is what the samples hold, what opens and what counts, and that it locks nothing but lessons.
+The G numbers are those of the acceptance list the course was built to."""
+import json
+import re
+import shutil
+import struct
+import sys
+import threading
+import zlib
+from collections import Counter
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from dfc import academy, api, config, db, disk, edu, engines, jobs, labfactory, network, observe
+
+c = TestClient(api.app, base_url="http://127.0.0.1")
+O = observe.load()
+READY = [u for u in ("u01", "u02", "u03", "u04") if u in academy.course()[1]]
+
+
+@pytest.fixture(autouse=True)
+def new_learner():
+    for t in ("academy_checks", "academy_done", "academy_place"):
+        db.ex(f"DELETE FROM {t}")
+    db.ex("UPDATE cases SET description='' WHERE description LIKE '%\"academy\"%'")
+
+
+def unit(uid):
+    r = c.get(f"/api/academy/units/{uid}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def right(uid, vid):
+    v = next(v for k in academy.course()[1][uid]["checks"] for v in k["variants"] if v["id"] == vid)
+    return v["answer"] if "answer" in v else {f["id"]: str(f["answer"]) for f in v["fields"]}
+
+
+def wrong(uid, vid):
+    v = next(v for k in academy.course()[1][uid]["checks"] for v in k["variants"] if v["id"] == vid)
+    if v["type"] == "numbers":
+        return {f["id"]: "7" for f in v["fields"]}
+    return next(o["id"] for o in v["options"] if o["id"] != v["answer"]) if v["type"] == "choice" else [o["id"] for o in v["options"]]
+
+
+def send(uid, check, answer, variant=None, status=200):
+    vid = variant or next(q["id"] for q in unit(uid)["checks"] if q["check"] == check)
+    r = c.post(f"/api/academy/units/{uid}/check", json={"check": check, "variant": vid, "answer": answer})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+def solve(uid, check):
+    vid = next(q["id"] for q in unit(uid)["checks"] if q["check"] == check)
+    return send(uid, check, right(uid, vid), vid)
+
+
+def finish(*uids):
+    for u in uids:
+        solve(u, "a")
+        r = solve(u, "b")
+        assert r["finished"], u
+    return r
+
+
+states = lambda: {u["id"]: u["state"] for s in c.get("/api/academy/map").json()["stages"] for u in s["units"]}
+
+
+# ---------------- the values the lessons show ----------------
+def test_the_lessons_show_what_the_samples_hold():
+    assert observe.check() == []
+
+
+def test_a_changed_value_is_noticed():
+    other = json.loads(json.dumps(O))
+    other["u04"]["entry"]["fields"][2]["value"] = 1
+    assert observe.differences(O, other) == ["u04.entry.fields[2].value: 2048 != 1"]
+
+
+def test_the_values_agree_with_the_engines(tmp_path):
+    """observe.py reads the bytes itself; The Sleuth Kit has to find the same."""
+    built = {}
+    for lab in ("lab-insider-usb", "lab-fat-basic", "lab-fat32-lfn", "lab-fat-partition"):
+        built[lab] = labfactory.build(labfactory.load_recipe(lab), tmp_path)[0]
+    value = observe.value
+    for lab, key, name in (("lab-insider-usb", "u01.usb", "_ESIGN.PDF"), ("lab-fat-basic", "u01.basic", "_HOTO1.JPG")):
+        d = next(d for d in disk.deleted_with_recoverability(disk.open_image(built[lab]), 1048576) if d["name"] == name)
+        assert d["size"] == value(f"{key}.size") and value(f"{key}.mark") == "E5" and name[1:] == f"{value(f'{key}.name')}.{value(f'{key}.ext')}"
+    gpt = disk.filesystems(disk.open_image(built["lab-fat32-lfn"]))["filesystems"]
+    assert [f["offset"] for f in gpt if f["fs"]] == [value("u04.start_offset")] == [value("u04.start") * 512]
+    assert not [f for f in disk.filesystems(disk.open_image(built["lab-fat-partition"]))["filesystems"] if f["fs"]]
+    raw = built["lab-fat32-lfn"].read_bytes()
+    assert raw.rfind(b"EFI PART") == value("u04.backup_offset") == len(raw) - 512 and value("u04.protective.lba") == 1
+    head = raw[512:604]
+    assert zlib.crc32(head[:16] + bytes(4) + head[20:]) == struct.unpack_from("<I", head, 16)[0] and value("u04.crc_primary") and value("u04.crc_backup")
+
+
+@pytest.mark.skipif(not engines.which("tshark"), reason="needs TShark")
+def test_the_traffic_agrees_with_tshark(tmp_path):
+    from dfc.labfactory.pcaps import PCAPS
+    p = tmp_path / "leak.pcap"
+    PCAPS["insider-leak"](p)
+    _, out = network._tshark(p, "-Y", "http", "-T", "fields", "-e", "frame.number", "-e", "ip.src", "-e", "ip.dst", "-e", "http.request.method", "-e", "http.request.uri", "-e", "http.response.code", "-e", "http.content_length")
+    seen = [r.split("\t") for r in out.splitlines()]
+    assert len(seen) == len(O["leak"]["http"]) == 4
+    for (n, src, dst, method, uri, code, length), f in zip(seen, O["leak"]["http"]):
+        assert (int(n), src, dst, int(length or 0)) == (f["n"], f["src"], f["dst"], f["body"])
+        assert f["line"].startswith(f"{method} {uri} " if method else f"HTTP/1.1 {code} ") and (f["http"] == "request") == bool(method)
+
+
+# ---------------- the content is whole ----------------
+def test_the_course_is_whole():
+    assert academy.problems() == []
+    stages = academy.course()[0]["stages"]
+    assert [len(s["units"]) for s in stages] == [3, 5, 7, 3] and [u["id"] for s in stages for u in s["units"]] == [f"u{n:02}" for n in range(1, 19)]
+
+
+def test_the_right_answer_is_not_always_at_the_same_place():
+    at = Counter()
+    for x in academy.course()[1].values():
+        for k in x["checks"]:
+            for v in k["variants"]:
+                if v["type"] == "choice":
+                    at[[o["id"] for o in v["options"]].index(v["answer"])] += 1
+    assert len(at) == 4 and max(at.values()) <= sum(at.values()) / 2, at
+
+
+def test_the_tools_a_lesson_opens_exist():
+    known = set(re.findall(r'id: "(\w+)"', (config.ROOT / "frontend/src/areas.ts").read_text(encoding="utf-8")))
+    for uid, x in academy.course()[1].items():
+        for t in x["tools"]:
+            _, where, name, *rest = t["route"].split("/")
+            assert where in ("pro", "edu") and name in known and all(r in edu.content() for r in rest), (uid, t["route"])
+
+
+@pytest.mark.parametrize("spoil, says", [
+    (lambda d: d["stages"][0].update(units=[]), "finished at once"),
+    (lambda d: d["stages"][1]["units"][0].update(id="u01"), "used twice"),
+    (lambda d: d["ranks"].pop(), "one rank more"),
+])
+def test_a_broken_order_is_found(tmp_path, monkeypatch, spoil, says):  # G14
+    folder = Path(shutil.copytree(academy.DIR, tmp_path / "academy"))
+    d = yaml.safe_load((folder / "course.yaml").read_text(encoding="utf-8"))
+    spoil(d)
+    (folder / "course.yaml").write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setattr(academy, "DIR", folder)
+    academy.course.cache_clear()
+    try:
+        assert any(says in p for p in academy.problems())
+    finally:
+        monkeypatch.undo()
+        academy.course.cache_clear()
+
+
+# ---------------- what opens, what counts ----------------
+def test_g01_a_new_learner_starts_with_one_thing():
+    s = c.get("/api/academy").json()
+    assert s["rank"]["ko"] == "이병" and s["stage"] == {"id": "s1", "title": {"ko": "입문", "en": "Introduction"}, "units": 3, "done": 0}
+    assert s["now"]["id"] == "u01" and s["now"]["state"] == "open" and not s["badge"] and s["promoted"] is None
+    assert Counter(states().values()) == {"open": 1, "locked": 3, "soon": 14}
+
+
+def test_g02_looking_and_guessing_do_not_count():
+    unit("u01")
+    c.post("/api/academy/units/u01/place", json={"step": 4, "predict": "p1", "say": "지운 사람은 모른다", "draft": {"a": ["k1"]}})
+    c.post("/api/academy/units/u01/place", json={"predict": "p3"})
+    s = c.get("/api/academy").json()
+    assert s["stage"]["done"] == 0 and s["now"]["state"] == "doing" and s["now"]["step"] == 4
+    assert unit("u01")["place"] == {"step": 4, "predict": "p1", "say": "지운 사람은 모른다", "draft": {"a": ["k1"]}}  # the first guess stays
+
+
+def test_g03_what_is_right_stays_and_a_wrong_answer_points_at_the_place():
+    assert solve("u01", "a")["ok"]
+    first, second = send("u01", "b", "k1"), send("u01", "b", "k2")
+    assert not first["ok"] and first["look"]["ko"] and first["mark"] is None and second["mark"] == {"block": "entry", "field": "attr"}
+    assert "answer" not in first and "explain" not in first
+    assert [q["passed"] for q in unit("u01")["checks"]] == [True, False] and states()["u02"] == "locked"
+    assert solve("u01", "b")["finished"] and states()["u02"] == "open" and states()["u03"] == "locked"
+
+
+def test_g03_the_right_part_of_numbers_is_kept_and_a_known_mistake_is_named():
+    finish("u01", "u02", "u03")
+    r = send("u04", "a", {"lba": "1", "at": "1,048,576"})
+    assert not r["ok"] and r["parts"]["at"] == {"ok": True} and "보호 MBR" in r["parts"]["lba"]["say"]["ko"]
+    assert send("u04", "a", {"lba": "0x800", "at": "1 048 576"})["ok"]
+
+
+def test_g04_after_the_answer_was_shown_another_question_counts():
+    first = unit("u01")["checks"][0]
+    r = c.post("/api/academy/units/u01/reveal", json={"check": "a", "variant": first["id"]}).json()
+    assert r["answer"] and r["explain"]
+    send("u01", "a", right("u01", first["id"]), first["id"], status=409)
+    q = unit("u01")["checks"][0]
+    assert q["id"] != first["id"] and q["again"] and q["q"] != first["q"] and q["material"]["data"] and not q["passed"]
+    assert solve("u01", "a")["ok"] and unit("u01")["checks"][0]["id"] == q["id"]
+    # pressed twice: the second one is about a question that is gone
+    v = unit("u01")["checks"][1]["id"]
+    assert [c.post("/api/academy/units/u01/reveal", json={"check": "b", "variant": v}).status_code for _ in "12"] == [200, 409]
+
+
+def test_g05_the_last_check_of_the_stage_promotes_and_opens_one_unit():
+    finish("u01", "u02")
+    solve("u03", "a")
+    assert c.get("/api/academy").json()["rank"]["ko"] == "이병" and states()["u04"] == "locked"
+    r = solve("u03", "b")
+    assert r["promoted"]["rank"]["ko"] == "일병" and r["promoted"]["next"]["id"] == "u04" and r["promoted"]["next"]["ready"]
+    s = c.get("/api/academy").json()
+    assert s["rank"]["ko"] == "일병" and s["stage"]["title"]["ko"] == "초급" and s["stage"]["done"] == 0 and s["now"]["id"] == "u04"
+    assert states()["u04"] == "open" and "open" not in {k: v for k, v in states().items() if k != "u04"}.values()
+    assert s["promoted"]["stage"] == "s1"  # until it was shown, once
+    assert [c.post("/api/academy/seen", json={"stage": "s1"}).json()["first"] for _ in "12"] == [True, False]
+    assert c.get("/api/academy").json()["promoted"] is None
+
+
+def test_units_that_are_not_written_yet_never_finish_a_stage():
+    finish("u01", "u02", "u03", "u04")
+    s = c.get("/api/academy").json()
+    assert s["rank"]["ko"] == "일병" and s["stage"]["done"] == 1
+    if "u05" not in READY and "u05" not in academy.course()[1]:
+        assert s["now"] is None and s["waiting"]["id"] == "u05" and unit("u05")["state"] == "soon"
+
+
+def test_g07_going_over_a_finished_unit_changes_nothing():
+    finish("u01")
+    r = send("u01", "b", "k1")
+    assert not r["ok"] and r["look"] and states()["u01"] == "done" and unit("u01")["checks"][1]["passed"] and c.get("/api/academy").json()["now"]["id"] == "u02"
+    c.post("/api/academy/units/u01/place", json={"step": 1})
+    assert c.get("/api/academy").json()["now"]["id"] == "u02"
+
+
+def test_g08_a_locked_unit_shows_no_lesson_and_takes_no_answer():
+    r = unit("u03")
+    assert r["state"] == "locked" and r["now"]["id"] == "u01" and r["after"]["id"] == "u02"
+    assert set(r) == {"unit", "state", "now", "after"}
+    send("u03", "a", {"size": "512", "at": "1127936"}, "a1", status=409)
+    for path, body in (("reveal", {"check": "a", "variant": "a1"}), ("place", {"step": 2}), ("lab", {})):
+        assert c.post(f"/api/academy/units/u03/{path}", json=body).status_code == 409
+    assert c.get("/api/academy/units/nothing").status_code == 404
+    everywhere = json.dumps([c.get(p).json() for p in ("/api/edu/content", "/api/academy", "/api/academy/map")], ensure_ascii=False)
+    for x in academy.course()[1].values():
+        assert x["why"]["ko"] not in everywhere and x["checks"][0]["variants"][0]["q"]["ko"] not in everywhere
+
+
+def test_no_answer_leaves_the_server_before_it_is_earned():
+    finish("u01", "u02", "u03")
+    for uid in READY:
+        x, seen = academy.course()[1][uid], unit(uid)
+        open_checks = [q for q in seen["checks"] if not q["passed"]]
+        assert all("explain" not in q for q in open_checks)
+        text = json.dumps(open_checks)
+        assert not re.search(r'"(answer|traps|look|mark|wrong)"', text)
+        for k in x["checks"]:
+            hidden = [v for v in k["variants"] if v["id"] not in {q["id"] for q in seen["checks"]}]
+            assert hidden and all(v["q"]["en"] not in json.dumps(seen, ensure_ascii=False) for v in hidden)
+
+
+def test_g09_other_exercises_do_not_open_lessons():
+    st = c.post("/api/edu/practice/p-partition/start").json()
+    assert c.post("/api/edu/practice/p-partition/grade", json={"start_lba": 2048, "case_id": st["case_id"]}).json()["score"] == 1.0
+    c.post("/api/edu/assessment/grade", json={"answers": {q["id"]: q.get("answer", 0) for q in edu.by_kind("assessment") if q["type"] == "mcq"}})
+    assert Counter(states().values())["done"] == 0 and c.get("/api/academy").json()["rank"]["ko"] == "이병"
+    finish("u01")
+    assert not any(r["item"].startswith("u0") for r in c.get("/api/edu/progress").json()["items"])  # nor the other way round
+
+
+def test_g10_g16_a_broken_course_stops_nothing_else(monkeypatch, tmp_path):
+    monkeypatch.setattr(academy, "DIR", tmp_path)
+    academy.course.cache_clear()
+    try:
+        assert c.get("/api/academy").status_code == 503 and c.get("/api/academy/units/u01").status_code == 503
+        cid = c.post("/api/cases", json={"name": "진도 없이"}).json()["id"]
+        st = c.post("/api/edu/practice/p-deleted-basic/start").json()
+        assert c.get(f"/api/cases/{cid}").status_code == 200 and c.get(f"/api/evidence/{st['evidence_id']}/deleted?offset=1048576").json()
+        assert c.get("/api/edu/content?kind=easy").json() and c.get("/api/edu/progress").status_code == 200
+    finally:
+        monkeypatch.undo()
+        academy.course.cache_clear()
+
+
+def test_the_tools_do_not_know_the_course():
+    """Nothing outside the academy asks it for permission."""
+    for p in (config.ROOT / "backend" / "dfc").rglob("*.py"):
+        if p.name not in ("academy.py", "api.py", "__main__.py"):
+            assert not re.search(r"^\s*(from|import) .*\bacademy\b", p.read_text(encoding="utf-8"), re.M), p.name
+    text = (config.ROOT / "backend/dfc/api.py").read_text(encoding="utf-8")
+    assert set(re.findall(r"academy\.(\w+)", text)) == {"Unknown", "Refused", "summary", "overview", "seen", "view", "submit", "reveal", "save_place", "start_lab"}
+
+
+def test_g11_two_windows_at_once_count_once():
+    finish("u01", "u02")
+    solve("u03", "a")
+    v = unit("u03")["checks"][1]["id"]
+    got = []
+    go = threading.Barrier(6)
+
+    def one():
+        go.wait()
+        got.append(academy.submit("u03", "b", v, right("u03", v)))
+        db.conn().close()
+        db._local.c = None
+    many = [threading.Thread(target=one) for _ in range(6)]
+    [t.start() for t in many]
+    [t.join() for t in many]
+    assert len(got) == 6 and all(r["ok"] for r in got) and sum(r["finished"] for r in got) == 1 == sum(r["promoted"] is not None for r in got)
+    assert db.one("SELECT COUNT(*) n FROM academy_done")["n"] == 4  # three units and the stage
+    again = send("u03", "b", right("u03", v), v)  # the answer got lost on the way and is sent once more
+    assert again["ok"] and not again["finished"] and again["promoted"] is None
+
+
+def test_g11_what_could_not_be_saved_does_not_count(monkeypatch):
+    finish("u01", "u02")
+    solve("u03", "a")
+    db.conn().execute("CREATE TEMP TRIGGER full BEFORE INSERT ON main.academy_done WHEN NEW.item='s1' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    try:
+        with pytest.raises(Exception, match="disk full"):
+            academy.submit("u03", "b", "b1", right("u03", "b1"))
+    finally:
+        db.conn().execute("DROP TRIGGER full")
+    assert not unit("u03")["checks"][1]["passed"] and states()["u03"] != "done" and states()["u04"] == "locked"
+    assert solve("u03", "b")["promoted"]
+
+
+def test_g12_the_training_case_is_found_by_its_id():
+    r = c.post("/api/academy/units/u01/lab").json()
+    assert c.post("/api/academy/units/u01/lab").json() == r and unit("u01")["case"] == r  # pressed twice: one case
+    c.post("/api/cases", json={"name": "[아카데미] 01 조사와 복구"})  # the same name, somebody else's case
+    assert unit("u01")["case"] == r
+    case = c.get(f"/api/cases/{r['case_id']}").json()
+    assert case["kind"] == "training" and json.loads(case["description"])["academy"] == "u01"
+
+
+def test_g13_reading_the_example_is_enough_but_is_not_called_practice():
+    finish("u01")
+    assert unit("u02")["practice"]["done"] is False
+    finish("u02")
+    assert unit("u02")["practice"]["done"] is False and states()["u02"] == "done"
+    r = c.post("/api/academy/units/u02/lab").json()
+    for j in c.get(f"/api/cases/{r['case_id']}").json()["jobs"]:
+        jobs.wait(j["id"])
+    assert unit("u02")["practice"]["done"] is False  # hashing at registration is not the learner's work
+    assert jobs.wait(c.post(f"/api/evidence/{r['evidence_id']}/verify").json()["job"])["status"] == "done"
+    assert unit("u02")["practice"]["done"] is True
+
+
+def test_opening_lessons_makes_no_case_and_no_job():
+    n = lambda: [db.one(f"SELECT COUNT(*) n FROM {t}")["n"] for t in ("cases", "evidence", "jobs")]
+    before = n()
+    finish(*READY)
+    [unit(u) for u in READY]
+    c.get("/api/academy"), c.get("/api/academy/map")
+    assert n() == before
+
+
+def test_g14_a_unit_added_later_takes_no_rank_away(monkeypatch):
+    finish("u01", "u02", "u03")
+    c0, lessons = academy.course()
+    more = json.loads(json.dumps(c0))
+    more["stages"][0]["units"].insert(1, {**more["stages"][0]["units"][1], "id": "u99", "title": {"ko": "새 단원", "en": "New unit"}})
+    for n, u in enumerate((u for s in more["stages"] for u in s["units"]), 1):
+        u["no"] = n
+    monkeypatch.setattr(academy, "course", lambda: (more, {**lessons, "u99": lessons["u02"]}))
+    assert academy.summary()["rank"]["ko"] == "일병"
+    now = {u["id"]: u["state"] for s in academy.overview()["stages"] for u in s["units"]}
+    assert now["u99"] == "open" and now["u02"] == now["u03"] == "done" and now["u04"] == "open"
+
+
+def test_g14_an_older_data_folder_gets_the_new_tables(tmp_path):
+    """The tables of 0.6.0 with a result in them; opened by this version, twice."""
+    import sqlite3
+    import subprocess
+    old = tmp_path / "dfc.sqlite3"
+    with sqlite3.connect(old) as x:
+        x.executescript(db.SCHEMA.partition("CREATE TABLE IF NOT EXISTS academy_checks")[0])
+        x.execute("INSERT INTO progress(item, kind, score, max_score, detail, ts) VALUES('p-carving', 'practice', 1, 1, '{}', 5)")
+    x.close()
+    code = "from dfc import academy, edu; print(edu.progress_summary()['items'][0]['item'], academy.summary()['stage']['done'])"
+    for _ in "12":
+        r = subprocess.run([sys.executable, "-c", code], cwd=config.ROOT / "backend", env={**__import__("os").environ, "DFC_DATA_DIR": str(tmp_path)}, capture_output=True, text=True)
+        assert r.stdout.split() == ["p-carving", "0"], r.stderr[-500:]

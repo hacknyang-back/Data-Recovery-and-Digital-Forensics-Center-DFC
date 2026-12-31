@@ -188,6 +188,12 @@ export function useCase() {
   return { c: c.data, ev, reload: c.reload, loading: c.loading, pending: !!st.caseId && !c.data && !c.error };
 }
 
+/** What a training case was started for ({practice}, {scenario, rev} or {academy}), or null when the case does not say. */
+export function trainingOf(c: any): any {
+  if (c?.kind !== "training") return null;
+  try { const x = JSON.parse(c.description); return x && typeof x === "object" ? x : null; } catch { return null; }
+}
+
 /** Learn Mode note: appears only when the learner turns Learn Mode on. */
 export function Learn({ children, link }: { children: ReactNode; link?: string }) {
   const { learn } = useSt();

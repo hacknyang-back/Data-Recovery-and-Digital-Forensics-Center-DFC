@@ -1,0 +1,444 @@
+"""The course of the academy: its order, what is open, and the only place where a unit or a stage is counted as finished.
+
+It locks lessons and nothing else: no other module asks it anything, so every tool works the same when a file of the course is broken.
+The lessons are not part of edu.content(), whose endpoints show everything they hold. This program is open source; the locks guide a
+learner, they do not keep an answer secret."""
+import json
+import re
+import threading
+import time
+from functools import lru_cache
+
+import yaml
+
+from . import config, db, edu, jobs, labfactory, observe, services
+
+DIR = config.CONTENT_DIR / "academy"
+WHO = "local"  # one learner per installation; the column is there for programs that know their users
+OPTION = ("id", "ko", "en")
+
+
+class Refused(Exception):
+    """The request does not fit the learner's present state (a locked unit, an outdated page)."""
+
+
+class Unknown(Exception):
+    """No unit or check of that name."""
+
+
+@lru_cache(maxsize=1)
+def course():
+    """(course, {unit id: lesson}); a unit without a file has no lesson yet."""
+    c = yaml.safe_load((DIR / "course.yaml").read_text(encoding="utf-8"))
+    n = 0
+    for s in c["stages"]:
+        for u in s["units"]:
+            n += 1
+            u.update(no=n, stage=s["id"])
+    lessons = {p.stem: observe.fill(yaml.safe_load(p.read_text(encoding="utf-8"))) for p in sorted((DIR / "units").glob("*.yaml"))}
+    return c, lessons
+
+
+def _units():
+    return [u for s in course()[0]["stages"] for u in s["units"]]
+
+
+def _unit(uid):
+    return next((u for u in _units() if u["id"] == uid), None)
+
+
+# ---------------- what is finished, what is open ----------------
+def _done():
+    return {r["item"] for r in db.q("SELECT item FROM academy_done WHERE who=? AND course=?", (WHO, course()[0]["id"]))}
+
+
+def _stage_done(s, done):
+    """Recorded once and kept: a unit that is added to the stage later does not take a rank away."""
+    return s["id"] in done or bool(s["units"]) and all(u["id"] in done for u in s["units"])
+
+
+def _state(uid, done, begun=()):
+    """done, soon (no lesson yet), locked, doing or open."""
+    if uid in done:
+        return "done"
+    stages = course()[0]["stages"]
+    i = next(i for i, s in enumerate(stages) if any(u["id"] == uid for u in s["units"]))
+    ids = [u["id"] for u in stages[i]["units"]]
+    k = ids.index(uid)
+    before = ids[k - 1] in done if k else i == 0 or _stage_done(stages[i - 1], done)
+    if uid not in course()[1]:
+        return "soon"
+    return "locked" if not before else "doing" if uid in begun else "open"
+
+
+def _begun():
+    return {r["unit"] for r in db.q("SELECT unit FROM academy_place WHERE who=? AND course=?", (WHO, course()[0]["id"]))}
+
+
+def _current(done):
+    """The first unit that is not finished. None when it has no lesson yet, or when everything is finished."""
+    return next((u for u in _units() if _state(u["id"], done) in ("open", "doing")), None)
+
+
+def _name(u):
+    return {k: u[k] for k in ("id", "no", "title", "stage")} if u else None
+
+
+def _rank(done):
+    c = course()[0]
+    n = 0
+    while n < len(c["stages"]) and _stage_done(c["stages"][n], done):
+        n += 1
+    return c["ranks"][n], n
+
+
+def summary():
+    """The first screen: the rank, the stage and one thing to do."""
+    c, lessons = course()
+    done, begun = _done(), _begun()
+    rank, n = _rank(done)
+    now = _current(done)
+    stage = c["stages"][min(n, len(c["stages"]) - 1)]
+    finished = [u for u in _units() if u["id"] in done]
+    before = next((u for u in reversed(finished) if u["id"] in lessons and (not now or u["no"] < now["no"])), None)
+    out = {"title": c["title"], "rank": rank, "badge": n == len(c["stages"]), "finished": n == len(c["stages"]),
+           "stage": {"id": stage["id"], "title": stage["title"], "units": len(stage["units"]), "done": sum(u["id"] in done for u in stage["units"])},
+           "now": None, "waiting": None, "before": {**_name(before), "bridge": lessons[before["id"]]["bridge"]} if before else None, "promoted": _news()}
+    if now:
+        out["now"] = {**_name(now), "goal": now["goal"], "question": lessons[now["id"]]["question"], "state": _state(now["id"], done, begun), "step": _place(now["id"]).get("step", 0)}
+    elif not out["finished"]:
+        out["waiting"] = _name(next(u for u in _units() if u["id"] not in done))
+    return out
+
+
+def _news():
+    """A finished stage that has not been shown yet."""
+    c = course()[0]
+    r = db.one("SELECT item FROM academy_done WHERE who=? AND course=? AND seen=0 AND item IN (%s) ORDER BY ts DESC LIMIT 1" % ",".join("?" * len(c["stages"])),
+               (WHO, c["id"], *[s["id"] for s in c["stages"]]))
+    if not r:
+        return None
+    i = next(i for i, s in enumerate(c["stages"]) if s["id"] == r["item"])
+    after = c["stages"][i + 1]["units"][0] if i + 1 < len(c["stages"]) else None
+    return {"stage": r["item"], "title": c["stages"][i]["title"], "reward": c["stages"][i]["reward"], "rank": c["ranks"][i + 1], "badge": i + 1 == len(c["stages"]),
+            "next": {**_name(after), "ready": after["id"] in course()[1]} if after else None}
+
+
+def seen(stage):
+    """The promotion was shown. True only for the first one who says so."""
+    with db.conn() as c:
+        return {"first": c.execute("UPDATE academy_done SET seen=1 WHERE who=? AND course=? AND item=? AND seen=0", (WHO, course()[0]["id"], stage)).rowcount == 1}
+
+
+def overview():
+    """The map: every stage with the titles of its units, no lesson text."""
+    c = course()[0]
+    done, begun = _done(), _begun()
+    out = []
+    for i, s in enumerate(c["stages"]):
+        units = [{**_name(u), "goal": u["goal"], "state": _state(u["id"], done, begun), "practice": _practised(u["id"])} for u in s["units"]]
+        opened = i == 0 or _stage_done(c["stages"][i - 1], done)
+        out.append({"id": s["id"], "title": s["title"], "can": s["can"], "rank": c["ranks"][i], "state": "done" if _stage_done(s, done) else "open" if opened else "locked",
+                    "after": None if opened else _name(c["stages"][i - 1]["units"][-1]), "units": units, "done": sum(u["state"] == "done" for u in units)})
+    return {"title": c["title"], "stages": out, "now": _name(_current(done)), "total": sum(len(s["units"]) for s in out), "done": sum(s["done"] for s in out)}
+
+
+# ---------------- one unit ----------------
+def _rows(uid):
+    return {r["item"]: r for r in db.q("SELECT * FROM academy_checks WHERE who=? AND course=? AND unit=?", (WHO, course()[0]["id"], uid))}
+
+
+def _variant(check, row):
+    """The question to answer now. Once its answer was shown, the other one has to be solved."""
+    if row and row["passed"]:
+        v = next((v for v in check["variants"] if v["id"] == row["variant"]), None)
+        if v:
+            return v
+    return check["variants"][(row["reveals"] if row else 0) % len(check["variants"])]
+
+
+def _block(b):
+    """A block of a lesson with the observed values it names, instead of their name."""
+    out = {k: v for k, v in b.items() if k != "src"}
+    if "src" in b:
+        out["data"] = observe.value(b["src"])
+    if "tabs" in b:
+        out["tabs"] = [_block(t) for t in b["tabs"]]
+    return out
+
+
+def _question(check, row):
+    """What the browser may know of a question: neither the answer nor the hints that would give it away."""
+    v = _variant(check, row)
+    out = {"check": check["id"], "id": v["id"], "type": v["type"], "q": v["q"], "passed": bool(row and row["passed"]), "attempts": row["attempts"] if row else 0,
+           "again": bool(row and row["reveals"] and not row["passed"])}
+    if "material" in v:
+        out["material"] = _block(v["material"])
+    if "options" in v:
+        out["options"] = [{k: o[k] for k in OPTION} for o in v["options"]]
+    if "fields" in v:
+        out["fields"] = [{k: f[k] for k in (*OPTION, "unit")} for f in v["fields"]]
+    if out["passed"]:
+        out["explain"] = v["explain"]
+    return out
+
+
+SHOWN = ("id", "rev", "question", "task", "outcome", "why", "predict", "compare", "mistake", "say", "bridge", "sources", "lab")
+
+
+def view(uid):
+    """A unit. A locked one comes without its lesson, but says what opens it."""
+    u = _unit(uid)
+    if not u:
+        raise Unknown(uid)
+    done = _done()
+    state = _state(uid, done, _begun())
+    order = _units()
+    out = {"unit": _name(u), "state": state, "now": _name(_current(done)), "after": _name(order[u["no"] - 2]) if u["no"] > 1 else None}
+    if state in ("locked", "soon"):
+        return out
+    x = course()[1][uid]
+    follow = order[u["no"]] if u["no"] < len(order) else None
+    known = edu.content()
+    out.update({k: x[k] for k in SHOWN if k in x})
+    out.update(observe=[_block(b) for b in x["observe"]], place=_place(uid),
+               tools=[{**{k: t[k] for k in ("route", "ko", "en", "does")}} for t in x.get("tools", [])],
+               checks=[_question(c, _rows(uid).get(c["id"])) for c in x["checks"]],
+               links=[{"id": i, "kind": known[i]["kind"], "title": known[i].get("title")} for i in x.get("links", [])],
+               practice={**x["practice"], "done": _practised(uid)} if "practice" in x else None, case=_case(uid),
+               next={**_name(follow), "state": _state(follow["id"], done)} if follow else None)
+    return out
+
+
+def _open(uid):
+    if not _unit(uid):
+        raise Unknown(uid)
+    if _state(uid, _done()) in ("locked", "soon"):
+        raise Refused("아직 열리지 않은 단원입니다 / this unit is not open yet")
+    return course()[1][uid]
+
+
+# ---------------- the two questions of a unit ----------------
+def number(text):
+    """1048576, 1,048,576 and 0x100000 are the same number; anything else is None."""
+    t = re.sub(r"[\s,_]", "", str(text)).lower()
+    return int(t, 16) if re.fullmatch(r"0x[0-9a-f]{1,16}", t) else int(t) if re.fullmatch(r"[0-9]{1,20}", t) else None
+
+
+def grade(v, answer):
+    """{"ok", "parts"}: parts names what is right already and what a wrong value most likely is."""
+    if v["type"] == "choice":
+        return {"ok": answer == v["answer"], "parts": {}}
+    if v["type"] == "multi":
+        given = answer if isinstance(answer, list) else []
+        return {"ok": sorted(map(str, given)) == sorted(v["answer"]), "parts": {}}  # one wrong line among the right ones is wrong
+    parts = {}
+    for f in v["fields"]:
+        n = number((answer if isinstance(answer, dict) else {}).get(f["id"], ""))
+        say = {"ko": "십진수나 0x로 시작하는 16진수로 적으세요.", "en": "Write a decimal number, or a hexadecimal one starting with 0x."} if n is None else \
+            next((t["say"] for t in f.get("traps", []) if int(t["value"]) == n), None)
+        parts[f["id"]] = {"ok": n == int(f["answer"]), **({"say": say} if say and n != int(f["answer"]) else {})}
+    return {"ok": all(p["ok"] for p in parts.values()), "parts": parts}
+
+
+def _check_of(uid, item):
+    c = next((c for c in _open(uid)["checks"] if c["id"] == item), None)
+    if not c:
+        raise Unknown(item)
+    return c
+
+
+STALE = "문제가 바뀌었습니다. 화면을 새로 읽습니다 / the question has changed, reading the page again"
+
+
+def _touch(c, uid, item, **new):
+    """Write one check of the learner inside the running transaction."""
+    key = (WHO, course()[0]["id"], uid, item)
+    c.execute("INSERT OR IGNORE INTO academy_checks(who, course, unit, item) VALUES(?,?,?,?)", key)
+    c.execute(f"UPDATE academy_checks SET {', '.join(f'{k}=?' for k in new)} WHERE who=? AND course=? AND unit=? AND item=?", (*new.values(), *key))
+
+
+def submit(uid, item, variant, answer):
+    """Grade an answer. The last check, the unit and the stage are written together or not at all; sent again, nothing changes."""
+    check = _check_of(uid, item)
+    v = next((v for v in check["variants"] if v["id"] == variant), None)
+    if not v:
+        raise Refused(STALE)
+    result = grade(v, answer)
+    cid, rev, now = course()[0]["id"], course()[1][uid]["rev"], time.time()
+    stage = next(s for s in course()[0]["stages"] if s["id"] == _unit(uid)["stage"])
+    finished = False
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")  # two windows, one after the other
+        row, done = _rows(uid).get(item), _done()
+        if not (row and row["passed"]) and uid not in done:
+            if v is not _variant(check, row):
+                raise Refused(STALE)
+            if result["ok"]:
+                _touch(c, uid, item, passed=now, variant=variant, rev=rev)
+                if all(r and r["passed"] for r in map(_rows(uid).get, (x["id"] for x in course()[1][uid]["checks"]))):
+                    c.execute("INSERT OR IGNORE INTO academy_done(who, course, item, rev, ts) VALUES(?,?,?,?,?)", (WHO, cid, uid, rev, now))
+                    finished = True
+                    if all(u["id"] in done | {uid} for u in stage["units"]):
+                        c.execute("INSERT OR IGNORE INTO academy_done(who, course, item, rev, ts) VALUES(?,?,?,?,?)", (WHO, cid, stage["id"], course()[0]["rev"], now))
+            else:
+                _touch(c, uid, item, attempts=(row["attempts"] if row else 0) + 1)
+    out = {"ok": result["ok"], "parts": result["parts"], "finished": finished, "promoted": _news() if finished else None}
+    if result["ok"]:
+        out["explain"] = v["explain"]
+    else:
+        tries = (row["attempts"] if row else 0) + 1
+        out.update(look=v["look"], attempts=tries, mark=v["mark"] if tries > 1 else None)  # the second hint shows the very line
+    return out
+
+
+def reveal(uid, item, variant):
+    """Show the answer. The question that was given away no longer counts; the next one uses other evidence."""
+    check = _check_of(uid, item)
+    v = next((v for v in check["variants"] if v["id"] == variant), None)
+    if not v:
+        raise Refused(STALE)
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = _rows(uid).get(item)
+        if not (row and row["passed"]) and uid not in _done():
+            if v is not _variant(check, row):
+                raise Refused(STALE)
+            _touch(c, uid, item, reveals=(row["reveals"] if row else 0) + 1)
+    names = {o["id"]: {"ko": o["ko"], "en": o["en"]} for o in v.get("options", [])}
+    right = [names[i] for i in ([v["answer"]] if v["type"] == "choice" else v["answer"])] if names else \
+        [{"ko": f"{f['ko']}: {int(f['answer']):,}", "en": f"{f['en']}: {int(f['answer']):,}"} for f in v["fields"]]
+    return {"answer": right, "explain": v["explain"]}
+
+
+# ---------------- where the learner was ----------------
+def _place(uid):
+    r = db.one("SELECT data FROM academy_place WHERE who=? AND course=? AND unit=?", (WHO, course()[0]["id"], uid))
+    return json.loads(r["data"]) if r else {}
+
+
+def save_place(uid, body):
+    """The step, what was expected before looking, the learner's own sentence and answers not yet sent. Nothing here counts as progress."""
+    x = _open(uid)
+    old = _place(uid)
+    if isinstance(body.get("step"), int):
+        old["step"] = max(0, min(body["step"], 9))
+    if "predict" not in old and body.get("predict") in {o["id"] for o in x["predict"]["options"]}:
+        old["predict"] = body["predict"]  # the first one stays: the last unit shows it again
+    if isinstance(body.get("say"), str):
+        old["say"] = body["say"][:2000]
+    if isinstance(body.get("draft"), dict) and len(json.dumps(body["draft"])) < 4000:
+        old["draft"] = body["draft"]
+    db.ex("INSERT INTO academy_place(who, course, unit, data, ts) VALUES(?,?,?,?,?) ON CONFLICT(who, course, unit) DO UPDATE SET data=excluded.data, ts=excluded.ts",
+          (WHO, course()[0]["id"], uid, json.dumps(old, ensure_ascii=False), time.time()))
+    return old
+
+
+# ---------------- hands-on practice: an ordinary training case ----------------
+_one_at_a_time = threading.Lock()
+
+
+def _case(uid):
+    """The training case that was made for this unit, found by the id it carries."""
+    for r in db.q("SELECT id, description FROM cases WHERE kind='training' AND description LIKE ? ORDER BY id DESC", (f'%"academy": "{uid}"%',)):
+        try:
+            if json.loads(r["description"]).get("academy") == uid:
+                return {"case_id": r["id"], "evidence_id": db.one("SELECT id FROM evidence WHERE case_id=? ORDER BY id LIMIT 1", (r["id"],))["id"]}
+        except (ValueError, AttributeError, TypeError):  # text that somebody typed, or a case without its evidence
+            continue
+    return None
+
+
+def start_lab(uid):
+    """Make the training case of a unit, or give back the one that is there. Only called when the learner presses the button."""
+    x = _open(uid)
+    if "lab" not in x:
+        raise Unknown(uid)
+    with _one_at_a_time:  # a double click makes one case
+        old = _case(uid)
+        if old:
+            return old
+        u = _unit(uid)
+        path = services.lab_image(x["lab"])
+        about = {"academy": uid, "briefing": {k: f"{u['no']:02} {u['title'][k]}: {x['task'][k]}" for k in ("ko", "en")}}
+        cid = services.create_case(f"[아카데미] {u['no']:02} {u['title']['ko']}", json.dumps(about, ensure_ascii=False), kind="training")
+        eid, _ = services.add_evidence(cid, path, label=x["lab"])
+        return {"case_id": cid, "evidence_id": eid}
+
+
+def _practised(uid):
+    """Whether the work a unit names was really done in its training case. Read from the jobs, never written down as "done"."""
+    want, case = course()[1].get(uid, {}).get("practice"), _case(uid)
+    if not want or not case:
+        return False
+    found = (jobs.get(r["id"]) for r in db.q("SELECT id FROM jobs WHERE case_id=? AND kind=? AND status='done'", (case["case_id"], want["job"])))
+    return any(want["job"] != "hash_evidence" or (j["result"] or {}).get("verify") is True for j in found)
+
+
+# ---------------- is the course whole? ----------------
+def problems():
+    """Everything that would leave a learner stuck or show something untrue. Empty when the course can be used."""
+    out = []
+    try:
+        c, lessons = course()
+    except Exception as x:  # a file that cannot be read, or a value that no sample holds
+        return [f"course: {type(x).__name__}: {x}"]
+    ids = [u["id"] for u in _units()]
+    say = lambda where, what: out.append(f"{where}: {what}")
+    if len(set(ids + [s["id"] for s in c["stages"]])) != len(ids) + len(c["stages"]):
+        say("course", "an id is used twice")
+    if len(c["ranks"]) != len(c["stages"]) + 1:
+        say("course", "one rank more than there are stages is needed")
+    for s in c["stages"]:
+        if not s["units"]:
+            say(s["id"], "a stage without units would be finished at once")
+    for uid in lessons.keys() - set(ids):
+        say(uid, "not in course.yaml")
+
+    def texts(x, at):
+        if isinstance(x, dict):
+            if "ko" in x or "en" in x:
+                if not all(isinstance(x.get(k), str) for k in ("ko", "en")) or re.search("[가-힣]", x["en"]) or bool(x["ko"]) != bool(x["en"]):
+                    say(at, "needs both languages")
+            for k, v in x.items():
+                texts(v, f"{at}.{k}")
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                texts(v, f"{at}[{i}]")
+        elif isinstance(x, str) and "{{" in x:
+            say(at, f"no value for {x[:40]}")
+    texts({"stages": c["stages"], "ranks": c["ranks"], "title": c["title"]}, "course")
+    for uid, x in lessons.items():
+        texts(x, uid)
+        if x["id"] != uid:
+            say(uid, "file name and id differ")
+        blocks = {b["id"]: b for b in x["observe"]}
+        for i in x.get("links", []):
+            if i not in edu.content():
+                say(uid, f"link to {i} leads nowhere")
+        if "lab" in x and x["lab"] not in {r["id"] for r in labfactory.list_recipes()}:
+            say(uid, f"no lab {x['lab']}")
+        if len(x["checks"]) != 2:
+            say(uid, "a unit has two checks")
+        for k in x["checks"]:
+            if len({json.dumps([v["q"], v.get("material"), v["answer"] if "answer" in v else v["fields"]], sort_keys=True) for v in k["variants"]}) < 2:
+                say(f"{uid}.{k['id']}", "needs a second question for those who looked at the answer")
+            for v in k["variants"]:
+                at = f"{uid}.{v['id']}"
+                names = [o["id"] for o in v.get("options", v.get("fields", []))]
+                right = [v["answer"]] if v["type"] == "choice" else v["answer"] if v["type"] == "multi" else names
+                if len(set(names)) != len(names) or not right or not set(right) <= set(names) or v["type"] == "multi" and len(right) == len(names):
+                    say(at, "options and answer do not fit")
+                if v["type"] == "numbers":
+                    for f in v["fields"]:
+                        if number(f["answer"]) is None or any(number(t["value"]) in (None, number(f["answer"])) for t in f.get("traps", [])):
+                            say(at, f"the values of {f['id']} do not fit")
+                mat, m = v.get("material"), v["mark"]
+                seen_in = {**blocks, **({mat["block"]: mat} if mat else {}), "mistake": {}, "compare": {}}
+                if m["block"] not in seen_in:
+                    say(at, f"the hint points at {m['block']}, which is not there")
+                elif "field" in m:
+                    d = observe.value(seen_in[m["block"]]["src"])
+                    if m["field"] not in [f["id"] for f in d.get("fields", d.get("copies", []))]:
+                        say(at, f"the hint points at {m['field']}, which is not there")
+    return out

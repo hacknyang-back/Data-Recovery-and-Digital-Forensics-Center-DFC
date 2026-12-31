@@ -1,24 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cat, type Mood } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
-import { api, canPickFile, CopyAnew, CopyNotes, fmtBytes, JobBar, Md, pickFile, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
-import { Empty, Grade, GRADE_TEXT, Lens, Page, Panel, Steps, Tabs, VTable } from "../ui";
+import { api, canPickFile, CopyAnew, CopyNotes, fmtBytes, JobBar, Md, pickFile, trainingOf, useApi, useCase, useJob, usePlatform, useSt, useT } from "../lib";
+import { Empty, Grade, GRADE_TEXT, hrefOf, Lens, Page, Panel, Sources, Steps, Tabs, VTable } from "../ui";
 
-const ROUTE: Record<string, string> = { concepts: "edu/learn", visuals: "edu/visual", practice: "edu/practice", scenarios: "edu/investigation",
-  assessment: "edu/assessment", features: "pro", glossary: "edu/learn", easy: "edu/easy" };
-const FEATURE_ROUTE: Record<string, string> = { "f01-disk-explorer": "disk", "f02-deleted-recovery": "deleted", "f03-partition-recovery": "partition",
-  "f04-carving": "carving", "f05-media-recovery": "media", "f06-imaging": "imaging", "f07-hex": "hex", "f08-memory": "memory", "f09-windows": "windows",
-  "f10-linux": "linux", "f11-network": "network", "f12-browser-meta": "metadata", "f13-timeline": "timeline", "f14-evidence": "evidence", "f15-reports": "reports", "f16-case": "case" };
-export function hrefOf(r: any) {
-  if (r.kind === "features") return `#/pro/${r.route ?? FEATURE_ROUTE[r.id] ?? ""}`;
-  if (r.kind === "assessment") return "#/edu/assessment";
-  return `#/${ROUTE[r.kind]}/${r.id}`;
-}
-/** What a training case was started for ({practice} or {scenario, rev}), or null when the case does not say. */
-export function trainingOf(c: any): any {
-  if (c?.kind !== "training") return null;
-  try { const x = JSON.parse(c.description); return x && typeof x === "object" ? x : null; } catch { return null; }
-}
 const KIND: Record<string, [string, string, string]> = { concepts: ["개념", "Concept", "learn"], features: ["전문 기능", "Feature", "bench"], visuals: ["Visual Lab", "Visual Lab", "visual"],
   practice: ["실습", "Practice", "practice"], scenarios: ["사건", "Investigation", "investigate"], assessment: ["평가", "Assessment", "assess"], glossary: ["용어", "Term", "tag"], easy: ["Easy", "Easy", "easy"] };
 const LEVEL: [string, string][] = [["입문", "Beginner"], ["중급", "Intermediate"], ["심화", "Advanced"]];
@@ -31,12 +16,6 @@ export function Related({ items }: { items: any[] }) {
     <div style={{ display: "grid", gap: 6 }}>{items.map((r) => <a key={r.id} href={hrefOf(r)} className="row" style={{ textDecoration: "none", color: "inherit", padding: "4px 0" }}>
       <Icon name={KIND[r.kind]?.[2] ?? "file"} size={16} /><span style={{ flex: 1 }}>{tt(r.title) || tt(r.q) || r.id}</span><span className={`chip ${r.kind === "visuals" ? "sim" : r.kind === "practice" ? "real" : ""}`}>{t(KIND[r.kind]?.[0] ?? r.kind, KIND[r.kind]?.[1] ?? r.kind)}</span></a>)}</div>
   </Panel>;
-}
-
-export function Sources({ items }: { items: any[] }) {
-  const { t, tt } = useT();
-  return <details className="small"><summary>{t("근거 자료", "Sources")} ({items.length})</summary>
-    <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{items.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.title}</a>{x.says && <> · {tt(x.says)}</>}</li>)}</ul></details>;
 }
 
 /* ============================================================== Learning Center */

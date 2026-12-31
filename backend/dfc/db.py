@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, case_id INTEGER NOT NU
   type TEXT, description TEXT, evidence_id INTEGER, ref TEXT, tags TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS progress(id INTEGER PRIMARY KEY, item TEXT NOT NULL, kind TEXT, score REAL,
   max_score REAL, detail TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS academy_checks(who TEXT NOT NULL, course TEXT NOT NULL, unit TEXT NOT NULL, item TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, reveals INTEGER NOT NULL DEFAULT 0, passed REAL, variant TEXT, rev INTEGER, PRIMARY KEY(who, course, unit, item));
+CREATE TABLE IF NOT EXISTS academy_done(who TEXT NOT NULL, course TEXT NOT NULL, item TEXT NOT NULL, rev INTEGER, ts REAL NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(who, course, item));
+CREATE TABLE IF NOT EXISTS academy_place(who TEXT NOT NULL, course TEXT NOT NULL, unit TEXT NOT NULL, data TEXT NOT NULL, ts REAL NOT NULL,
+  PRIMARY KEY(who, course, unit));
 CREATE INDEX IF NOT EXISTS ix_events_case ON events(case_id, ts);
 """
 

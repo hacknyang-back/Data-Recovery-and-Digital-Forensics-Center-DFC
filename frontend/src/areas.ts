@@ -31,6 +31,7 @@ export const AREAS: Area[] = [
   { id: "network", group: "forensics", icon: "network", ko: "네트워크 포렌식", en: "Network", dko: "PCAP 대화·DNS·HTTP·TLS", den: "PCAP conversations, DNS, HTTP, TLS", status: "verified", accepts: ["pcap"] },
   { id: "metadata", group: "forensics", icon: "browser", ko: "브라우저·메타데이터", en: "Browser & Metadata", dko: "방문·다운로드·EXIF/GPS", den: "Visits, downloads, EXIF/GPS", status: "verified", accepts: [...DISK, "sqlite"] },
   { id: "timeline", group: "forensics", icon: "timeline", ko: "타임라인·사건 재구성", en: "Timeline", dko: "모든 출처를 하나의 시간축에", den: "Every source on one time axis", status: "verified" },
+  { id: "course", group: "edu", icon: "flag", ko: "루페 아카데미", en: "Loupe Academy", dko: "기초부터 종합 조사까지 차례로", den: "From the basics to a full investigation", status: "impl", href: "#/edu/course" },
   { id: "learn", group: "edu", icon: "learn", ko: "Learning Center", en: "Learning Center", dko: "왜 그렇게 되는가", den: "Why it works", status: "impl", href: "#/edu/learn" },
   { id: "easy", group: "edu", icon: "easy", ko: "Easy Center", en: "Easy Center", dko: "루페와 함께 실제 복구", den: "A real recovery, guided", status: "verified", href: "#/edu/easy" },
   { id: "visual", group: "edu", icon: "visual", ko: "Visual Lab", en: "Visual Lab", dko: "직접 조작하는 시뮬레이션", den: "Hands-on simulations", status: "sim", href: "#/edu/visual" },

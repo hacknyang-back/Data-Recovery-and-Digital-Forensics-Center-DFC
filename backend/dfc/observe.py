@@ -167,7 +167,7 @@ def observe():
         "u02": {"weekly": _copies(text(usb, f_usb, weekly), {"flip": "WEEKLY-1.TXT", "same": "WEEKLY-2.TXT", "cut": "WEEKLY-3.TXT"}, (100, 0)),
                 "budget": _copies(text(basic, f_basic, budget), {"flip": "BUDGET-C.TXT", "same": "BUDGET-A.TXT", "cut": "BUDGET-B.TXT"}, (2222, 3))},
         "u03": {"size": len(usb), "sectors": len(usb) // S, "boot": _piece(usb, part, 64, FAT_BOOT), "part_lba": 2048, "part_offset": part,
-                "work_lba": f_usb["data_lba"], "work_offset": work, "work": _piece(usb, work, 128),
+                "work_lba": f_usb["data_lba"], "work_offset": work, "work_before": work - S, "work": _piece(usb, work, 128),
                 "gpt_boot": _piece(gpt, part, 64, FAT_BOOT[:-1]), "gpt_fat_lba": 2048 + _val(_piece(gpt, part, 64, FAT_BOOT), "res"),
                 "gpt_fat_offset": (2048 + _val(_piece(gpt, part, 64, FAT_BOOT), "res")) * S,
                 "spots": [{"lba": n, "offset": n * S, "hex": usb[n * S:n * S + 32].hex()} for n in (0, 1, 2047, 2048, f_usb["root_lba"], f_usb["data_lba"])]},
