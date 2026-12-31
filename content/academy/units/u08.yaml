@@ -1,0 +1,129 @@
+id: u08
+rev: 1
+question: {ko: "파일명이 가리키는 inode는 무엇을 보관하는가?", en: "What does the inode behind a file name keep?"}
+task: {ko: "ext4에서 이름 → inode → 내용을 따라가고, 삭제 뒤에 어디가 끊겼는지 찾습니다.", en: "Follow name → inode → content on ext4 and find where the link is cut after a deletion."}
+outcome: {ko: "FAT, NTFS, ext4가 이름과 내용을 잇는 방법을 견주고, 이름 없이 찾은 자료의 한계를 말할 수 있습니다.", en: "You can compare how FAT, NTFS and ext4 link a name to its content and state the limits of data found without a name."}
+why:
+  ko: "FAT의 항목은 시작 클러스터를, NTFS의 레코드는 데이터 런을 갖고 있었습니다. ext4의 디렉터리 항목에는 이름과 **inode 번호**만 있습니다. 크기, 시각, 내용의 자리는 inode가 보관합니다."
+  en: "A FAT entry held the first cluster, an NTFS record the data runs. A directory entry of ext4 only has the name and an **inode number**. Size, times and the location of the content are kept by the inode."
+predict:
+  q: {ko: "ext4에서 지운 사진의 이름은 목록에 보이는데 크기가 0으로 나옵니다. 사진의 내용은 어떻게 됐을까요?", en: "On ext4 a deleted photo is listed by name, but with a size of 0. What happened to its content?"}
+  options:
+  - {id: p1, ko: "0바이트가 됐으니 사라졌다", en: "It has 0 bytes, so it is gone"}
+  - {id: p2, ko: "그대로 있고, 찾아가는 길만 없다", en: "It is still there; only the way to it is missing"}
+  - {id: p3, ko: "휴지통에 있다", en: "It is in the trash"}
+observe:
+- id: chain
+  type: tabs
+  title: {ko: "todo.txt: 이름에서 내용까지", en: "todo.txt: from the name to the content"}
+  does: {ko: "①에서 읽은 inode 번호가 ②를, ②의 시작 블록이 ③을 알려 줍니다.", en: "The inode number in ① leads to ②, the start block in ② to ③."}
+  tabs:
+  - {src: u08.entry, focus: ino, title: {ko: "① 디렉터리 항목", en: "① Directory entry"}, note: {ko: "이름과 inode 번호 {{u08.ino}}만 있습니다. 크기도 자리도 없습니다.", en: "Only the name and the inode number {{u08.ino}}. Neither size nor location."}}
+  - {src: u08.inode, focus: block, title: {ko: "② inode {{u08.ino}}번", en: "② Inode {{u08.ino}}"}, note: {ko: "크기 {{u08.inode.size|n}}바이트와 **extent**가 있습니다. extent는 ‘몇 번 블록부터 몇 개’를 적은 기록입니다. 여기서는 {{u08.block}}번부터 {{u08.inode.len}}개입니다. 이름은 inode에 없습니다.", en: "It has the size, {{u08.inode.size|n}} bytes, and an **extent**: “from which block, how many”. Here from {{u08.block}}, {{u08.inode.len}} blocks. The name is not in the inode."}}
+  - {src: u08.data, title: {ko: "③ 내용", en: "③ Content"}, note: {ko: "블록은 {{u08.bs|n}}바이트입니다. {{u08.block}} × {{u08.bs|n}} + {{u04.start_offset|n}} = {{u08.at|n}}바이트 자리에 글자가 있습니다.", en: "A block is {{u08.bs|n}} bytes. {{u08.block}} × {{u08.bs|n}} + {{u04.start_offset|n}} = byte {{u08.at|n}}, where the text is."}}
+- id: cut
+  type: tabs
+  title: {ko: "지운 photo.jpg: 어디가 끊겼나", en: "The deleted photo.jpg: where is the link cut?"}
+  does: {ko: "앞의 ②와 같은 칸을 견주세요. 시작 블록이 남아 있나요?", en: "Compare the fields with ② above. Is there still a start block?"}
+  tabs:
+  - {src: u08.gone.photo.piece, focus: block, title: {ko: "① inode {{u08.gone.photo.inode}}번", en: "① Inode {{u08.gone.photo.inode}}"}, note: {ko: "크기가 0, extent의 수가 0, 시작 블록도 0입니다. 내용으로 가는 길이 끊겼습니다. 대신 FAT에는 없던 **삭제 시각** 칸에 {{u08.deletion_time.photo}} (UTC)가 적혀 있습니다.", en: "Size 0, number of extents 0, start block 0: the way to the content is cut. But there is a field FAT did not have, the **deletion time**: {{u08.deletion_time.photo}} (UTC)."}}
+  - {src: u08.gone.photo.start, title: {ko: "② 카빙이 찾은 자리", en: "② The place carving found"}, note: {ko: "**카빙(carving)**은 이름과 inode를 쓰지 않고, 파일의 시작과 끝 모양을 이미지 전체에서 찾습니다. {{u08.gone.photo.at|n}}바이트 자리에 JPEG의 시작 `FF D8 FF`가 있었고, 꺼낸 {{u08.gone.photo.size|n}}바이트는 원본과 해시가 같습니다. 원래 이름은 이 바이트 어디에도 없습니다.", en: "**Carving** uses neither name nor inode; it looks for the shape of the start and end of a file in the whole image. At byte {{u08.gone.photo.at|n}} it found `FF D8 FF`, the start of a JPEG, and the {{u08.gone.photo.size|n}} bytes taken out have the hash of the original. The original name is nowhere in these bytes."}}
+- id: three
+  type: table
+  title: {ko: "세 파일시스템에서 이름과 내용을 잇는 방법", en: "How three file systems link a name to its content"}
+  does: {ko: "마지막 칸은 이 과정의 표본에서 지운 뒤에 읽은 것입니다.", en: "The last column is what was read after the deletions in the samples of this course."}
+  cols:
+  - {key: name, ko: "", en: ""}
+  - {key: way, ko: "이름에서 내용까지", en: "From the name to the content"}
+  - {key: after, ko: "지운 뒤", en: "After the deletion"}
+  rows:
+  - {name: "FAT", way: {ko: "항목의 시작 클러스터 → FAT의 칸 → 클러스터", en: "first cluster in the entry → FAT fields → clusters"}, after: {ko: "시작 클러스터는 남고 FAT의 칸이 0", en: "first cluster left, FAT fields 0"}}
+  - {name: "NTFS", way: {ko: "레코드의 데이터 런 → 클러스터. 작으면 레코드 안", en: "data run in the record → clusters; inside the record if small"}, after: {ko: "레코드와 데이터 런이 남음. 레코드가 다시 쓰이면 사라짐", en: "record and data run left, until the record is used again"}}
+  - {name: "ext4", way: {ko: "항목의 inode 번호 → inode의 extent → 블록", en: "inode number in the entry → extent in the inode → blocks"}, after: {ko: "이름은 남고 inode의 크기와 extent가 0", en: "name left, size and extents in the inode 0"}}
+- id: model
+  type: more
+  title: {ko: "더 알아보기: 이 표본의 삭제는 모형이다", en: "More: the deletion in this sample is a model"}
+  body:
+    ko: |
+      표본의 파일은 `debugfs`라는 도구로 지우고, 커널이 지울 때처럼 inode의 크기와 extent를 지웠습니다. **저널(journal)**의 기록은 만들지 않았습니다. 실제 시스템에서는 저널에 옛 inode가 남아 자리를 알 수 있는 경우도 있습니다. 그래서 ‘ext4는 언제나 이렇다’고 말할 수 없습니다.
+
+      삭제 시각 칸도 inode가 다시 쓰이면 바뀝니다. 그 시각은 시스템의 시계로 적은 값입니다.
+    en: |
+      The files of the sample were deleted with the tool `debugfs`, and size and extents of the inode were cleared as the kernel does. No **journal** records were made. On a real system an old copy of the inode may be left in the journal and show the location. So one cannot say that ext4 always looks like this.
+
+      The deletion time changes too when the inode is used again, and it is written by the clock of the system.
+tools:
+- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "지운 두 파일이 등급 D, 크기 0으로 나옵니다. 까닭에 ‘위치 정보 없음’이라고 적히는지 보세요.", en: "The two deleted files appear with grade D and size 0. Check that the reason says “Location lost”."}}
+- {route: /pro/carving, ko: "파일 카빙", en: "File Carving", does: {ko: "이미지 전체에서 파일의 시작과 끝을 찾아 꺼냅니다. 결과의 이름이 원래 이름이 아니라 위치인 것을 확인하세요.", en: "Looks for the start and end of files in the whole image and takes them out. Note that the results are named by position, not by their original name."}}
+lab: lab-ext4-basic
+practice: {job: carve, ko: "훈련 이미지에서 카빙을 끝내면 직접 실습으로 기록됩니다.", en: "Finishing a carving job on the training image counts as hands-on practice."}
+compare:
+- {ko: "지운 사진의 inode", en: "The inode of the deleted photo", seen: {ko: "크기 {{u08.gone.photo.piece.size}}, 시작 블록 {{u08.gone.photo.piece.block}}. 내용의 자리를 알 수 없음", en: "Size {{u08.gone.photo.piece.size}}, start block {{u08.gone.photo.piece.block}}: the location is unknown"}, ok: false}
+- {ko: "지운 사진의 내용", en: "The content of the deleted photo", seen: {ko: "{{u08.gone.photo.at|n}}바이트 자리에 그대로. 원본과 해시가 같음", en: "Still at byte {{u08.gone.photo.at|n}}, with the hash of the original"}, ok: true}
+- {ko: "그 내용의 원래 이름", en: "The original name of that content", seen: {ko: "내용 안에 없음", en: "Not in the content"}, ok: false}
+mistake:
+  wrong: {ko: "“목록에 photo.jpg가 있고 카빙으로 JPEG를 찾았으니, 그 JPEG가 photo.jpg다.”", en: "“photo.jpg is in the list and carving found a JPEG, so that JPEG is photo.jpg.”"}
+  right: {ko: "이름과 내용을 잇던 inode의 자리가 지워졌습니다. 그럴 가능성은 있지만, 둘을 잇는 기록이 없으면 확인된 사실로 적지 않습니다.", en: "The location in the inode that linked name and content was cleared. It may well be, but without a record that links the two it is not written down as a fact."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: multi
+    q: {ko: "이름에서 내용까지 바르게 이은 것을 모두 고르세요.", en: "Choose every correct way from a name to its content."}
+    options:
+    - {id: k1, ko: "FAT: 디렉터리 항목의 시작 클러스터 → FAT의 칸 → 클러스터", en: "FAT: first cluster in the directory entry → FAT fields → clusters"}
+    - {id: k2, ko: "FAT: 디렉터리 항목의 inode 번호 → extent → 클러스터", en: "FAT: inode number in the directory entry → extent → clusters"}
+    - {id: k3, ko: "ext4: 디렉터리 항목의 inode 번호 → inode의 extent → 블록", en: "ext4: inode number in the directory entry → extent in the inode → blocks"}
+    - {id: k4, ko: "ext4: 디렉터리 항목의 시작 블록 → 블록", en: "ext4: start block in the directory entry → blocks"}
+    answer: [k1, k3]
+    look: {ko: "‘세 파일시스템에서 이름과 내용을 잇는 방법’의 가운데 칸을 보세요. ext4의 디렉터리 항목에 자리가 적혀 있었나요?", en: "See the middle column under “How three file systems link a name to its content”. Did the ext4 directory entry hold a location?"}
+    mark: {block: three}
+    explain: {ko: "FAT는 항목에 시작 클러스터가 있고 다음은 FAT의 칸이 알려 줍니다. ext4는 항목에 inode 번호만 있고, 자리는 inode의 extent에 있습니다.", en: "A FAT entry has the first cluster and the FAT fields give the next ones. An ext4 entry has only the inode number; the location is in the extent of the inode."}
+  - id: a2
+    type: multi
+    q: {ko: "NTFS와 ext4에서, 파일의 **자리**를 적은 곳을 바르게 짝지은 것을 모두 고르세요.", en: "For NTFS and ext4, choose every correct pair of file system and place where the location of a file is kept."}
+    options:
+    - {id: k1, ko: "ext4: 디렉터리 항목의 이름 칸", en: "ext4: the name field of the directory entry"}
+    - {id: k2, ko: "NTFS: MFT 레코드의 데이터 런", en: "NTFS: the data run in the MFT record"}
+    - {id: k3, ko: "NTFS: FAT의 칸", en: "NTFS: the fields of a FAT"}
+    - {id: k4, ko: "ext4: inode의 extent", en: "ext4: the extent in the inode"}
+    answer: [k2, k4]
+    look: {ko: "todo.txt의 세 자리 가운데 ‘시작 블록’이 적힌 곳과, 07단원에서 ‘시작 클러스터 (LCN)’가 적힌 곳을 떠올려 보세요.", en: "Which of the three places of todo.txt held the “start block”? And in unit 07, where was “Start cluster (LCN)”?"}
+    mark: {block: chain}
+    explain: {ko: "NTFS는 레코드의 데이터 런에, ext4는 inode의 extent에 자리를 적습니다. 두 파일시스템 모두 이름 칸에는 자리가 없습니다.", en: "NTFS keeps the location in the data run of the record, ext4 in the extent of the inode. In neither is it with the name."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "카빙으로 온전한 JPEG를 찾았고, 삭제 목록에는 크기 0인 photo.jpg가 있습니다. 보고서에 어떻게 적어야 할까요?", en: "Carving found a complete JPEG, and the list of deleted files has a photo.jpg with size 0. What belongs in the report?"}
+    options:
+    - {id: k1, ko: "photo.jpg를 원래 이름과 함께 되살렸다", en: "photo.jpg was recovered together with its name"}
+    - {id: k2, ko: "JPEG 하나를 찾았다. 원래 이름이 photo.jpg인지는 이 자료로 확인하지 못했다", en: "One JPEG was found. Whether its name was photo.jpg could not be confirmed from this material"}
+    - {id: k3, ko: "photo.jpg는 0바이트 파일이었다", en: "photo.jpg was a file of 0 bytes"}
+    - {id: k4, ko: "사진을 지운 사람이 이름을 바꿨다", en: "Whoever deleted the photo changed its name"}
+    answer: k2
+    look: {ko: "‘근거 비교’의 마지막 줄을 보세요. 이름을 내용과 이어 주던 값이 남아 있나요?", en: "See the last line under “Compare”. Is anything left that linked the name to the content?"}
+    mark: {block: compare}
+    explain: {ko: "내용은 바이트로 확인했고, 이름은 목록에서 읽었습니다. 둘을 잇던 자리가 지워졌으므로 둘을 나눠 적고, 이어지는지는 확인하지 못했다고 씁니다.", en: "The content was confirmed in bytes and the name was read in the list. The location that linked them was cleared, so both are written down separately, with the note that the link was not confirmed."}
+  - id: b2
+    type: choice
+    material: {block: design, src: u08.gone.design.piece, title: {ko: "지운 다른 파일의 inode {{u08.gone.design.inode}}번", en: "Inode {{u08.gone.design.inode}} of another deleted file"}}
+    q: {ko: "다른 파일의 inode입니다. 크기와 시작 블록이 0입니다. 말할 수 있는 것은 무엇인가요?", en: "The inode of another file. Size and start block are 0. What can you say?"}
+    options:
+    - {id: k1, ko: "이 파일에는 처음부터 내용이 없었다", en: "This file never had any content"}
+    - {id: k2, ko: "내용이 0으로 덮였다", en: "The content was overwritten with zeros"}
+    - {id: k3, ko: "inode로는 내용의 자리를 알 수 없다. 내용이 남았는지는 디스크에서 따로 찾아봐야 한다", en: "The inode does not tell where the content is. Whether it is left has to be looked for on the disk"}
+    - {id: k4, ko: "이 파일은 지워지지 않았다", en: "This file was not deleted"}
+    answer: k3
+    look: {ko: "photo.jpg의 inode도 똑같은 모습이었습니다. 그 내용은 어떻게 됐나요?", en: "The inode of photo.jpg looked just the same. What became of its content?"}
+    mark: {block: cut}
+    explain: {ko: "0이 된 것은 inode에 적힌 크기와 자리입니다. 내용은 다른 곳에 있고, 이 파일의 내용도 {{u08.gone.design.at|n}}바이트 자리에 그대로 있어 카빙으로 찾았습니다.", en: "What became 0 are the size and the location in the inode. The content is elsewhere; that of this file is still at byte {{u08.gone.design.at|n}} and carving found it."}
+say: {ko: "이름을 읽은 곳, 내용을 읽은 곳, 그리고 둘을 잇는 기록이 남았는지를 적어 보세요.", en: "Write where you read the name, where you read the content, and whether a record that links them is left."}
+bridge:
+  learned: {ko: "세 파일시스템이 이름과 내용을 잇는 방법과, 그 연결이 끊긴 자리를 확인했습니다.", en: "You saw how three file systems link names to content, and where that link is cut."}
+  next: {ko: "연결이 끊긴 뒤 다른 파일이 저장되면 내용은 얼마나 남을까요?", en: "When other files are saved after that, how much of the content is left?"}
+links: [c-deletion, c-carving, p-nameless]
+sources:
+- {title: "Linux kernel: ext4 index nodes", url: "https://www.kernel.org/doc/html/latest/filesystems/ext4/inodes.html", says: {ko: "크기, 삭제 시각, 내용의 자리를 inode에 적는다", en: "The inode holds size, deletion time and the block map or extent tree"}}
+- {title: "Linux kernel: ext4 directory entries", url: "https://www.kernel.org/doc/html/latest/filesystems/ext4/directory.html", says: {ko: "디렉터리 항목은 이름을 inode 번호에 잇는다", en: "A directory entry maps a name to an inode number"}}
+- {title: "Linux kernel: ext4 inode.i_block", url: "https://www.kernel.org/doc/html/latest/filesystems/ext4/ifork.html", says: {ko: "extent의 표시 F30A와 시작 블록", en: "The extent mark F30A and the start block"}}
