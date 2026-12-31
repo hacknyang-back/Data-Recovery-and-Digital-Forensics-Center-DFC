@@ -4571,6 +4571,11 @@
   "failed": 6,
   "failed_deploy": 4,
   "gap": 85,
+  "from_first": 99,
+  "to_new_user": 25,
+  "to_enable": 110,
+  "new_to_enable": 85,
+  "last_failed": "03:10:15",
   "ok_time": "03:11:40",
   "ok_ip": "198.51.100.23",
   "first_time": "03:10:01",
@@ -4682,6 +4687,62 @@
   ]
  },
  "u14": {
+  "facts": [
+   {
+    "id": "taken",
+    "file": "SITE.JPG",
+    "what": {
+     "ko": "찍은 시각 (시간대 없음)",
+     "en": "Time taken (no time zone)"
+    },
+    "value": "2025:01:02 09:41:00"
+   },
+   {
+    "id": "gps",
+    "file": "SITE.JPG",
+    "what": {
+     "ko": "좌표",
+     "en": "Coordinates"
+    },
+    "value": "37.5665, 126.978"
+   },
+   {
+    "id": "model",
+    "file": "SITE.JPG",
+    "what": {
+     "ko": "기기",
+     "en": "Device"
+    },
+    "value": "samsung Galaxy S23"
+   },
+   {
+    "id": "author",
+    "file": "PLAN.DOCX",
+    "what": {
+     "ko": "만든 이",
+     "en": "Creator"
+    },
+    "value": "Lee"
+   },
+   {
+    "id": "last",
+    "file": "PLAN.DOCX",
+    "what": {
+     "ko": "마지막으로 저장한 이",
+     "en": "Last modified by"
+    },
+    "value": "kim"
+   },
+   {
+    "id": "made",
+    "file": "PLAN.DOCX",
+    "what": {
+     "ko": "만든 시각",
+     "en": "Created"
+    },
+    "value": "2024-11-01T09:00:00Z"
+   }
+  ],
   "visits": [
    {
     "n": 1,
@@ -4906,6 +4967,31 @@
     "what": "DNS files.exfil-drop.example",
     "body": 0,
     "agent": ""
+   }
+  ],
+  "other": [
+   {
+    "id": "visit",
+    "what": {
+     "ko": "다른 PC의 Chrome 방문 기록",
+     "en": "Chrome visit on another PC"
+    },
+    "utc": "2025-01-02 00:59:50",
+    "address": "files.exfil-drop.example/upload",
+    "by": {
+     "ko": "Chrome, 주소창에 입력",
+     "en": "Chrome, typed"
+    }
+   },
+   {
+    "id": "frame",
+    "what": {
+     "ko": "이 캡처의 13번 프레임",
+     "en": "Frame 13 of this capture"
+    },
+    "utc": "2025-01-02 01:10:01",
+    "address": "files.exfil-drop.example/upload/design.zip",
+    "by": "curl/7.81.0"
    }
   ],
   "pair": [

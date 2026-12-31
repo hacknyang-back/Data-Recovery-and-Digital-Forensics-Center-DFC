@@ -478,7 +478,7 @@ def traces(td):  # 12, 13, 14, 15
     ok = next(t for t in log if "Accepted password" in t)
     users = [dict(zip(("name", "_", "uid", "gid", "_2", "home", "shell"), t.split(":"))) for t in read("etc/passwd").splitlines()]
     mtime = struct.unpack_from("<I", srv, x.at(x.find("var/log/auth.log")[0]) + 16)[0]
-    linux = {"log": lines, "failed": len(failed), "failed_deploy": sum("for deploy" in t for t in failed), "gap": clock(ok) - clock(failed[-1]), "ok_time": ok[7:15], "ok_ip": ok.split(" from ")[1].split()[0], "first_time": log[0][7:15], "try_span": clock(failed[-1]) - clock(failed[0]),
+    linux = {"log": lines, "failed": len(failed), "failed_deploy": sum("for deploy" in t for t in failed), "gap": clock(ok) - clock(failed[-1]), "from_first": clock(ok) - clock(failed[0]), "to_new_user": clock(next(t for t in log if "new user" in t)) - clock(ok), "to_enable": clock(log[-1]) - clock(ok), "new_to_enable": clock(log[-1]) - clock(next(t for t in log if "new user" in t)), "last_failed": failed[-1][7:15], "ok_time": ok[7:15], "ok_ip": ok.split(" from ")[1].split()[0], "first_time": log[0][7:15], "try_span": clock(failed[-1]) - clock(failed[0]),
              "users": [{k: u[k] for k in ("name", "uid", "home", "shell")} for u in users], "service": [{"n": i, "text": t} for i, t in enumerate(read("etc/systemd/system/sysupdate.service").splitlines(), 1)],
              "history": [{"n": i, "text": t} for i, t in enumerate(read("home/deploy/.bash_history").splitlines(), 1)], "log_mtime": utc(mtime), "zero": [u["name"] for u in users if u["uid"] == "0"]}
 
@@ -486,11 +486,16 @@ def traces(td):  # 12, 13, 14, 15
     y = _Ext4(desk)
     fox = y.file(y.find("alice/.mozilla/firefox/x1y2z3.default-release/places.sqlite")[0])
     foxed = [{"n": i, "url": u, "raw": str(t), "utc": utc(t / 1e6), "how": {"ko": "주소창에 입력", "en": "typed"} if k == 2 else {"ko": "링크", "en": "link"}} for i, (u, t, k) in enumerate(_sql(fox, "SELECT p.url, v.visit_date, v.visit_type FROM moz_historyvisits v JOIN moz_places p ON p.id=v.place_id ORDER BY v.visit_date"), 1)]
-    web = {"visits": visits, "downloads": got, "photo": _exif(content("SITE.JPG")), "firefox": foxed, "trip": _exif(y.file(y.find("alice/Pictures/trip.jpg")[0])), "shell": [{"n": i, "text": t} for i, t in enumerate(y.file(y.find("alice/.bash_history")[0]).decode().splitlines(), 1)]}
+    shot, core_rows = _exif(content("SITE.JPG")), windows["doc"]
+    both = lambda ko, en: {"ko": ko, "en": en}  # noqa: E731
+    facts = [{"id": i, "file": f_, "what": both(ko, en), "value": v} for i, f_, ko, en, v in (
+        ("taken", "SITE.JPG", "찍은 시각 (시간대 없음)", "Time taken (no time zone)", shot["taken"]), ("gps", "SITE.JPG", "좌표", "Coordinates", f"{shot['lat']}, {shot['lon']}"), ("model", "SITE.JPG", "기기", "Device", f"{shot['make']} {shot['model']}"),
+        ("author", "PLAN.DOCX", "만든 이", "Creator", core_rows["author"]), ("last", "PLAN.DOCX", "마지막으로 저장한 이", "Last modified by", core_rows["last"]), ("made", "PLAN.DOCX", "만든 시각", "Created", core_rows["made"]))]
+    web = {"facts": facts, "visits": visits, "downloads": got, "photo": _exif(content("SITE.JPG")), "firefox": foxed, "trip": _exif(y.file(y.find("alice/Pictures/trip.jpg")[0])), "shell": [{"n": i, "text": t} for i, t in enumerate(y.file(y.find("alice/.bash_history")[0]).decode().splitlines(), 1)]}
     return windows, linux, web
 
 
-def network(td, frames, pcap):  # 15
+def network(td, frames, pcap, chrome):  # 15
     """The capture next to the deleted document of the same case: two sources, two contents."""
     both = lambda ko, en: {"ko": ko, "en": en}
     rows = [{"n": x["n"], "utc": utc(x["ts"]), "src": x["src"], "dst": x["dst"], "way": both("PC가 보냄", "sent by the PC") if x["src"].startswith("10.20.0.15") else both("PC가 받음", "received by the PC"),
@@ -503,10 +508,12 @@ def network(td, frames, pcap):  # 15
     ask = next(x for x in rows if x["dst"].startswith("203."))
     body = pcap[zipped["body_at"]:zipped["body_at"] + zipped["body"]]
     return {"rows": rows, "ask": ask, "reply": next(x for x in rows if x["src"].startswith("203.")), "dns": [x for x in rows if x["n"] in (1, 9)],
+            "other": [{"id": "visit", "what": both("다른 PC의 Chrome 방문 기록", "Chrome visit on another PC"), "utc": chrome[1]["utc"], "address": chrome[1]["url"].split("//")[1], "by": both("Chrome, 주소창에 입력", "Chrome, typed")},
+                      {"id": "frame", "what": both(f"이 캡처의 {ask['n']}번 프레임", f"Frame {ask['n']} of this capture"), "utc": ask["utc"], "address": "files.exfil-drop.example" + ask["what"].split()[1], "by": ask["agent"]}],
             "pair": [{"id": "usb", "what": both("USB에서 되살린 PDF", "The PDF recovered from the stick"), "size": size, "start": usb[at:at + 4].hex(" ").upper(), "sha256": _sha(usb[at:at + size])},
                      {"id": "net", "what": both("통신에서 받은 본문", "The body received over the network"), "size": len(body), "start": body[:4].hex(" ").upper(), "sha256": _sha(body)}]}
 
 
 def observe(td, frames, pcap):
     windows, linux, web = traces(td)
-    return {"u05": three_parts(td), "u06": fat_deletion(td), "u07": ntfs(td), "u08": ext4(td), "u09": overwriting(td), "u10": fragments(td), "u11": bad_sectors(td), "u12": windows, "u13": linux, "u14": web, "u15": network(td, frames, pcap)}
+    return {"u05": three_parts(td), "u06": fat_deletion(td), "u07": ntfs(td), "u08": ext4(td), "u09": overwriting(td), "u10": fragments(td), "u11": bad_sectors(td), "u12": windows, "u13": linux, "u14": web, "u15": network(td, frames, pcap, web["visits"])}
