@@ -183,7 +183,8 @@ function Tools({ u, reload, after }: { u: any; reload: () => void; after: React.
   const use = (c: any) => { st.setCaseId(c.case_id); st.setEvId(c.evidence_id); st.refresh(); };
   const start = async () => { setBusy(true); setErr(""); try { use(await api(`/api/academy/units/${u.unit.id}/lab`, { method: "POST" })); reload(); } catch (e: any) { setErr(e.message); } setBusy(false); };
   return <div className="stack">
-    {!u.case ? <div><button className="btn ghost" disabled={busy} onClick={start}><Icon name="plus" />{t("훈련 사건 만들기", "Make a training case")}</button>
+    {!u.lab ? <p className="does">{t("이 단원은 조사 사건으로 이어집니다. 사건을 만들지 않아도, 앞에서 본 ‘미리 확인한 예시’로 단원을 끝낼 수 있습니다.", "This unit leads to an investigation. You can also finish it without one, with the example checked beforehand that you just saw.")}</p>
+      : !u.case ? <div><button className="btn ghost" disabled={busy} onClick={start}><Icon name="plus" />{t("훈련 사건 만들기", "Make a training case")}</button>
       <p className="does">{t("합성 이미지로 훈련용 사건을 하나 만듭니다. 만들지 않아도, 앞에서 본 ‘미리 확인한 예시’로 단원을 끝낼 수 있습니다.", "Makes one training case with a synthetic image. You can also finish the unit without it, with the example checked beforehand that you just saw.")}</p></div>
       : <p style={{ margin: 0 }}><span className="chip sim">{t("훈련 사건", "training case")} #{u.case.case_id}</span> {t("아래 도구가 이 사건으로 열립니다.", "The tools below open with this case.")}</p>}
     {err && <p className="err" role="alert">{err}</p>}
