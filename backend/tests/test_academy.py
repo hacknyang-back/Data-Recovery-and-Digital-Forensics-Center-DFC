@@ -136,6 +136,12 @@ def test_the_tools_a_lesson_opens_exist():
             assert where in ("pro", "edu") and name in known and all(r in edu.content() for r in rest), (uid, t["route"])
 
 
+def test_the_buttons_a_lesson_names_are_on_the_screens():
+    screens = "".join(p.read_text(encoding="utf-8") for p in (config.ROOT / "frontend/src").rglob("*.tsx"))
+    named = [(uid, n) for uid, x in academy.course()[1].items() for t in x["tools"] for lang, quoted in (("ko", "‘([^’]+)’"), ("en", "“([^”]+)”")) for n in re.findall(quoted, t["does"][lang])]
+    assert len(named) >= 6 and not [n for n in named if f'"{n[1]}"' not in screens]
+
+
 @pytest.mark.parametrize("spoil, says", [
     (lambda d: d["stages"][0].update(units=[]), "finished at once"),
     (lambda d: d["stages"][1]["units"][0].update(id="u01"), "used twice"),

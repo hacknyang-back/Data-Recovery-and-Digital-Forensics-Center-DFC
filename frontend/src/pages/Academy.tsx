@@ -180,7 +180,7 @@ function Tools({ u, reload, after }: { u: any; reload: () => void; after: React.
       <p className="does">{t("합성 이미지로 훈련용 사건을 하나 만듭니다. 만들지 않아도, 앞에서 본 ‘미리 확인한 예시’로 단원을 끝낼 수 있습니다.", "Makes one training case with a synthetic image. You can also finish the unit without it, with the example checked beforehand that you just saw.")}</p></div>
       : <p style={{ margin: 0 }}><span className="chip sim">{t("훈련 사건", "training case")} #{u.case.case_id}</span> {t("아래 도구가 이 사건으로 열립니다.", "The tools below open with this case.")}</p>}
     {err && <p className="err" role="alert">{err}</p>}
-    <div className="opts">{u.tools.map((x: any) => { const sim = x.route.startsWith("/edu/"); return <div key={x.route}>{u.case || sim ? <a className="btn ghost" href={`#${x.route}`} onClick={() => !sim && use(u.case)}><Icon name={sim ? "visual" : "bench"} />{tt(x)}</a> : <b>{tt(x)}</b>}<p className="does">{tt(x.does)}</p></div>; })}</div>
+    <div className="opts">{u.tools.map((x: any) => { const sim = x.route.startsWith("/edu/"); return <div key={x.route}>{u.case || sim ? <a className="btn ghost" href={`#${x.route}`} onClick={() => !sim && use(u.case)}><Icon name={sim ? "visual" : "bench"} />{tt(x)}</a> : <b>{tt(x)}</b>}<p className="does"><Inline src={tt(x.does)} /></p></div>; })}</div>
     {u.practice && <p className="small muted" style={{ margin: 0 }}>{u.practice.done ? <span className="chip real">{t("직접 실습 완료", "hands-on practice done")}</span> : tt(u.practice)}</p>}
     {after}</div>;
 }

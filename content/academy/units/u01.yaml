@@ -46,7 +46,7 @@ observe:
 
       NIST SP 800-86 divides digital forensics into collection, examination, analysis and reporting. At first the work was mostly about one disk. Today memory, logs and network traffic are looked at together, because one source alone leaves many questions open.
 tools:
-- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "훈련 USB에서 삭제 표시가 된 항목을 목록으로 보여 줍니다. ‘이름’ 칸이 _로 시작하는지 보세요.", en: "Lists the entries marked as deleted on the training stick. Check that the name starts with _."}}
+- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "훈련 USB에서 삭제 표시가 된 항목을 목록으로 보여 줍니다. ‘원래 경로’에서 파일 이름이 _로 시작하는지 보세요.", en: "Lists the entries marked as deleted on the training stick. Under “Original path”, check that the file name starts with _."}}
 lab: lab-insider-usb
 compare:
 - {ko: "문서가 삭제됐다는 표시", en: "A mark that it was deleted", seen: {ko: "있음. 첫 바이트 {{u01.usb.mark}}", en: "Present: first byte {{u01.usb.mark}}"}, ok: true}
