@@ -126,10 +126,10 @@ def test_the_file_systems_agree_with_the_sleuth_kit(tmp_path):
 
     import pytsk3
     v = observe.value
+    built = {lab: labfactory.build(labfactory.load_recipe(lab), tmp_path) for lab in ("lab-fat-basic", "lab-ntfs-basic", "lab-ext4-basic")}  # once: Windows replaces no open file
 
     def runs(lab, path):
-        img = disk.open_image(labfactory.build(labfactory.load_recipe(lab), tmp_path)[0])
-        fs = pytsk3.FS_Info(img, offset=1048576)
+        fs = pytsk3.FS_Info(disk.open_image(built[lab][0]), offset=1048576)
         f = fs.open(path)
         return [1048576 + r.addr * fs.info.block_size for a in f if a.info.flags & pytsk3.TSK_FS_ATTR_NONRES for r in a][0], f.info.meta
     at, meta = runs("lab-fat-basic", "/DOCS/REPORT.PDF")
@@ -143,7 +143,7 @@ def test_the_file_systems_agree_with_the_sleuth_kit(tmp_path):
     assert set(gone) == {r["name"] for r in v("u07.table") if r["listed"]["en"] == "yes"} and "BUDGET.PDF" not in gone
     assert gone["HOLIDAY.JPG"]["inode"] == v("u07.files.photo.record") and gone["NOTES.TXT"]["blocks"] == 0
     img = disk.open_image(tmp_path / "lab-ext4-basic.img")
-    truth = json.loads((tmp_path / "lab-ext4-basic.manifest.json").read_text(encoding="utf-8")) if (tmp_path / "lab-ext4-basic.manifest.json").exists() else labfactory.build(labfactory.load_recipe("lab-ext4-basic"), tmp_path)[1]
+    truth = built["lab-ext4-basic"][1]
     for f in truth["files"]:
         if f["deleted"]:
             g = v("u08.gone." + f["name"].split(".")[0])
