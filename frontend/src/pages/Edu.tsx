@@ -417,14 +417,14 @@ export function InvestigationPage({ id }: { id?: string }) {
   const [err, setErr] = useState("");
   if (!id && list) return <Page id="investigation">
     <div className="grid3">{[...list].sort((a, b) => a.level - b.level || a.duration_min - b.duration_min || (a.id < b.id ? -1 : 1)).map((x) => { const b = (prog?.items ?? []).find((p: any) => !p.old && p.item.split("@")[0] === x.id)?.best;
-      return <a key={x.id} href={`#/edu/investigation/${x.id}`} className="panel pad" style={{ textDecoration: "none", color: "inherit", display: "grid", gap: 8, alignContent: "start" }}><div className="row" style={{ justifyContent: "space-between" }}><Dots n={x.level} /><span className="chip sim">{t("가상 시나리오 · 실제 이미지", "fictional scenario · real images")}</span></div>
+      return <a key={x.id} href={`#/edu/investigation/${x.id}`} className="panel pad" style={{ textDecoration: "none", color: "inherit", display: "grid", gap: 8, alignContent: "start" }}><div className="row" style={{ justifyContent: "space-between" }}><Dots n={x.level} /><span className="chip sim">{t("가상 사건 · 교육용 표본", "fictional case · training samples")}</span></div>
         <b style={{ fontSize: 15 }}>{tt(x.title)}</b><span className="muted small">{t(`질문 ${x.questions.length}개 · ${x.duration_min}분`, `${x.questions.length} questions · ${x.duration_min} min`)}</span><div className="row small">{b != null ? <span className={`chip ${b >= .7 ? "ok" : "warn"}`}>{t("결과", "result")} {Math.round(b * 100)}%</span> : <span className="chip outline">{t("미도전", "not tried")}</span>}</div></a>; })}</div></Page>;
   if (!s) return <Page id="investigation"><Empty mood={error || list ? "lost" : "think"} title={error ? t("시나리오를 읽지 못했습니다", "Could not load scenarios")
     : list ? t("그런 시나리오가 없습니다", "No such scenario") : t("시나리오를 불러오는 중", "Loading scenarios")}>{error}</Empty></Page>;
   const about = trainingOf(c), mine = about?.scenario === s.id ? c : null, older = !!mine && (about.rev ?? 1) !== (s.rev ?? 1);
   const cite = (qid: string, eid: string, on: boolean) => { const cur = ans[qid] ?? { answer: "", evidence: [] }; setAns({ ...ans, [qid]: { ...cur, evidence: on ? [...cur.evidence, eid] : cur.evidence.filter((x) => x !== eid) } }); };
   return (
-    <Page id="investigation" title={tt(s.title)} actions={<a className="btn ghost" href="#/edu/investigation"><Icon name="back" />{t("사건 목록", "All investigations")}</a>} extra={s.simulated ? <span className="chip sim">{t("가상 시나리오 · 실제 이미지", "fictional scenario · real images")}</span> : undefined}
+    <Page id="investigation" title={tt(s.title)} actions={<a className="btn ghost" href="#/edu/investigation"><Icon name="back" />{t("사건 목록", "All investigations")}</a>} extra={s.simulated ? <span className="chip sim">{t("가상 사건 · 교육용 표본", "fictional case · training samples")}</span> : undefined}
       desc={<span className="row"><Dots n={s.level} /> {s.duration_min}{t("분", " min")} · {s.skills.join(", ")}</span>}>
       <div className="grid2" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.2fr)", alignItems: "start" }}>
         <div className="stack">
