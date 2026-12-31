@@ -2,11 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Icon } from "./brand/Icons";
 import { type Look, wear, worn } from "./look";
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; keepalive?: boolean } = {}): Promise<T> {
+  const body = opts.body ? JSON.stringify(opts.body) : undefined;
   const r = await fetch(path, {
     method: opts.method ?? (opts.body ? "POST" : "GET"),
     headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    body,
+    // Browsers limit outstanding keepalive requests to 64 KiB.
+    keepalive: opts.keepalive && new Blob([body ?? ""]).size <= 65536,
   });
   if (!r.ok) {
     let msg = `${r.status}`;

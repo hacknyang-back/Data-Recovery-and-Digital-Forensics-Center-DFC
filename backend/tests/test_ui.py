@@ -24,7 +24,7 @@ def node_env():
     return {**os.environ, "NODE_PATH": os.pathsep.join([*paths, *filter(None, [os.environ.get("NODE_PATH")])])}
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def server(tmp_path_factory):
     if not NODE or not (config.ROOT / "frontend" / "dist" / "index.html").exists():
         pytest.skip("needs Node.js and frontend/dist")
@@ -104,3 +104,29 @@ def test_screens_in_a_browser(server):
     got = json.loads(r.stdout)
     assert not got["problems"], "\n".join(got["problems"][:40])
     assert got["pages"] == len(found) * 8 and got["facts"]["concepts"] >= 10
+
+
+@pytest.mark.parametrize("lang", ["ko", "en"])
+def test_academy_in_a_browser(server, lang):
+    """Each language starts with a new data directory. Only the browser advances the course."""
+    from dfc import academy
+
+    def inputs(v):
+        def index(field):
+            return next(i for i, o in enumerate(field["options"]) if o["id"] == field["answer"])
+
+        if v["type"] == "numbers":
+            return [str(f["answer"]) for f in v["fields"]]
+        if v["type"] == "pair":
+            return [index(f) for f in v["fields"]]
+        if v["type"] == "multi":
+            return [i for i, o in enumerate(v["options"]) if o["id"] in v["answer"]]
+        return [index(v)]
+
+    _, start, api, _ = server
+    assert api("/api/academy/map")["done"] == 0
+    units = {uid: [inputs(k["variants"][0]) for k in u["checks"]] for uid, u in academy.course()[1].items()}
+    r = subprocess.run([NODE, str(Path(__file__).with_name("academy_ui.cjs")), start, lang],
+                       input=json.dumps(units), capture_output=True, text=True, encoding="utf-8", env=node_env(), timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr[-2000:]
+    assert api("/api/academy/map")["done"] == 18 and api("/api/academy")["badge"]

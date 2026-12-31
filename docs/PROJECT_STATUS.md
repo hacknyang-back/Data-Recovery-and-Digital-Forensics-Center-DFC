@@ -90,7 +90,8 @@ NOT RUN: `docs/TO_VERIFY.md`. A version tag can only be pushed with a test entry
 Course engine and lessons: `backend/dfc/academy.py`, `observe.py`, `observe_more.py`, `content/academy/`; rules for lessons and for other
 products: `docs/ACADEMY_CONTRACT.md`. What was wrong in the teaching texts and how it was found: `docs/LESSONS_v0.7.0.md`. Sizes and times with
 18 and 100 units: `docs/PERFORMANCE_v0.7.0.md`. For teachers: `docs/academy/`. ext4 lab images are built with named features and get the suffix `-v2`.
-Units 17 and 18 are longer than the goal of 3.5 screens (3.7 and 4.7 at 1440×900) because the report is written in them.
+The expanded review now fits within 3.5 screens for all 18 units in both languages in the local Chromium test
+(Classic, 1440×900, default questions). [Local PR #7 measurements](TEST_REPORT.md#pr-7-로컬-재검증) include the report fields and the earlier results.
 
 Still open:
 - Course: no observation with learners yet; the memory part reads records only (no small sample); `$R` files of the recycle bin are not in the sample.

@@ -90,8 +90,8 @@ checks:
     q: {ko: "이번에는 두 주장을 다른 자리와 연결합니다. 근거가 되는 자리를 하나씩 고르세요.", en: "Two other statements. Connect each with the place that supports it."}
     fields:
     - id: usb
-      ko: "문서의 내용은 통신보다 먼저 쓰였다"
-      en: "The content of the document was written before the traffic"
+      ko: "두 시계가 맞다면 문서 수정이 통신보다 앞섰다"
+      en: "If both clocks were right, the document was modified before the traffic"
       options:
       - {id: k1, ko: "ev-usb의 이름 첫 바이트 {{u01.usb.mark}}", en: "The first byte {{u01.usb.mark}} of the name in ev-usb"}
       - {id: k2, ko: "ev-usb의 수정 시각과 ev-pcap {{u15.ask.n}}번의 시각", en: "The modification time in ev-usb and the time of frame {{u15.ask.n}} in ev-pcap"}

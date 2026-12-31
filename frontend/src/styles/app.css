@@ -416,4 +416,29 @@ details > summary { cursor: pointer; color: var(--text-3); font-size: 12.5px; }
 .pairing { margin: 0; padding: 0; border: 0; min-width: 0; } .pairing legend { padding: 0; margin-bottom: 6px; font-weight: 600; } .pairs { display: grid; gap: 12px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; } .opts.one { grid-template-columns: minmax(0, 1fr); }
 .clock { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; } .clock li { display: flex; gap: 12px; padding: 6px 10px; border-left: 3px solid var(--lumen); background: var(--lens-bg-2); } .clock small { color: var(--lens-text-2); font-size: 11.5px; } .clock .chip.amber { background: #4A3A12; color: #FFDF96; }
 .lost { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; padding: 6px 10px; border: 1px dashed var(--lens-line); } .report-form textarea { width: 100%; } .paper h3, .report-form h3 { font-size: 14px; } .paper ul { margin: 0; padding-left: 20px; }
+/* Expanded review uses the extra desktop width. Keep the guided steps and narrow screens in reading order. */
+@media (min-width: 1380px) {
+  .lesson.expanded { max-width: 1160px; }
+  .expanded .reflection { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .expanded:not(.with-report) [data-step="3"] .in-step > .stack { grid-template-columns: 1.6fr 1fr; }
+  .expanded.with-report { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .expanded.with-report > * { grid-column: 1 / -1; }
+  .expanded.with-report .intro { grid-column: span 5; }
+  .expanded.with-report [data-step="0"] { grid-column: span 7; }
+  .expanded.with-report [data-step="2"] { grid-column: span 3; }
+  .expanded.with-report [data-step="3"] { grid-column: span 9; }
+  .expanded.with-report [data-block="compare"] > p { display: inline-block; padding-right: 12px; }
+  .expanded.with-report [data-block="compare"] td { padding: 5px 8px; }
+  .expanded.with-report [data-step="0"] .opts,
+  .expanded.with-report :is([data-step="1"], [data-step="4"]) .in-step > .stack,
+  .expanded.with-report .pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .expanded.with-report [data-step="1"] details, .expanded .report-form,
+  .expanded .report-form .pairs > :last-child { grid-column: 1 / -1; }
+  .expanded.with-report .check { gap: 8px; padding: 12px; }
+  .expanded.with-report .check.good .feedback { grid-template-columns: auto 1fr; align-items: center; }
+  .expanded.with-report .check.with-material { grid-column: 1 / -1; grid-template-columns: 45% 1fr; }
+  .expanded.with-report .check.with-material > :not([data-block], .pairs) { grid-column: 1 / -1; }
+  .expanded .report-form { gap: 10px; }
+  .expanded .report-form .opts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media print { .paper, .paper *, .phead, .phead * { color: #000 !important; background: none !important; border-color: #999 !important; } html, body, #root { background: #fff !important; } .side, .top, .dock, .phead .actions, .noprint { display: none !important; } .shell, main, html, body, #root { display: block; height: auto; overflow: visible; } .panel { box-shadow: none; break-inside: avoid; } }

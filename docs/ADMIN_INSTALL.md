@@ -49,6 +49,16 @@ sudo apt-get install -y mtools gdisk ntfs-3g e2fsprogs libfaketime sleuthkit tsh
 
 Ubuntu 22.04에서는 `./scripts/fetch-tools.sh`로 일부 선택 엔진을 `./tools/root`에 풀어 쓸 수도 있습니다. 이 방법에는 최신 APT 패키지 목록이 필요합니다. v0.3.1부터 TShark와 그 라이브러리도 함께 받습니다. TShark는 libpcap, GLib, GnuTLS 같은 시스템 라이브러리를 그대로 쓰는데, 최소 설치 이미지에서는 `sudo apt-get install -y libbrotli1 libpcap0.8 libglib2.0-0 libxml2`가 필요할 수 있습니다. 실습 이미지를 만드는 `gdisk`, `ntfs-3g`, `e2fsprogs`는 시스템 패키지로 준비하세요. DFC는 `tools/root` 아래 엔진을 먼저 찾습니다. Plaso와 bulk_extractor는 별도 의존성이며 기본 설치와 검수에 필요하지 않습니다.
 
+Ubuntu 22.04에서 `scripts/fetch-tools.sh`로 엔진을 준비했다면 일부 E01 시험이 직접 부르는 `ewfacquire`도 찾을 수 있게 저장소 루트에서 다음과 같이 실행하세요. 경로 설정은 이 명령에만 적용됩니다.
+
+```bash
+PATH="$PWD/tools/root/usr/bin:$PATH" \
+LD_LIBRARY_PATH="$PWD/tools/root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+PERL5LIB="$PWD/tools/root/usr/share/perl5" ./scripts/test.sh
+```
+
+합성 표본만으로 시험해야 한다면 `PYTEST_ADDOPTS="--deselect=tests/test_artifacts.py::test_journal_matches_journalctl"`을 시험 명령에 추가하세요. 이 시험은 읽을 수 있는 호스트의 보관 저널이 있으면 해당 파일을 엽니다. 공개 표본을 제외하려면 `DFC_DATASETS_DIR`에 빈 임시 디렉터리를 지정하세요.
+
 `scripts/test.sh`의 브라우저 시험은 Playwright와 Chromium이 있을 때만 돌고, 없으면 건너뜁니다. DFC를 쓰는 데는 필요하지 않습니다.
 
 실행 후 **엔진 상태**에서 기능별 설치 여부를 확인하세요. 다른 HackNyang 제품의 가상환경과 서비스는 그대로 두고, DFC 실행 포트와 데이터 경로가 겹치면 `DFC_PORT`와 `DFC_DATA_DIR`를 지정하세요.

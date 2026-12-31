@@ -424,6 +424,14 @@ def test_u16_the_order_of_two_records():
     assert [x["ts"] is None for x in v["case"]] == [False, False, True]
 
 
+def test_the_clock_assumption_follows_the_claim_into_the_report():
+    lessons = academy.course()[1]
+    parts = next(b for b in lessons["u17"]["observe"] if b["id"] == "parts")
+    retry = next(v for k in lessons["u18"]["checks"] for v in k["variants"] if v["id"] == "a2")
+    for claim in (lessons["u16"]["compare"][1]["seen"], parts["rows"][1]["ex"], retry["fields"][0]):
+        assert "두 시계" in claim["ko"] and "both clocks" in claim["en"]
+
+
 def test_g05_the_last_check_of_the_stage_promotes_and_opens_one_unit():
     finish("u01", "u02")
     solve("u03", "a")
