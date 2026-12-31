@@ -115,15 +115,19 @@ function Unit({ id }: { id: string }) {
     {soon ? t("다른 단원과 도구는 그대로 쓸 수 있습니다.", "The other units and all tools can be used.") : go && t(`바로 앞 단원(${no(u.after.no)} ${tt(u.after.title)})의 두 문제를 풀면 열립니다. 분석 도구와 자유 실습은 지금도 쓸 수 있습니다.`, `Opens after the checks of ${no(u.after.no)} ${tt(u.after.title)}. The analysis tools and free practice are open now.`)}</Empty></Panel></Page>;
 }
 
+/** Where each unit was left in this visit. Coming back at once, the lesson can be read before its place was saved. */
+const left = new Map<string, any>();
+
 function Lesson({ u, reload }: { u: any; reload: () => void }) {
   const { t, tt } = useT();
   const finished = u.checks.every((q: any) => q.passed);
-  const [step, setStep] = useState<number>(finished ? 5 : Math.min(u.place.step ?? 0, 5));
+  const was = left.get(u.unit.id) ?? u.place;
+  const [step, setStep] = useState<number>(finished ? 5 : Math.min(Math.max(was.step ?? 0, u.place.step ?? 0), 5));
   const [reach, setReach] = useState<number>(finished ? 5 : step);
   const [all, setAll] = useState(false);
-  const [guess, setGuess] = useState<string | undefined>(u.place.predict);
-  const [say, setSay] = useState<string>(u.place.say ?? "");
-  const [draft, setDraft] = useState<Record<string, any>>(u.place.draft ?? {});
+  const [guess, setGuess] = useState<string | undefined>(u.place.predict ?? was.predict);
+  const [say, setSay] = useState<string>(was.say ?? "");
+  const [draft, setDraft] = useState<Record<string, any>>(was.draft ?? {});
   const [mark, setMark] = useState<Mark>(null);
   const [promo, setPromo] = useState<any>(null);
   const [err, setErr] = useState("");
@@ -132,7 +136,7 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
   // what was typed is kept a moment after the last key, and once more when the screen is left
   const latest = useRef(place), dirty = useRef(false); latest.current = place;
   const save = () => { if (!dirty.current) return; dirty.current = false; api(`/api/academy/units/${u.unit.id}/place`, { body: latest.current }).then(() => setErr(""), (e) => { dirty.current = true; setErr(e.message); }); };
-  useEffect(() => { if (first.current) { first.current = false; return; } dirty.current = true; const x = setTimeout(save, 500); return () => clearTimeout(x); }, [reach, guess, say, draft]);
+  useEffect(() => { if (first.current) { first.current = false; return; } dirty.current = true; left.set(u.unit.id, place); const x = setTimeout(save, 500); return () => clearTimeout(x); }, [reach, guess, say, draft]);
   useEffect(() => save, []);
   const go = (n: number) => { setStep(n); setReach((r) => Math.max(r, n)); setTimeout(() => box.current?.querySelector(`[data-step="${n}"]`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); };
   const show = (m: Mark) => { setMark(m); const n = m?.block === "mistake" || m?.block === "compare" ? 3 : 1; setStep(n); setTimeout(() => box.current?.querySelector(`[data-block="${m?.block}"]`)?.scrollIntoView({ block: "center" })); };

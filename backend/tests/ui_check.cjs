@@ -371,6 +371,7 @@ const FLOWS = {
     await p.go("/edu/course", "course after the promotion");
     check(p.at, (await main.innerText()).includes("일병 · 초급") && !(await main.getByText("일병 루페가 됐어요").count()), "rank or a second celebration");
     // to a tool with the training case and back; a real case has no way back to a lesson
+    await p.route(/\/place$/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue().catch(() => {}); });  // a slow computer: the lesson is read again before its place was saved
     await p.go("/edu/course/u04");
     for (const n of [0, 1]) await step(n).locator(".btn").last().click();
     await press("훈련 사건 만들기");
