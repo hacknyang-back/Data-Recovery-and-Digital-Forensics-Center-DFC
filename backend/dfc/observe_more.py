@@ -498,6 +498,11 @@ def traces(td):  # 12, 13, 14, 15
     return windows, linux, web
 
 
+def _entry_of_the_stick(td):
+    _, usb, _ = _build("lab-insider-usb", td)
+    return _piece(usb, next(x for x in _slots(usb, _cluster(_fat(usb, PART), 2), 8) if x["text"] == "_ESIGN.PDF")["offset"], 32, DIRENT)
+
+
 def network(td, frames, pcap, chrome):  # 15
     """The capture next to the deleted document of the same case: two sources, two contents."""
     both = lambda ko, en: {"ko": ko, "en": en}
@@ -518,6 +523,50 @@ def network(td, frames, pcap, chrome):  # 15
                      {"id": "net", "what": both("통신에서 받은 본문", "The body received over the network"), "size": len(body), "start": body[:4].hex(" ").upper(), "rest": both(f"{len(body) - 4}바이트가 모두 0", f"{len(body) - 4} bytes, all 0"), "sha256": _sha(body)}]}
 
 
+def _clock(id_, ko, en, ts, known, raw, step):
+    """One time on a line: `ts` in seconds as if UTC. `known` says whether the record itself says that it is UTC."""
+    return {"id": id_, "what": {"ko": ko, "en": en}, "ts": ts, "known": known, "raw": raw, "step": {"ko": step[0], "en": step[1]}, "shown": utc(ts) if ts is not None else ""}
+
+
+def timeline(web, windows, frames, usb_entry):  # 16
+    """Times of one PC, and those of the returned stick next to the capture. What a record does not say (its zone, a deletion) stays open."""
+    at = lambda s, f="%Y-%m-%d %H:%M:%S": int(dt.datetime.strptime(s, f).replace(tzinfo=dt.timezone.utc).timestamp())  # noqa: E731
+    photo = at(web["photo"]["taken"], "%Y:%m:%d %H:%M:%S")
+    visit, ask = web["visits"][1], next(x for x in frames if x.get("http") == "request" and x["dst"].startswith("203."))
+    made = _val(usb_entry, "changed")
+    here, sent = photo - 9 * 3600, at(made) - 9 * 3600
+    pc = [_clock("visit", "Chrome: …/upload 주소를 엶", "Chrome: address ending in /upload opened", at(visit["utc"]), True, visit["raw"], ("마이크로초, UTC", "microseconds, UTC")),
+          _clock("photo", "SITE.JPG를 찍음", "SITE.JPG taken", photo, False, web["photo"]["taken"], ("1초, 시간대 없음", "1 second, no zone")),
+          _clock("bin", "falcon_spec.pdf를 휴지통에 버림", "falcon_spec.pdf put into the bin", at(windows["bin_when"]), True, windows["bin_when"], ("100나노초, UTC", "100 nanoseconds, UTC"))]
+    case = [_clock("usb", "USB: _ESIGN.PDF의 내용을 마지막으로 씀", "Stick: content of _ESIGN.PDF last written", at(made), False, made, ("2초, 시간대 없음", "2 seconds, no zone")),
+            _clock("frame", f"캡처: {ask['n']}번 프레임, zip을 요청함", f"Capture: frame {ask['n']}, zip requested", int(ask["ts"]), True, utc(ask["ts"]), ("마이크로초, UTC", "microseconds, UTC")),
+            _clock("deleted", "USB: _ESIGN.PDF를 지움", "Stick: _ESIGN.PDF deleted", None, False, "", ("적히지 않음", "not recorded"))]
+    # the earliest and the latest moment the local time can mean: no zone on earth is further away than UTC+14 and UTC-12
+    first, last = at(made) - 14 * 3600, at(made) + 12 * 3600
+    assert last < ask["ts"], "the lesson says that the order holds in every zone"
+    return {"pc": pc, "case": case, "photo_hour": here % 86400 // 3600, "photo_utc": utc(here), "photo_added": (photo // 3600 + 9) % 24, "photo_plain": photo % 86400 // 3600, "minutes": (at(visit["utc"]) - here) // 60, "visit": visit["utc"],
+            "usb_hour": sent % 86400 // 3600, "usb_utc": utc(sent), "usb_added": (at(made) // 3600 + 9) % 24, "usb_plain": at(made) % 86400 // 3600, "hours": int(ask["ts"] - sent) // 3600, "hours_plain": int(ask["ts"] - at(made)) // 3600, "made": made, "ask": utc(ask["ts"]), "first": utc(first), "last": utc(last), "photo": web["photo"]["taken"]}
+
+
+def final(td):  # 18
+    """New material for the last unit: a deleted file of the Windows volume, and two more files of the Linux server."""
+    _, win, m = _build("lab-windows-user", td)
+    nt = _Ntfs(win)
+    f = next(x for x in m["files"] if x["name"] == "FALCON.PDF")
+    r = nt.raw(f["inode"])
+    d = nt.data(r)
+    both = lambda ko, en: {"ko": ko, "en": en}  # noqa: E731
+    falcon = {"record": f["inode"], "flags": struct.unpack_from("<H", r, 22)[0], "name": nt.name(r), "size": d["size"], "at": PART + d["runs"][0][0] * nt.cs}
+    _, srv, _ = _build("lab-linux-server", td)
+    x = _Ext4(srv)
+    read = lambda p: x.file(x.find(p)[0]).decode().splitlines()  # noqa: E731
+    cron = read("etc/cron.d/sysupd")
+    return {"falcon": falcon, "windows": [{"id": "record", "what": both("MFT 레코드 번호", "MFT record number"), "value": falcon["record"]}, {"id": "name", "what": both("이름", "Name"), "value": falcon["name"]},
+                                          {"id": "flags", "what": both("상태 (1이면 사용 중)", "Flags (1 = in use)"), "value": falcon["flags"]}, {"id": "size", "what": both("크기(바이트)", "Size (bytes)"), "value": falcon["size"]}],
+            "linux": [{"n": 1, "file": "/etc/cron.d/sysupd", "text": cron[0]}] + [{"n": i, "file": "/var/log/dpkg.log", "text": t} for i, t in enumerate(read("var/log/dpkg.log"), 2)]}
+
+
 def observe(td, frames, pcap):
     windows, linux, web = traces(td)
-    return {"u05": three_parts(td), "u06": fat_deletion(td), "u07": ntfs(td), "u08": ext4(td), "u09": overwriting(td), "u10": fragments(td), "u11": bad_sectors(td), "u12": windows, "u13": linux, "u14": web, "u15": network(td, frames, pcap, web["visits"])}
+    return {"u05": three_parts(td), "u06": fat_deletion(td), "u07": ntfs(td), "u08": ext4(td), "u09": overwriting(td), "u10": fragments(td), "u11": bad_sectors(td), "u12": windows, "u13": linux, "u14": web, "u15": network(td, frames, pcap, web["visits"]),
+            "u16": timeline(web, windows, frames, _entry_of_the_stick(td)), "u18": final(td)}

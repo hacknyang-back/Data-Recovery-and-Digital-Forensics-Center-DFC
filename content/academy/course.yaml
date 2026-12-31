@@ -15,6 +15,14 @@ parts:  # headings inside a stage that has more than one of them
   3: {ko: "복구 검증", en: "Verifying recovery"}
   4: {ko: "기록 판독", en: "Reading records"}
   5: {ko: "조사와 보고", en: "Investigation and report"}
+report:  # the fields of the learner's report, in the order in which they are written
+- {id: question, ko: "조사 질문", en: "Question", hint: {ko: "무엇을 알아보려 했나", en: "what was to be found out"}}
+- {id: tool, ko: "도구와 버전", en: "Tools and versions", hint: {ko: "무엇으로 읽었나. 버전은 옆 메뉴 아래와 엔진 상태에 있음", en: "what it was read with; versions are below the side menu and on the Engines screen"}}
+- {id: saw, ko: "관찰", en: "Observation", hint: {ko: "읽은 값과 자리만", en: "only values and places"}, rows: 3}
+- {id: means, ko: "해석", en: "Interpretation", hint: {ko: "관찰에서 이끌어 낸 것", en: "what follows from it"}, rows: 2}
+- {id: other, ko: "다른 설명", en: "Other explanations", hint: {ko: "같은 관찰에 맞는 다른 까닭", en: "other reasons that fit"}, rows: 2}
+- {id: unknown, ko: "지금 알 수 없는 것", en: "Not known now", hint: {ko: "무엇을, 왜 정하지 못했나", en: "what is open, and why"}, rows: 2}
+- {id: next, ko: "더 필요한 자료", en: "What else is needed", hint: {ko: "무엇이 있으면 정할 수 있나", en: "what would settle it"}, rows: 1}
 stages:
 - id: s1
   title: {ko: "입문", en: "Introduction"}

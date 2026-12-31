@@ -715,9 +715,29 @@ def academy_seen(body: dict = Body(...)):
     return _course(academy.seen, str(body.get("stage")))
 
 
+@app.get("/api/academy/report")
+def academy_report():
+    return _course(academy.report)
+
+
+@app.post("/api/academy/report")
+def academy_report_save(body: dict = Body(...)):
+    return _course(academy.save_report, body, body.get("send") is True)
+
+
+@app.post("/api/academy/report/review")
+def academy_report_review(body: dict = Body(...)):
+    return _course(academy.review, body.get("on") is True)
+
+
 @app.get("/api/academy/units/{uid}")
 def academy_unit(uid: str):
     return _course(academy.view, uid)
+
+
+@app.get("/api/academy/units/{uid}/question")
+def academy_question(uid: str, check: str, variant: str):
+    return _course(academy.question, uid, check, variant)
 
 
 @app.post("/api/academy/units/{uid}/check")

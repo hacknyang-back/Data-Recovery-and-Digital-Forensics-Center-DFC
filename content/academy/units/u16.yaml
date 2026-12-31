@@ -1,0 +1,114 @@
+id: u16
+rev: 1
+question: {ko: "두 기록의 순서를 확정할 수 있는가?", en: "Can the order of two records be settled?"}
+task: {ko: "기록마다 시간대와 정밀도를 확인하고, 순서를 정할 수 있는 것과 없는 것을 가립니다.", en: "Check the time zone and the precision of each record, and sort out which orders can be settled."}
+outcome: {ko: "원래 시각과 UTC로 바꾼 시각을 함께 적고, 정할 수 없는 순서는 정할 수 없다고 쓸 수 있습니다.", en: "You can write down the original time together with the UTC time, and say so when an order cannot be settled."}
+why:
+  ko: "15단원에서 같은 호스트가 나오는 두 기록을 봤습니다. 시각이 적혀 있어도 어느 시계로, 어느 시간대로 적었는지 모르면 앞뒤를 정할 수 없습니다. **타임라인(timeline)**은 여러 출처의 시각을 한 기준으로 늘어놓은 것입니다."
+  en: "In unit 15 two records showed the same host. Even when a time is written down, the order is open as long as you do not know which clock and which time zone it comes from. A **timeline** lists times from several sources on one scale."
+predict:
+  q: {ko: "사진에는 09:41, 방문 기록에는 00:59가 적혀 있습니다. 같은 날입니다. 어느 쪽이 먼저일까요?", en: "The photo says 09:41, the browser visit 00:59, on the same day. Which came first?"}
+  options:
+  - {id: p1, ko: "방문 기록", en: "The visit"}
+  - {id: p2, ko: "사진", en: "The photo"}
+  - {id: p3, ko: "시간대를 알아야 정할 수 있다", en: "It depends on the time zones"}
+observe:
+- id: line
+  type: tabs
+  title: {ko: "시간대를 바꾸면 순서가 바뀌는가", en: "Does the order change with the time zone?"}
+  does: {ko: "시간대가 없는 기록을 어느 시간대로 볼지 고르면, UTC로 바꿔 다시 늘어놓습니다. 순서가 바뀌는 것과 바뀌지 않는 것을 찾으세요.", en: "Choose a zone for the records that name none; they are converted to UTC and sorted again. Find what changes its place and what does not."}
+  tabs:
+  - {type: clock, src: u16.pc, title: {ko: "① 사용자 PC", en: "① The user's PC"}, note: {ko: "Chrome과 휴지통의 시각은 UTC로 적힙니다. 사진의 시각에는 시간대가 없습니다. 한국 시간(UTC+9)으로 보면 사진이 방문보다 먼저이고, UTC로 보면 나중입니다. **카메라의 시간대를 확인하기 전에는 순서를 정할 수 없습니다.**", en: "Chrome and the recycle bin write UTC. The photo names no zone. Read as Korean time (UTC+9) it comes before the visit, read as UTC after it. **Until the zone of the camera is known, the order is open.**"}}
+  - {type: clock, src: u16.case, title: {ko: "② 반납된 USB와 캡처", en: "② The returned stick and the capture"}, note: {ko: "USB의 수정 시각에도 시간대가 없습니다. 하지만 세계의 어느 시간대로 봐도 {{u16.first}} ~ {{u16.last}} (UTC) 사이이고, 통신은 그 뒤인 {{u16.ask}}입니다. **수정이 먼저라는 것은 말할 수 있습니다**(두 시계가 맞다면). 삭제는 시각이 적히지 않아 어디에도 놓을 수 없습니다.", en: "The modification time on the stick names no zone either. But in any zone on earth it falls between {{u16.first}} and {{u16.last}} (UTC), and the traffic came later, at {{u16.ask}}. **That the modification came first can be said** (if both clocks were right). The deletion has no time and cannot be placed anywhere."}}
+- id: kinds
+  type: table
+  title: {ko: "파일시스템마다 적는 시각이 다르다", en: "File systems record different times"}
+  does: {ko: "같은 ‘수정’이라도 정밀도가 다릅니다. 삭제 시각을 적는 것은 하나뿐입니다.", en: "Even “modified” differs in precision. Only one of them records a deletion."}
+  cols:
+  - {key: name, ko: "", en: ""}
+  - {key: what, ko: "적는 시각", en: "Times recorded"}
+  - {key: zone, ko: "기준", en: "Zone"}
+  rows:
+  - {name: "FAT", what: {ko: "수정(2초), 만듦(10ms 칸이 더 있음), 접근(날짜만)", en: "modified (2 s), created (with a 10 ms field), accessed (date only)"}, zone: {ko: "지역 시각. 시간대는 안 적음", en: "local time, zone not recorded"}}
+  - {name: "NTFS", what: {ko: "수정, 접근, 레코드 변경, 만듦 (100나노초). $SI와 $FN 두 벌", en: "modified, accessed, record changed, created (100 ns), twice: $SI and $FN"}, zone: {ko: "UTC", en: "UTC"}}
+  - {name: "ext4", what: {ko: "수정, 접근, inode 변경, 만듦, 삭제", en: "modified, accessed, inode changed, created, deleted"}, zone: {ko: "UTC", en: "UTC"}}
+- id: macb
+  type: more
+  title: {ko: "더 알아보기: MACB와 비어 있는 구간", en: "More: MACB, and gaps"}
+  body:
+    ko: |
+      - **MACB**는 Modified(내용 수정), Accessed(접근), Changed(정보 변경), Born(만듦)의 첫 글자입니다. 같은 글자라도 파일시스템마다 뜻과 정밀도가 다르니, 표에는 파일시스템도 함께 적습니다.
+      - FAT의 접근은 날짜뿐입니다. 도구가 00:00:00이라고 보여 줘도 자정에 접근했다는 뜻이 아닙니다.
+      - **기록이 없는 구간**은 ‘아무 일도 없었다’가 아니라 ‘이 자료에는 기록이 없다’입니다.
+      - 시계가 틀렸을 수도 있습니다. 서버와 PC의 시각이 함께 적힌 기록이 있으면 견줘 보고, 차이를 적습니다.
+    en: |
+      - **MACB** stands for Modified (content), Accessed, Changed (metadata) and Born (created). The same letter differs in meaning and precision between file systems, so note the file system too.
+      - The access time of FAT is only a date. When a tool shows 00:00:00, it does not mean that the file was accessed at midnight.
+      - **A gap** does not mean that nothing happened, but that this material has no record.
+      - A clock may be wrong. If a record shows both the time of a server and of the PC, compare them and note the difference.
+tools:
+- {route: /pro/timeline, ko: "타임라인·사건 재구성", en: "Timeline", does: {ko: "‘현재 증거로 타임라인 생성’을 누르면 파일의 시각을 UTC로 늘어놓습니다. FAT 증거에는 ‘시각 가정’이라는 표시가 붙는지 보세요.", en: "“Build from current evidence” lists the times of the files in UTC. See whether FAT evidence is marked with “Time assumption”."}}
+lab: lab-insider-usb
+practice: {job: timeline, ko: "훈련 이미지로 타임라인을 만들면 직접 실습으로 기록됩니다.", en: "Building a timeline of the training image counts as hands-on practice."}
+compare:
+- {ko: "사진과 방문", en: "Photo and visit", seen: {ko: "정할 수 없음. 시간대에 따라 순서가 바뀜", en: "Open: the order depends on the zone"}, ok: false}
+- {ko: "USB의 수정과 통신", en: "Modification on the stick and traffic", seen: {ko: "수정이 먼저. 어느 시간대로 봐도 같음", en: "The modification came first, in every zone"}, ok: true}
+- {ko: "USB의 삭제와 통신", en: "Deletion on the stick and traffic", seen: {ko: "정할 수 없음. 삭제 시각이 없음", en: "Open: there is no time of deletion"}, ok: false}
+mistake:
+  wrong: {ko: "“도구가 시각순으로 늘어놓았으니 그 순서대로 일어났다.”", en: "“The tool sorted them by time, so that is the order in which it happened.”"}
+  right: {ko: "도구는 시간대가 없는 기록을 어느 시간대라고 **가정하고** 늘어놓습니다. 가정이 바뀌면 순서도 바뀔 수 있습니다. 원래 적힌 값, 가정, 바꾼 값을 함께 적습니다.", en: "For records without a zone the tool **assumes** one and then sorts. Another assumption can change the order. Write down the original value, the assumption and the converted value."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    q: {ko: "SITE.JPG의 시각은 {{u16.photo}}이고 시간대가 없습니다. 카메라가 한국 시간(UTC+9)이었다면 UTC로는 몇 시이고, 방문 기록({{u16.visit}} UTC)보다 몇 분 앞서나요? 초는 버립니다.", en: "SITE.JPG says {{u16.photo}} without a zone. If the camera was set to Korean time (UTC+9), what is the hour in UTC, and how many minutes is it before the visit ({{u16.visit}} UTC)? Drop the seconds."}
+    fields:
+    - {id: hour, ko: "UTC의 시", en: "Hour in UTC", unit: {ko: "시", en: "h"}, answer: "{{u16.photo_hour}}", traps: [{value: "{{u16.photo_added}}", say: {ko: "9를 더했습니다. UTC+9는 UTC보다 9시간 앞선 시각이니 빼야 합니다.", en: "You added 9. UTC+9 is 9 hours ahead of UTC, so subtract."}}, {value: "{{u16.photo_plain}}", say: {ko: "그 값은 적힌 그대로입니다. 9시간을 빼서 UTC로 바꾸세요.", en: "That is the value as written. Subtract 9 hours to get UTC."}}]}
+    - {id: minutes, ko: "앞서는 시간", en: "Earlier by", unit: {ko: "분", en: "min"}, answer: "{{u16.minutes}}", traps: []}
+    look: {ko: "‘시간대를 바꾸면 순서가 바뀌는가’의 ①에서 UTC+9를 누르고 사진의 시각을 보세요.", en: "In ① of “Does the order change with the time zone?” press UTC+9 and read the time of the photo."}
+    mark: {block: line}
+    explain: {ko: "9시간을 빼면 {{u16.photo_utc}} (UTC)이고, 방문보다 {{u16.minutes}}분쯤 앞섭니다. 이 순서는 카메라가 한국 시간이었을 때만 맞습니다.", en: "Minus 9 hours it is {{u16.photo_utc}} (UTC), about {{u16.minutes}} minutes before the visit. That order only holds if the camera was set to Korean time."}
+  - id: a2
+    type: numbers
+    q: {ko: "USB의 _ESIGN.PDF는 {{u16.made}}에 수정됐고 시간대가 없습니다. 한국 시간(UTC+9)이었다면 UTC로는 몇 시이고, 통신({{u16.ask}} UTC)보다 몇 시간 앞서나요? 분은 버립니다.", en: "_ESIGN.PDF on the stick was modified at {{u16.made}}, without a zone. If that was Korean time (UTC+9), what is the hour in UTC, and how many hours is it before the traffic ({{u16.ask}} UTC)? Drop the minutes."}
+    fields:
+    - {id: hour, ko: "UTC의 시", en: "Hour in UTC", unit: {ko: "시", en: "h"}, answer: "{{u16.usb_hour}}", traps: [{value: "{{u16.usb_added}}", say: {ko: "9를 더했습니다. 빼면 전날이 됩니다.", en: "You added 9. Subtract it; that leads to the day before."}}, {value: "{{u16.usb_plain}}", say: {ko: "그 값은 적힌 그대로입니다. 9시간을 빼서 UTC로 바꾸세요.", en: "That is the value as written. Subtract 9 hours to get UTC."}}]}
+    - {id: hours, ko: "앞서는 시간", en: "Earlier by", unit: {ko: "시간", en: "hours"}, answer: "{{u16.hours}}", traps: [{value: "{{u16.hours_plain}}", say: {ko: "UTC로 바꾸지 않고 뺐습니다. 먼저 9시간을 빼세요.", en: "You subtracted without converting to UTC. Take off the 9 hours first."}}]}
+    look: {ko: "‘시간대를 바꾸면 순서가 바뀌는가’의 ②에서 UTC+9를 누르고 수정 시각을 보세요.", en: "In ② of “Does the order change with the time zone?” press UTC+9 and read the time of the modification."}
+    mark: {block: line}
+    explain: {ko: "9시간을 빼면 {{u16.usb_utc}} (UTC)이고 통신보다 {{u16.hours}}시간 넘게 앞섭니다. 다른 시간대로 봐도 수정이 먼저입니다.", en: "Minus 9 hours it is {{u16.usb_utc}} (UTC), more than {{u16.hours}} hours before the traffic. In any other zone the modification still comes first."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "보고서에 사진과 방문 기록의 순서를 적어야 합니다. 카메라의 시간대는 아직 모릅니다. 어떻게 적어야 할까요?", en: "The report needs the order of the photo and the visit. The zone of the camera is not known yet. What do you write?"}
+    options:
+    - {id: k1, ko: "사진이 09:41이니 방문보다 나중이다", en: "The photo says 09:41, so it is later than the visit"}
+    - {id: k2, ko: "두 시각과 시간대를 모른다는 것을 적고, 순서는 정하지 못했다고 쓴다", en: "Both times, that the zone is unknown, and that the order could not be settled"}
+    - {id: k3, ko: "한국 사건이니 UTC+9로 계산한 순서만 적는다", en: "Only the order for UTC+9, because the case is Korean"}
+    - {id: k4, ko: "시각이 이상하니 사진을 보고서에서 뺀다", en: "Nothing about the photo, because its time is odd"}
+    answer: k2
+    look: {ko: "①에서 시간대를 바꿔 보세요. 사진의 자리가 그대로인가요?", en: "Change the zone in ①. Does the photo keep its place?"}
+    mark: {block: line}
+    explain: {ko: "가정한 순서를 사실로 적으면 다른 사람이 틀린 줄 모릅니다. 가정마다 달라진다는 것과, 카메라 설정을 확인하면 정할 수 있다는 것을 적습니다.", en: "If an assumed order is written as a fact, nobody notices that it may be wrong. Write that it depends on the zone, and that the settings of the camera would settle it."}
+  - id: b2
+    type: choice
+    q: {ko: "반납된 USB와 캡처에서, 확정할 수 있는 순서는 무엇인가요? 두 시계는 맞았다고 봅니다.", en: "For the returned stick and the capture, which order can be settled? Take both clocks to be right."}
+    options:
+    - {id: k1, ko: "삭제가 먼저이고 통신이 나중이다", en: "The deletion came first, then the traffic"}
+    - {id: k2, ko: "통신이 먼저이고 삭제가 나중이다", en: "The traffic came first, then the deletion"}
+    - {id: k3, ko: "수정이 먼저이고 통신이 나중이다. 삭제의 순서는 정할 수 없다", en: "The modification came first, then the traffic. The place of the deletion is open"}
+    - {id: k4, ko: "시간대가 없으니 아무 순서도 정할 수 없다", en: "Without a zone no order can be settled at all"}
+    answer: k3
+    look: {ko: "②에서 시간대를 모두 눌러 보고, 자리가 바뀌는 것이 있는지와 자리가 없는 것이 무엇인지 보세요.", en: "Try all zones in ②: does anything change its place, and what has no place at all?"}
+    mark: {block: line}
+    explain: {ko: "수정 시각은 어느 시간대로 봐도 통신보다 앞섭니다. 삭제 시각은 적히지 않았으므로 앞에도 뒤에도 놓지 않습니다.", en: "In every zone the modification is earlier than the traffic. The deletion was not recorded, so it is placed neither before nor after."}
+say: {ko: "순서를 정할 수 있는 두 기록과 정할 수 없는 두 기록을 하나씩 적고 까닭을 써 보세요.", en: "Write one pair of records whose order can be settled and one whose order cannot, and why."}
+bridge:
+  learned: {ko: "시간대와 정밀도를 보고, 정할 수 있는 순서와 없는 순서를 나눴습니다.", en: "From zone and precision you separated the orders that can be settled from those that cannot."}
+  next: {ko: "순서를 모르는 일까지, 다른 사람이 다시 확인할 수 있게 어떻게 적을까요?", en: "How do you write it all down, open questions included, so that others can check it?"}
+links: [c-timestamps, f13-timeline]
+sources:
+- {title: "Microsoft: File Times", url: "https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times", says: {ko: "FAT는 지역 시각과 2초·10ms·1일의 정밀도, NTFS는 UTC", en: "FAT: local time, with steps of 2 s, 10 ms and 1 day; NTFS: UTC"}}
+- {title: "Linux kernel: ext4 index nodes", url: "https://www.kernel.org/doc/html/latest/filesystems/ext4/inodes.html", says: {ko: "inode에 적는 시각과 삭제 시각", en: "The times in an inode, including the deletion time"}}

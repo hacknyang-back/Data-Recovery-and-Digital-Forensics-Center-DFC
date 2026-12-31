@@ -391,6 +391,49 @@ def test_the_investigation_can_be_solved_from_the_evidence_alone():
     assert grade({k: {"answer": "모름", "evidence": ["x"]} for k in found})["score"] == 0.0 == grade({})["score"]
 
 
+def _solve(sid, found):
+    """Grade what was found on the screens; an option is named by words that occur in exactly one of them."""
+    shown = next(s for s in c.get("/api/edu/content?kind=scenarios").json() if s["id"] == sid)
+    assert "{{" not in str(shown) and not any(k in q for q in shown["questions"] for k in ("answer", "accept", "explain", "needs"))
+    answers = {}
+    for q in shown["questions"]:
+        a = found[q["id"]]
+        if "options" in q:
+            hit = [o["id"] for o in q["options"] if (o["ko"] == a[0] if any(x["ko"] == a[0] for x in q["options"]) else all(w in o["ko"] for w in a))]
+            assert len(hit) == 1, (q["id"], a, hit)
+            a = hit[0]
+        answers[q["id"]] = {"answer": a, "evidence": [shown["evidence"][0]["id"]]}
+    r = c.post(f"/api/edu/scenario/{sid}/grade", json={"answers": answers}).json()
+    assert r["score"] == 1.0 and all(q["evidence_fits"] for q in r["questions"]) and "{{" not in str(r)
+    none = c.post(f"/api/edu/scenario/{sid}/grade", json={"answers": {q["id"]: {"answer": o["id"], "evidence": ["x"]} for q in shown["questions"] for o in q.get("options", []) if o["id"] != answers[q["id"]]["answer"]}}).json()
+    assert none["score"] == 0
+
+
+def _analysed(sid):
+    st = c.post(f"/api/edu/scenario/{sid}/start").json()
+    ev = st["evidence"][0]
+    jobs.wait(c.post("/api/jobs", json={"kind": "artifacts", "case_id": st["case_id"], "params": {"evidence_id": ev}}).json()["id"])
+    return ev, c.get(f"/api/evidence/{ev}/artifacts").json()["partitions"][0]
+
+
+def test_the_windows_investigation_can_be_solved_from_the_screens():
+    ev, p = _analysed("s-windows-traces")
+    bin_ = p["windows"]["recycle"][0]
+    gone = next(d for d in c.get(f"/api/evidence/{ev}/deleted?offset={p['offset']}").json() if d["name"] == "FALCON.PDF")
+    assert gone["size"] != bin_["original_size"] and any("sdelete64.zip" in d["target"] for d in p["browser"][0]["downloads"])
+    assert not any(p["windows"][k] for k in ("prefetch", "evtx", "lnk", "hives"))  # nothing here could say that a program was run
+    doc = next(m for m in p["metadata"] if "PLAN.DOCX" in str(m))
+    assert "Lee" in str(doc) and "kim" in str(doc) and "INVOICE.PDF" in str(p["timestomp"])
+    _solve("s-windows-traces", {"q1": bin_["original_path"], "q2": ["근거가 없다"], "q3": ["저장한 기록"], "q4": ["만든 이는 Lee"], "q5": ["확인되지 않는다"]})
+
+
+def test_the_linux_investigation_can_be_solved_from_the_screens():
+    r = _analysed("s-linux-server")[1]["linux"]
+    zero = next(a["user"] for a in r["accounts"] if str(a["uid"]) == "0" and a["user"] != "root")
+    assert "miner.sh" in str(r["persistence"]) and "useradd" in str(r["auth"]) and r["journal"] == [] and r["assumptions"]
+    _solve("s-linux-server", {"q1": r["brute_force"][0]["ip"], "q2": [zero], "q3": ["sudo"], "q4": ["확인되지 않는다"], "q5": ["추정했다"]})
+
+
 def test_the_investigation_does_not_reward_what_the_evidence_does_not_show():
     grade = lambda q, a, *e: next(x for x in c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {q: {"answer": a, "evidence": list(e)}}}).json()["questions"] if x["id"] == q)
     for q, wrong in (("q1", "DESIGN.PDF"), ("q1", "DESIGN.PDF 아님"), ("q1", "q1-1"), ("q3", "q3-2"), ("q4", "삭제"), ("q4", "q4-1"), ("q4", "q4-3"), ("q4", "q4-4")):

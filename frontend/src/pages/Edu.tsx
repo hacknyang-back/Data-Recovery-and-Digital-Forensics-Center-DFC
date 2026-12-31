@@ -408,17 +408,23 @@ export function InvestigationPage({ id }: { id?: string }) {
   const st = useSt();
   const { c } = useCase();
   const { data: list, error } = useApi<any[]>("/api/edu/content?kind=scenarios");
-  const s = list?.find((x) => x.id === (id ?? list?.[0]?.id));
+  const s = list?.find((x) => x.id === id);
+  const { data: item } = useApi<any>(id ? `/api/edu/item/${id}` : null, [id]);
+  const { data: prog } = useApi<any>(id ? null : "/api/edu/progress");
   const [ans, setAns] = useState<Record<string, { answer: string; evidence: string[] }>>({});
   const [res, setRes] = useState<any>(null);
   const [more, setMore] = useState("");
   const [err, setErr] = useState("");
+  if (!id && list) return <Page id="investigation">
+    <div className="grid3">{[...list].sort((a, b) => a.level - b.level || a.duration_min - b.duration_min || (a.id < b.id ? -1 : 1)).map((x) => { const b = (prog?.items ?? []).find((p: any) => !p.old && p.item.split("@")[0] === x.id)?.best;
+      return <a key={x.id} href={`#/edu/investigation/${x.id}`} className="panel pad" style={{ textDecoration: "none", color: "inherit", display: "grid", gap: 8, alignContent: "start" }}><div className="row" style={{ justifyContent: "space-between" }}><Dots n={x.level} /><span className="chip sim">{t("가상 시나리오 · 실제 이미지", "fictional scenario · real images")}</span></div>
+        <b style={{ fontSize: 15 }}>{tt(x.title)}</b><span className="muted small">{t(`질문 ${x.questions.length}개 · ${x.duration_min}분`, `${x.questions.length} questions · ${x.duration_min} min`)}</span><div className="row small">{b != null ? <span className={`chip ${b >= .7 ? "ok" : "warn"}`}>{t("결과", "result")} {Math.round(b * 100)}%</span> : <span className="chip outline">{t("미도전", "not tried")}</span>}</div></a>; })}</div></Page>;
   if (!s) return <Page id="investigation"><Empty mood={error || list ? "lost" : "think"} title={error ? t("시나리오를 읽지 못했습니다", "Could not load scenarios")
     : list ? t("그런 시나리오가 없습니다", "No such scenario") : t("시나리오를 불러오는 중", "Loading scenarios")}>{error}</Empty></Page>;
   const about = trainingOf(c), mine = about?.scenario === s.id ? c : null, older = !!mine && (about.rev ?? 1) !== (s.rev ?? 1);
   const cite = (qid: string, eid: string, on: boolean) => { const cur = ans[qid] ?? { answer: "", evidence: [] }; setAns({ ...ans, [qid]: { ...cur, evidence: on ? [...cur.evidence, eid] : cur.evidence.filter((x) => x !== eid) } }); };
   return (
-    <Page id="investigation" title={tt(s.title)} extra={s.simulated ? <span className="chip sim">{t("가상 시나리오 · 실제 이미지", "fictional scenario · real images")}</span> : undefined}
+    <Page id="investigation" title={tt(s.title)} actions={<a className="btn ghost" href="#/edu/investigation"><Icon name="back" />{t("사건 목록", "All investigations")}</a>} extra={s.simulated ? <span className="chip sim">{t("가상 시나리오 · 실제 이미지", "fictional scenario · real images")}</span> : undefined}
       desc={<span className="row"><Dots n={s.level} /> {s.duration_min}{t("분", " min")} · {s.skills.join(", ")}</span>}>
       <div className="grid2" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.2fr)", alignItems: "start" }}>
         <div className="stack">
@@ -430,10 +436,10 @@ export function InvestigationPage({ id }: { id?: string }) {
             <div style={{ display: "grid", gap: 8 }}>{s.evidence.map((e: any) => { const real = mine?.evidence.find((x: any) => x.label === e.id);
               return <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 10px", border: "1px solid var(--lens-line)", borderRadius: 10 }}>
                 <Icon name={e.kind === "pcap" ? "network" : "disk"} size={18} /><span style={{ flex: 1 }}><b style={{ color: "#fff" }}>{e.id}</b> <span className="small">{e.desc ?? e.lab ?? ""}</span></span>
-                {real && <a className="chip" href={e.kind === "pcap" ? "#/pro/network" : "#/pro/disk"} onClick={() => st.setEvId(real.id)}>{t("열기", "open")}</a>}</div>; })}</div>
+                {real && <a className="chip" href={e.kind === "pcap" ? "#/pro/network" : `#/pro/${e.open ?? "disk"}`} onClick={() => st.setEvId(real.id)}>{t("열기", "open")}</a>}</div>; })}</div>
           </Lens>
           {s.excerpt && <HttpExcerpt frames={s.excerpt} />}
-          <Related items={s.links.map((l: string) => ({ id: l, kind: l.startsWith("c-") ? "concepts" : "features", title: l }))} />
+          {item && <Related items={item.related} />}
         </div>
         <Panel title={t("조사 질문", "Questions")} icon="investigate" sub={t("근거 없는 정답은 절반 점수", "correct without cited evidence = half credit")}>
           <div className="stack">{s.questions.map((q: any, n: number) => { const r = res?.questions.find((x: any) => x.id === q.id);
@@ -446,6 +452,7 @@ export function InvestigationPage({ id }: { id?: string }) {
               <div className="row" style={{ marginTop: 8, gap: 6 }}><span className="muted small">{t("근거", "Evidence")}:</span>
                 {s.evidence.map((ev: any) => { const on = ans[q.id]?.evidence?.includes(ev.id) ?? false;
                   return <button key={ev.id} className={`chip ${on ? "amber on" : "outline"}`} aria-pressed={on} onClick={() => cite(q.id, ev.id, !on)}><Icon name="link" />{ev.id}</button>; })}</div>
+              {q.where && !r?.correct && <details className="small" style={{ marginTop: 8 }}><summary>{t("위치 힌트", "Where to look")}</summary><p style={{ margin: "4px 0 0" }}>{tt(q.where)}</p></details>}
               {r && <p className="small" style={{ margin: "8px 0 0" }}><span className={`chip ${r.correct ? "ok" : "bad"}`}>{r.points}</span> {tt(r.feedback)}
                 {r.evidence_fits === false && <><br /><span className="chip warn">{t("근거 확인 필요", "check the evidence")}</span> {t("고른 증거에는 이 답의 근거가 다 있지 않습니다. 점수는 그대로입니다.", "The evidence you cited does not hold everything this answer needs. The points stay the same.")}</>}</p>}
             </div>; })}

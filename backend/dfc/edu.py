@@ -152,7 +152,7 @@ def grade_investigation(sid, answers):
     is the one that holds the answer is said, but does not change the points."""
     s = content()[sid]
     per, total = [], 0.0
-    for q in s["questions"]:
+    for q in observe.fill(s["questions"]):
         a = answers.get(q["id"], {})
         given = str(a.get("answer", "")).strip().lower()
         ok = bool(given) and (given == q.get("answer") or any(acc.lower() in given for acc in q.get("accept", [])))
@@ -219,7 +219,7 @@ def public(it):
     it = {k: v for k, v in it.items() if k != "grading"}
     if it["kind"] == "scenarios":
         it.pop("report", None)  # shown after the answers were handed in
-        it["questions"] = [{k: v for k, v in q.items() if k not in ("accept", "answer", "needs", "explain")} for q in it["questions"]]
+        it["questions"] = [{k: v for k, v in q.items() if k not in ("accept", "answer", "needs", "explain")} for q in observe.fill(it["questions"])]
         if "excerpt" in it:
             it["excerpt"] = observe.value(it["excerpt"])
     if it["kind"] == "assessment":

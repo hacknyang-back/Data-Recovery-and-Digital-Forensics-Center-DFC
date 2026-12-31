@@ -16,7 +16,7 @@ from . import config, db, edu, jobs, labfactory, observe, services
 DIR = config.CONTENT_DIR / "academy"
 WHO = "local"  # one learner per installation; the column is there for programs that know their users
 OPTION = ("id", "ko", "en")
-DATA = ("hex", "tabs", "copies", "address", "table", "cells", "map")  # blocks that only show what was read
+DATA = ("hex", "tabs", "copies", "address", "table", "cells", "map", "chain", "clock")  # blocks that only show what was read
 
 
 class Refused(Exception):
@@ -73,7 +73,7 @@ def _state(uid, done, begun=()):
 
 
 def _begun():
-    return {r["unit"] for r in db.q("SELECT unit FROM academy_place WHERE who=? AND course=?", (WHO, course()[0]["id"]))}
+    return {r["unit"] for r in db.q("SELECT unit FROM academy_place WHERE who=? AND course=? AND unit!='report'", (WHO, course()[0]["id"]))}
 
 
 def _current(done):
@@ -107,7 +107,8 @@ def summary():
            "now": None, "waiting": None, "before": {**_name(before), "bridge": lessons[before["id"]]["bridge"], "rest": before.get("rest")} if before else None, "promoted": _news()}
     if now:
         out["now"] = {**_name(now), "goal": now["goal"], "question": lessons[now["id"]]["question"], "state": _state(now["id"], done, begun), "step": _place(now["id"]).get("step", 0)}
-    elif not out["finished"]:
+    out["report"] = bool(_report().get("sent"))
+    if not now and not out["finished"]:
         out["waiting"] = _name(next(u for u in _units() if u["id"] not in done))
     return out
 
@@ -157,7 +158,16 @@ def _variant(check, row):
         v = next((v for v in check["variants"] if v["id"] == row["variant"]), None)
         if v:
             return v
+    if check.get("pick"):  # the learner chooses the sample; one whose answer was shown is no longer a choice
+        return next(v for v in check["variants"] if not (row and row["reveals"] and v["id"] == row["variant"]))
     return check["variants"][min(row["reveals"] if row else 0, len(check["variants"]) - 1)]
+
+
+def _allowed(check, row, v):
+    """Whether this question can be answered now."""
+    if check.get("pick"):
+        return not (row and row["reveals"] and v["id"] == row["variant"])
+    return v is _variant(check, row)
 
 
 def _block(b):
@@ -172,17 +182,19 @@ def _block(b):
     return out
 
 
-def _question(check, row):
+def _question(check, row, v=None):
     """What the browser may know of a question: neither the answer nor the hints that would give it away."""
-    v = _variant(check, row)
+    v = v or _variant(check, row)
     out = {"check": check["id"], "id": v["id"], "type": v["type"], "q": v["q"], "passed": bool(row and row["passed"]), "attempts": row["attempts"] if row else 0,
-           "again": bool(row and row["reveals"] and not row["passed"]), "last": v is check["variants"][-1]}
+           "again": bool(row and row["reveals"] and not row["passed"]), "last": bool(row and row["reveals"]) if check.get("pick") else v is check["variants"][-1]}
+    if check.get("pick") and not out["passed"]:
+        out["choices"] = [{"id": x["id"], "name": x["name"]} for x in check["variants"] if _allowed(check, row, x)]
     if "material" in v:
         out["material"] = _block(v["material"])
     if "options" in v:
         out["options"] = [{k: o[k] for k in OPTION} for o in v["options"]]
     if "fields" in v:
-        out["fields"] = [{k: f[k] for k in (*OPTION, "unit")} for f in v["fields"]]
+        out["fields"] = [{k: f[k] for k in (*OPTION, "unit") if k in f} | ({"options": [{k: o[k] for k in OPTION} for o in f["options"]]} if "options" in f else {}) for f in v["fields"]]
     if out["passed"]:
         out["explain"] = v["explain"]
     return out
@@ -207,6 +219,7 @@ def view(uid):
     known = edu.content()
     out.update({k: x[k] for k in SHOWN if k in x})
     out.update(observe=[_block(b) for b in x["observe"]], place=_place(uid),
+               report=x.get("report"), first=_first(x),
                tools=[{**{k: t[k] for k in ("route", "ko", "en", "does")}} for t in x.get("tools", [])],
                checks=[_question(c, _rows(uid).get(c["id"])) for c in x["checks"]],
                links=[{"id": i, "kind": known[i]["kind"], "title": known[i].get("title")} for i in x.get("links", [])],
@@ -228,6 +241,14 @@ def together(uid=None):
     bare = lambda b: {k: v for k, v in b.items() if k not in ("note", "does")} | ({"tabs": [bare(t) for t in b["tabs"]]} if "tabs" in b else {})  # noqa: E731
     return {"unit": _name(_unit(uid)), "question": x["question"], "blocks": [bare(_block(b)) for b in x["observe"] if b["type"] in DATA and "rows" not in b],
             "tools": [{k: t[k] for k in ("route", "ko", "en")} for t in x.get("tools", [])]}
+
+
+def _first(x):
+    """What the learner expected in an earlier unit, to be shown next to the answer of today."""
+    if "first" not in x:
+        return None
+    then = course()[1][x["first"]]["predict"]
+    return {"q": then["q"], "answer": next(({k: o[k] for k in ("ko", "en")} for o in then["options"] if o["id"] == _place(x["first"]).get("predict")), None)}
 
 
 def _open(uid):
@@ -253,6 +274,11 @@ def grade(v, answer):
         given = answer if isinstance(answer, list) else []
         return {"ok": sorted(map(str, given)) == sorted(v["answer"]), "parts": {}}  # one wrong line among the right ones is wrong
     parts = {}
+    if v["type"] == "pair":  # two choices that belong together: what is right stays, the other one says where to look
+        for f in v["fields"]:
+            ok = isinstance(answer, dict) and answer.get(f["id"]) == f["answer"]
+            parts[f["id"]] = {"ok": ok} if ok else {"ok": False, "say": f["look"]}
+        return {"ok": all(p["ok"] for p in parts.values()), "parts": parts}
     for f in v["fields"]:
         n = number((answer if isinstance(answer, dict) else {}).get(f["id"], ""))
         say = {"ko": "십진수나 0x로 시작하는 16진수로 적으세요.", "en": "Write a decimal number, or a hexadecimal one starting with 0x."} if n is None else \
@@ -278,6 +304,28 @@ def _touch(c, uid, item, **new):
     c.execute(f"UPDATE academy_checks SET {', '.join(f'{k}=?' for k in new)} WHERE who=? AND course=? AND unit=? AND item=?", (*new.values(), *key))
 
 
+def question(uid, item, variant):
+    """Another sample of a check that lets the learner choose one."""
+    check, row = _check_of(uid, item), _rows(uid).get(item)
+    v = next((v for v in check["variants"] if v["id"] == variant), None)
+    if not check.get("pick") or not v or not _allowed(check, row, v):
+        raise Refused(STALE)
+    return _question(check, row, v)
+
+
+def _finish(c, uid, done):
+    """Inside the running transaction: the unit is finished when all its checks are solved and, where it asks for one, the report was handed
+    in. The stage is written with its last unit."""
+    x, cid, now = course()[1][uid], course()[0]["id"], time.time()
+    if not all(r and r["passed"] for r in map(_rows(uid).get, (k["id"] for k in x["checks"]))) or x.get("report") == "submit" and not _report().get("sent"):
+        return False
+    stage = next(s for s in course()[0]["stages"] if s["id"] == _unit(uid)["stage"])
+    c.execute("INSERT OR IGNORE INTO academy_done(who, course, item, rev, ts) VALUES(?,?,?,?,?)", (WHO, cid, uid, x["rev"], now))
+    if all(u["id"] in done | {uid} for u in stage["units"]):
+        c.execute("INSERT OR IGNORE INTO academy_done(who, course, item, rev, ts) VALUES(?,?,?,?,?)", (WHO, cid, stage["id"], course()[0]["rev"], now))
+    return True
+
+
 def submit(uid, item, variant, answer):
     """Grade an answer. The last check, the unit and the stage are written together or not at all; sent again, nothing changes."""
     check = _check_of(uid, item)
@@ -285,22 +333,17 @@ def submit(uid, item, variant, answer):
     if not v:
         raise Refused(STALE)
     result = grade(v, answer)
-    cid, rev, now = course()[0]["id"], course()[1][uid]["rev"], time.time()
-    stage = next(s for s in course()[0]["stages"] if s["id"] == _unit(uid)["stage"])
+    rev, now = course()[1][uid]["rev"], time.time()
     finished = False
     with db.conn() as c:
         c.execute("BEGIN IMMEDIATE")  # two windows, one after the other
         row, done = _rows(uid).get(item), _done()
         if not (row and row["passed"]) and uid not in done:
-            if v is not _variant(check, row):
+            if not _allowed(check, row, v):
                 raise Refused(STALE)
             if result["ok"]:
                 _touch(c, uid, item, passed=now, variant=variant, rev=rev)
-                if all(r and r["passed"] for r in map(_rows(uid).get, (x["id"] for x in course()[1][uid]["checks"]))):
-                    c.execute("INSERT OR IGNORE INTO academy_done(who, course, item, rev, ts) VALUES(?,?,?,?,?)", (WHO, cid, uid, rev, now))
-                    finished = True
-                    if all(u["id"] in done | {uid} for u in stage["units"]):
-                        c.execute("INSERT OR IGNORE INTO academy_done(who, course, item, rev, ts) VALUES(?,?,?,?,?)", (WHO, cid, stage["id"], course()[0]["rev"], now))
+                finished = _finish(c, uid, done)
             else:
                 _touch(c, uid, item, attempts=(row["attempts"] if row else 0) + 1)
     out = {"ok": result["ok"], "parts": result["parts"], "finished": finished, "promoted": _news() if finished else None}
@@ -322,15 +365,83 @@ def reveal(uid, item, variant):
         c.execute("BEGIN IMMEDIATE")
         row = _rows(uid).get(item)
         if not (row and row["passed"]) and uid not in _done():
-            if v is not _variant(check, row):
+            if not _allowed(check, row, v):
                 raise Refused(STALE)
-            if v is check["variants"][-1]:
+            if row and row["reveals"] if check.get("pick") else v is check["variants"][-1]:
                 raise Refused("이 문제의 답은 보여 주지 않습니다. 도움말의 자리를 다시 보세요 / the answer of this question is not shown, look at the place of the hint again")
-            _touch(c, uid, item, reveals=(row["reveals"] if row else 0) + 1)
+            _touch(c, uid, item, reveals=(row["reveals"] if row else 0) + 1, **({"variant": variant} if check.get("pick") else {}))
     names = {o["id"]: {"ko": o["ko"], "en": o["en"]} for o in v.get("options", [])}
+    if v["type"] == "pair":
+        right = [{k: f"{f[k]}: {next(o[k] for o in f['options'] if o['id'] == f['answer'])}" for k in ("ko", "en")} for f in v["fields"]]
+        return {"answer": right, "explain": v["explain"]}
     right = [names[i] for i in ([v["answer"]] if v["type"] == "choice" else v["answer"])] if names else \
         [{"ko": f"{f['ko']}: {int(f['answer']):,}", "en": f"{f['en']}: {int(f['answer']):,}"} for f in v["fields"]]
     return {"answer": right, "explain": v["explain"]}
+
+
+# ---------------- the report ----------------
+TEXTS = ("question", "tool", "saw", "means", "other", "unknown", "next")  # what the learner writes; nobody but a person can judge it
+NEEDED = ("saw", "unknown")
+
+
+def _report():
+    r = db.one("SELECT data FROM academy_place WHERE who=? AND course=? AND unit='report'", (WHO, course()[0]["id"]))
+    return json.loads(r["data"]) if r else {}
+
+
+def _keep_report(c, data):
+    c.execute("INSERT INTO academy_place(who, course, unit, data, ts) VALUES(?,?,'report',?,?) ON CONFLICT(who, course, unit) DO UPDATE SET data=excluded.data, ts=excluded.ts",
+              (WHO, course()[0]["id"], json.dumps(data, ensure_ascii=False), time.time()))
+
+
+def report():
+    """The learner's own report with the evidence it can point at. What was checked by the program and what only a person can judge are kept apart."""
+    x = course()[1].get("u18", {})
+    r = _report()
+    return {"fields": course()[0].get("report", []), "evidence": [{k: e[k] for k in OPTION} for e in x.get("evidence", [])], "texts": {k: r.get(k, "") for k in TEXTS}, "refs": r.get("refs", []),
+            "handed": r.get("handed"), "sent": r.get("sent"), "reviewed": r.get("reviewed"), "open": _state("u17", _done()) in ("open", "doing", "done")}
+
+
+def save_report(body, send=False):
+    """Keep the draft of unit 17, or hand it in with unit 18. Handing in checks only what can be checked: the two sources of this case are
+    cited, nothing of another case is, and the observation and the limit are written. Whether the reasoning holds is for a person."""
+    lesson = _open("u18" if send else "u17")
+    known = {e["id"]: e for e in course()[1].get("u18", {}).get("evidence", [])}
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r, done = _report(), _done()
+        r.update({k: str(body[k])[:3000] for k in TEXTS if isinstance(body.get(k), str)})
+        if isinstance(body.get("refs"), list):
+            r["refs"] = [i for i in known if i in body["refs"]]
+        wrong = {}
+        if send:
+            cited = [known[i]["source"] for i in r.get("refs", [])]
+            for source, say in lesson["need"].items():
+                if source not in cited:
+                    wrong[source] = say
+            if "other" in cited:
+                wrong["foreign"] = lesson["foreign"]
+            for k in NEEDED:
+                if not r.get(k, "").strip():
+                    wrong[k] = {"ko": "이 칸을 적어 주세요.", "en": "Please fill in this field."}
+            now = {**{k: r.get(k, "") for k in TEXTS}, "refs": r.get("refs", [])}
+            if not wrong and now != r.get("handed"):  # what was handed in stays as it was checked; the draft can go on changing
+                r.update(handed=now, sent=time.time(), reviewed=None)
+        _keep_report(c, r)
+        finished = send and not wrong and "u18" not in done and _finish(c, "u18", done)
+    return {"ok": not wrong, "parts": wrong, "finished": bool(finished), "promoted": _news() if finished else None}
+
+
+def review(on):
+    """A teacher has read the report. Set by hand on this computer; it is not a mark and changes no progress."""
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r = _report()
+        if not r.get("sent"):
+            raise Refused("아직 제출하지 않은 보고서입니다 / this report has not been handed in yet")
+        r["reviewed"] = time.time() if on else None
+        _keep_report(c, r)
+    return {"reviewed": r["reviewed"]}
 
 
 # ---------------- where the learner was ----------------
@@ -429,7 +540,7 @@ def problems():
                 texts(v, f"{at}[{i}]")
         elif isinstance(x, str) and "{{" in x:
             say(at, f"no value for {x[:40]}")
-    texts({"stages": c["stages"], "ranks": c["ranks"], "title": c["title"]}, "course")
+    texts({"report": c["report"], "stages": c["stages"], "ranks": c["ranks"], "title": c["title"]}, "course")
     for uid, x in lessons.items():
         texts(x, uid)
         if x["id"] != uid:
@@ -440,8 +551,10 @@ def problems():
                 say(uid, f"link to {i} leads nowhere")
         if "lab" in x and x["lab"] not in {r["id"] for r in labfactory.list_recipes()}:
             say(uid, f"no lab {x['lab']}")
-        if len(x["checks"]) != 2:
-            say(uid, "a unit has two checks")
+        if len(x["checks"]) != (3 if x.get("report") == "submit" else 2):
+            say(uid, "a unit has two checks, the one that ends with the report three")
+        if x.get("report") == "submit" and {e["source"] for e in x["evidence"]} != {*x["need"], "other"}:
+            say(uid, "the evidence of the report does not fit what it asks for")
         for k in x["checks"]:
             if len({json.dumps([v["q"], v.get("material"), v["answer"] if "answer" in v else v["fields"]], sort_keys=True) for v in k["variants"]}) < 2:
                 say(f"{uid}.{k['id']}", "needs a second question for those who looked at the answer")
@@ -450,6 +563,8 @@ def problems():
                 names = [o["id"] for o in v.get("options", v.get("fields", []))]
                 right = [v["answer"]] if v["type"] == "choice" else v["answer"] if v["type"] == "multi" else names
                 if len(set(names)) != len(names) or not right or not set(right) <= set(names) or v["type"] == "multi" and len(right) == len(names):
+                    say(at, "options and answer do not fit")
+                if v["type"] == "pair" and not all(f["answer"] in [o["id"] for o in f["options"]] and len(f["options"]) == len({o["id"] for o in f["options"]}) for f in v["fields"]):
                     say(at, "options and answer do not fit")
                 if v["type"] == "numbers":
                     for f in v["fields"]:

@@ -299,6 +299,8 @@ const FLOWS = {
   async investigation(b) {
     const p = await open(b);
     await p.go("/edu/investigation");
+    check(p.at, (await p.locator("main a.panel").count()) === 3, "not three investigations to choose from");
+    await p.getByText("반납된 USB와 외부 통신 기록").click();
     await p.getByRole("button", { name: /사건 맡기/ }).click();
     await p.getByRole("link", { name: "사건 작업공간에서 조사" }).waitFor();
     for (const [i, a] of ["그 글자는 남아 있지 않다", "files.exfil-drop.example", "GET /upload/design.zip", "이 자료로는 알 수 없다"].entries()) {

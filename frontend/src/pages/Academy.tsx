@@ -12,6 +12,7 @@ const at = (u: any) => `#/edu/course/${u.id}`;
 export function AcademyPage({ id }: { id?: string }) {
   if (id === "map") return <CourseMap />;
   if (id === "together") return <Together />;
+  if (id === "report") return <ReportPage />;
   return id ? <Unit key={id} id={id} /> : <Home />;
 }
 
@@ -60,7 +61,8 @@ function Home() {
           <div><a className="btn big" href={at(n)}><Icon name="play" />{n.state === "doing" ? t("이어서 확인하기", "Continue") : n.no === 1 ? t("첫 조사 시작", "Start the first investigation") : t(`${no(n.no)} ${tt(n.title)} 시작`, `Start ${no(n.no)} ${tt(n.title)}`)}</a>
             <p className="does">{n.state === "doing" ? t(`${no(n.no)} ${tt(n.title)}의 ‘${t(...STEPS[Math.min(n.step, 5)])}’부터 이어서 엽니다.`, `Opens ${no(n.no)} ${tt(n.title)} at “${t(...STEPS[Math.min(n.step, 5)])}”.`) : tt(n.goal)}</p></div></>}
         {s.waiting && <p style={{ margin: 0 }}><span className="chip outline">{t("준비 중", "being prepared")}</span> {t(`다음 단원(${no(s.waiting.no)} ${tt(s.waiting.title)})은 아직 만들고 있습니다. 끝낸 단원은 언제든 다시 볼 수 있습니다.`, `The next unit, ${no(s.waiting.no)} ${tt(s.waiting.title)}, is still being written. Finished units stay open.`)}</p>}
-        {s.finished && <div><a className="btn big" href="#/edu/course/u18"><Icon name="report" />{t("종합 조사 복습", "Go over the full investigation")}</a></div>}
+        {s.finished && <><p style={{ margin: 0 }}>{t("모든 과정을 마쳤습니다. 끝낸 단원은 언제든 다시 볼 수 있습니다.", "You finished the whole course. Every unit stays open.")}</p><div className="row"><a className="btn big" href="#/edu/course/report"><Icon name="report" />{t("내 조사 보고서 다시 보기", "See my report again")}</a>
+          <a className="btn ghost" href="#/edu/course/u18">{t("종합 조사 복습", "Go over the full investigation")}</a><a className="btn ghost" href="#/edu/investigation">{t("다른 조사 사건", "Other investigations")}</a></div></>}
       </section>
       <nav className="row" aria-label={t("다른 길", "Other ways")}><a className="btn ghost" href="#/edu/course/map"><Icon name="map" />{t("내 과정 보기", "My course")}</a>
         <a className="btn ghost" href="#/edu/practice"><Icon name="practice" />{t("자유 실습", "Free practice")}</a><a className="btn ghost" href="#/"><Icon name="bench" />{t("분석 도구", "Analysis tools")}</a><a className="btn ghost" href="#/edu/course/together"><Icon name="eye" />{t("함께 보기", "Look together")}</a></nav>
@@ -123,7 +125,7 @@ const left = new Map<string, any>();
 
 function Lesson({ u, reload }: { u: any; reload: () => void }) {
   const { t, tt } = useT();
-  const finished = u.checks.every((q: any) => q.passed);
+  const finished = u.state === "done";
   const was = left.get(u.unit.id) ?? u.place;
   const [step, setStep] = useState<number>(finished ? 5 : Math.min(Math.max(was.step ?? 0, u.place.step ?? 0), 5));
   const [reach, setReach] = useState<number>(finished ? 5 : step);
@@ -154,17 +156,20 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
     <div key={1} className="stack">{u.observe.map((b: any) => <Block key={b.id} b={b} mark={mark?.block === b.id ? mark : null} />)}{next(1, t("직접 찾기", "Find it yourself"))}</div>,
     <Tools key={2} u={u} reload={reload} after={next(2, t("근거 비교", "Compare"))} />,
     <div key={3} className="stack"><div data-block="compare" className={mark?.block === "compare" ? "marked" : ""}>
-      {picked && <p style={{ margin: "0 0 8px" }}><span className="chip">{t("내 예상", "I expected")}</span> {tt(picked)}</p>}
+      {u.first && <p style={{ margin: "0 0 8px" }}><span className="chip outline">{t("01단원의 예상", "First guess, unit 01")}</span> {u.first.answer ? tt(u.first.answer) : t("첫 기록 없음", "no record")}</p>}
+      {picked && <p style={{ margin: "0 0 8px" }}><span className="chip">{u.first ? t("지금의 답", "Answer today") : t("내 예상", "I expected")}</span> {tt(picked)}</p>}
       <table className="tbl"><thead><tr><th>{t("무엇을", "What")}</th><th>{t("표본에서 읽은 것", "Read in the sample")}</th></tr></thead><tbody>{u.compare.map((r: any, i: number) => <tr key={i}><td>{tt(r)}</td><td><Icon name={r.ok ? "check" : "x"} size={14} className={r.ok ? "ok" : "no"} /> {tt(r.seen)}</td></tr>)}</tbody></table></div>
       <div data-block="mistake" className={`mistake ${mark?.block === "mistake" ? "marked" : ""}`}><b>{t("흔한 실수", "A common mistake")}</b><p><Inline src={tt(u.mistake.wrong)} /></p><p><Inline src={tt(u.mistake.right)} /></p></div>{next(3, t("해 보기", "Try it"))}</div>,
-    <div key={4} className="stack">{u.checks.map((q: any, i: number) => <Check key={q.check + q.id} q={q} label={"AB"[i]} unit={u.unit.id} draft={draft[q.id]} setDraft={(v) => setDraft((d) => ({ ...d, [q.id]: v }))} show={show} onDone={(r) => { if (r.promoted) setPromo(r.promoted); reload(); if (r.finished) go(5); }} reload={reload} />)}</div>,
-    <div key={5} className="stack"><label className="stack" style={{ gap: 6 }}><span>{tt(u.say)}</span><textarea className="in" rows={2} value={say} onChange={(e) => setSay(e.target.value)} /></label>
+    <div key={4} className="stack">{u.checks.map((q: any, i: number) => <Check key={q.check + q.id} q={q} label={"ABC"[i]} unit={u.unit.id} draft={draft[q.id]} setDraft={(v) => setDraft((d) => ({ ...d, [q.id]: v }))} show={show} onDone={(r) => { if (r.promoted) setPromo(r.promoted); reload(); if (r.finished) go(5); }} reload={reload} />)}
+      {u.report === "submit" && <ReportForm send onDone={(r) => { if (r.promoted) setPromo(r.promoted); reload(); if (r.finished) go(5); }} />}</div>,
+    <div key={5} className="stack">{u.report === "draft" && <ReportForm />}<label className="stack" style={{ gap: 6 }}><span>{tt(u.say)}</span><textarea className="in" rows={2} value={say} onChange={(e) => setSay(e.target.value)} /></label>
       <p className="does">{t("채점하지 않습니다. 이 기기에 저장됩니다.", "Not graded. Kept on this device.")}</p>
       {finished ? <div className="onward"><p style={{ margin: 0 }}><Icon name="check" size={16} className="ok" /> {tt(u.bridge.learned)} <b>{tt(u.bridge.next)}</b></p>
+        {!u.next && <div className="row"><a className="btn" href="#/edu/course/report"><Icon name="report" />{t("내 조사 보고서 보기", "See my report")}</a></div>}
         {promo ? <Promotion p={promo} /> : u.next && (["locked", "soon"].includes(u.next.state) ? <p className="muted" style={{ margin: 0 }}>{t(`다음 단원(${no(u.next.no)} ${tt(u.next.title)})은 준비 중입니다.`, `The next unit, ${no(u.next.no)} ${tt(u.next.title)}, is being prepared.`)}</p>
           : <div><a className="btn" href={at(u.next)}><Icon name="play" />{no(u.next.no)} {tt(u.next.title)}</a></div>)}
         {u.rest && <p className="rest"><Icon name="pause" size={16} /> {tt(u.rest)}</p>}</div>
-        : <p className="muted" style={{ margin: 0 }}>{t("‘해 보기’의 두 문제를 풀면 다음 단원이 열립니다.", "Solve both questions under “Try it” to open the next unit.")}</p>}
+        : <p className="muted" style={{ margin: 0 }}>{u.report === "submit" ? t("‘해 보기’의 세 문제를 풀고 보고서를 제출하면 과정이 끝납니다.", "Solve the three questions under “Try it” and hand in the report to finish the course.") : t("‘해 보기’의 두 문제를 풀면 다음 단원이 열립니다.", "Solve both questions under “Try it” to open the next unit.")}</p>}
       <div className="row small">{u.links.map((l: any) => <a key={l.id} href={hrefOf(l)}>{tt(l.title)}</a>)}</div><Sources items={u.sources} /></div>,
   ];
   return <Page title={tt(u.question)} desc={<><span className="chip">{no(u.unit.no)} {tt(u.unit.title)}</span> {finished && <span className="chip ok"><Icon name="check" />{t("완료", "done")}</span>} {u.practice?.done && <span className="chip real">{t("직접 실습 완료", "hands-on practice done")}</span>}</>}
@@ -196,21 +201,71 @@ function Tools({ u, reload, after }: { u: any; reload: () => void; after: React.
     {after}</div>;
 }
 
-/* ============================================================== questions */
-function Check({ q, label, unit, draft, setDraft, show, onDone, reload }: { q: any; label: string; unit: string; draft: any; setDraft: (v: any) => void; show: (m: Mark) => void; onDone: (r: any) => void; reload: () => void }) {
+/* ============================================================== the report */
+/** The learner's own report: kept while it is written (unit 17), handed in once with unit 18. */
+function ReportForm({ send, onDone }: { send?: boolean; onDone?: (r: any) => void }) {
   const { t, tt } = useT();
+  const { data, error } = useApi<any>("/api/academy/report");
+  const [x, setX] = useState<any>(null), [r, setR] = useState<any>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const now = useRef<any>(null), dirty = useRef(false);
+  useEffect(() => { if (data && !x) { const v = { ...data.texts, refs: data.refs }; now.current = v; setX(v); } }, [data]);
+  const save = () => { if (!dirty.current) return; dirty.current = false; api("/api/academy/report", { body: now.current }).then(() => setErr(""), (e) => { dirty.current = true; setErr(e.message); }); };
+  useEffect(() => { if (!x || !dirty.current) return; const w = setTimeout(save, 600); return () => clearTimeout(w); }, [x]);
+  useEffect(() => save, []);
+  if (error) return <p className="err">{error}</p>;
+  if (!x) return null;
+  const set = (k: string, v: any) => { const n = { ...now.current, [k]: v }; now.current = n; dirty.current = true; setX(n); setR(null); };
+  const hand = async () => { setBusy(true); setErr(""); try { const a = await api("/api/academy/report", { body: { ...now.current, send: true } }); dirty.current = false; setR(a); if (a.ok) onDone?.(a); } catch (e: any) { setErr(e.message); } setBusy(false); };
+  const say = (k: string) => r?.parts?.[k] && <span className="small err">{tt(r.parts[k])}</span>;
+  return <section className="panel pad stack report-form"><h3>{t("내 보고서", "My report")} {data.sent && <span className="chip ok"><Icon name="check" />{t("제출함", "handed in")}</span>}</h3>
+    <p className="does">{send ? t("근거를 고르고 빈 칸을 채워 제출합니다. 근거가 이 사건의 것인지, 꼭 필요한 칸을 적었는지만 자동으로 봅니다. 글이 맞는지는 사람이 읽어야 합니다.", "Choose the evidence, fill in the fields and hand it in. Only two things are checked: that the evidence belongs to this case and that the necessary fields are filled in. Whether the text is right has to be read by a person.")
+      : t("반납된 USB 사건의 초안을 적습니다. 여기서 끝내지 않아도 됩니다. 18단원에서 이어서 고치고 제출합니다. 이 기기에 저장됩니다.", "Draft the report on the returned stick. It need not be finished here: you go on in unit 18 and hand it in there. It is kept on this device.")}</p>
+    <fieldset className="pairing"><legend>{t("근거: 증거와 위치", "Evidence and place")}</legend><div className="opts">{data.evidence.map((e: any) => { const on = x.refs.includes(e.id); return <label key={e.id} className={`opt ${on ? "on" : ""}`}><input type="checkbox" checked={on} onChange={() => set("refs", on ? x.refs.filter((i: string) => i !== e.id) : [...x.refs, e.id])} />{tt(e)}</label>; })}</div>{["usb", "net", "foreign"].map((k) => r?.parts?.[k] && <p key={k} className="small err" style={{ margin: "6px 0 0" }}>{tt(r.parts[k])}</p>)}</fieldset>
+    <div className="pairs">{data.fields.map((f: any) => <label key={f.id} className="stack" style={{ gap: 4 }}><span><b>{tt(f)}</b> <span className="small muted">{tt(f.hint)}</span></span><textarea className="in" rows={f.rows ?? 1} value={x[f.id]} aria-invalid={r?.parts?.[f.id] ? true : undefined} onChange={(e) => set(f.id, e.target.value)} />{say(f.id)}</label>)}</div>
+    {send && <div className="row"><button type="button" className="btn" disabled={busy} onClick={hand}>{data.sent ? t("고친 것 다시 제출", "Hand in again") : t("보고서 제출", "Hand in the report")}</button>{r?.ok && <span><Icon name="check" size={15} className="ok" /> {t("제출했습니다.", "Handed in.")}</span>}</div>}
+    {err && <p className="err small" role="alert">{t("저장하지 못했습니다. 적은 것은 화면에 그대로 있습니다.", "Could not be saved. What you wrote is still on the screen.")} {err}</p>}</section>;
+}
+
+/** One page to read again or print, with what the program checked and what only a person can judge kept apart. */
+function ReportPage() {
+  const { t, tt } = useT();
+  const { data: d, error, reload } = useApi<any>("/api/academy/report");
+  if (error) return <Failed error={error} retry={reload} />;
+  if (!d) return <Page title={t("내 조사 보고서", "My report")}><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
+  const day = (n: number) => new Date(n * 1000).toLocaleDateString();
+  if (!d.sent) return <Page title={t("내 조사 보고서", "My report")}><Panel><Empty mood="idle" title={t("아직 제출한 보고서가 없습니다", "No report has been handed in yet")} action={<a className="btn" href="#/edu/course">{t("오늘 할 것", "Today's step")}</a>}>{t("17단원에서 초안을 쓰고 18단원에서 제출합니다.", "You draft it in unit 17 and hand it in with unit 18.")}</Empty></Panel></Page>;
+  return <Page title={t("내 조사 보고서", "My report")} desc={t("반납된 USB와 외부 통신 기록. 교육용으로 만든 가상 사건입니다.", "A returned USB stick and outside traffic. A fictional case made for training.")}
+    actions={<><button className="btn ghost" onClick={() => print()}><Icon name="report" />{t("인쇄", "Print")}</button><a className="btn ghost" href="#/edu/course"><Icon name="back" />{t("오늘 할 것", "Today's step")}</a></>}>
+    <article className="course stack paper"><section className="panel pad stack"><h3>{t("근거: 증거와 위치", "Evidence and place")}</h3><ul>{d.evidence.filter((e: any) => d.handed.refs.includes(e.id)).map((e: any) => <li key={e.id}>{tt(e)}</li>)}</ul>
+      {d.fields.map((f: any) => <div key={f.id}><h3>{tt(f)}</h3><p style={{ whiteSpace: "pre-wrap", margin: "4px 0 0" }}>{d.handed[f.id] || <span className="muted">{t("적지 않음", "left empty")}</span>}</p></div>)}</section>
+      <section className="panel pad stack"><h3>{t("확인한 것과 확인하지 않은 것", "What was checked, and what was not")}</h3>
+        <table className="tbl"><tbody><tr><td>{t("프로그램이 확인함", "Checked by the program")}</td><td>{t("USB와 통신의 근거를 모두 인용함, 다른 사건의 자료가 섞이지 않음, 관찰과 알 수 없는 것을 적음", "Evidence of the stick and of the traffic is cited, nothing of another case is mixed in, observation and open questions are filled in")}</td></tr>
+          <tr><td>{t("제출만 함", "Only handed in")}</td><td>{t("해석, 다른 설명, 문장. 맞는지 판정하지 않음", "Interpretation, other explanations and wording: not judged")} ({day(d.sent)})</td></tr>
+          <tr><td>{t("강사 검토", "Read by a teacher")}</td><td>{d.reviewed ? `${t("검토함", "yes")} (${day(d.reviewed)})` : t("아직", "not yet")} <button className="btn ghost small noprint" onClick={async () => { await api("/api/academy/report/review", { body: { on: !d.reviewed } }); reload(); }}>{d.reviewed ? t("표시 지우기", "Remove the mark") : t("강사가 읽었음으로 표시", "Mark as read by a teacher")}</button></td></tr></tbody></table>
+        <p className="does">{t("검토 표시는 이 컴퓨터에서 손으로 하는 것입니다. 점수나 자격이 아닙니다.", "The mark is set by hand on this computer. It is neither a grade nor a qualification.")}</p></section></article>
+  </Page>;
+}
+
+/* ============================================================== questions */
+function Check({ q: given, label, unit, draft, setDraft, show, onDone, reload }: { q: any; label: string; unit: string; draft: any; setDraft: (v: any) => void; show: (m: Mark) => void; onDone: (r: any) => void; reload: () => void }) {
+  const { t, tt } = useT();
+  const [chosen, setChosen] = useState<any>(null), q = chosen ? { ...given, ...chosen } : given;
   const [r, setR] = useState<any>(null), [shown, setShown] = useState<any>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const post = async (what: string, body: any) => { setBusy(true); setErr(""); try { return await api(`/api/academy/units/${unit}/${what}`, { body: { check: q.check, variant: q.id, ...body } }); } catch (e: any) { setErr(e.message); reload(); } finally { setBusy(false); } };
   const set = (v: any) => { setDraft(v); setR(null); };
-  const ready = q.type === "choice" ? !!draft : q.type === "multi" ? draft?.length > 0 : q.fields.every((f: any) => draft?.[f.id]?.trim());
+  const choose = async (id: string) => { if (id === q.id) return; setR(null); setErr(""); setDraft(undefined); try { setChosen(await api(`/api/academy/units/${unit}/question?check=${q.check}&variant=${id}`)); } catch (e: any) { setErr(e.message); } };
+  const ready = q.type === "choice" ? !!draft : q.type === "multi" ? draft?.length > 0 : q.type === "pair" ? q.fields.every((f: any) => draft?.[f.id]) : q.fields.every((f: any) => draft?.[f.id]?.trim());
   const good = q.passed && !(r && !r.ok);
   return <form className={`panel pad stack check ${good ? "good" : r && !r.ok ? "bad" : ""}`} onSubmit={async (e) => { e.preventDefault(); const x = await post("check", { answer: draft }); if (x) { setR(x); if (x.ok) onDone(x); } }}>
     <p style={{ margin: 0 }}><b>{label}.</b> <Inline src={tt(q.q)} /> {good && <span className="chip ok"><Icon name="check" />{t("해결", "solved")}</span>}</p>
     {q.again && !shown && <p className="small muted" style={{ margin: 0 }}>{t("답을 본 문제 대신 푸는 다른 문제입니다. 이 문제는 답을 보여 주지 않습니다. 틀리면 다시 볼 자리를 알려 줍니다.", "Another question instead of the one whose answer you saw. Its answer is not shown; after a wrong answer you are told where to look.")}</p>}
+    {q.choices?.length > 1 && <div className="fields" role="radiogroup" aria-label={t("표본 고르기", "Choose the sample")}>{q.choices.map((x: any) => <button type="button" key={x.id} role="radio" aria-checked={x.id === q.id} className={`chip ${x.id === q.id ? "amber on" : "outline"}`} onClick={() => choose(x.id)}>{tt(x.name)}</button>)}<span className="does" style={{ margin: 0 }}>{t("둘 가운데 하나만 풀면 됩니다.", "One of the two is enough.")}</span></div>}
     {q.material && <Block b={{ type: q.material.as ?? "hex", ...q.material, id: q.material.block }} mark={r?.mark?.block === q.material.block ? r.mark : null} />}
     {q.options && <div role={q.type === "multi" ? "group" : "radiogroup"} aria-label={label} className="opts">{q.options.map((o: any) => { const on = q.type === "multi" ? !!draft?.includes(o.id) : draft === o.id;
       return <label key={o.id} className={`opt ${on ? "on" : ""}`}><input type={q.type === "multi" ? "checkbox" : "radio"} name={q.id} checked={on} onChange={() => set(q.type !== "multi" ? o.id : on ? draft.filter((x: string) => x !== o.id) : [...(draft ?? []), o.id])} />{tt(o)}</label>; })}</div>}
-    {q.fields && <><div className="nums">{q.fields.map((f: any) => { const p = r?.parts?.[f.id]; return <label key={f.id}><span>{tt(f)}</span><span className="row" style={{ flexWrap: "nowrap" }}><input className="in mono" inputMode="text" autoComplete="off" value={draft?.[f.id] ?? ""} aria-invalid={p ? !p.ok : undefined} onChange={(e) => set({ ...draft, [f.id]: e.target.value })} />{tt(f.unit)}{p?.ok && <Icon name="check" size={16} className="ok" />}</span>
+    {q.type === "pair" && <div className="pairs">{q.fields.map((f: any) => { const p = r?.parts?.[f.id]; return <fieldset key={f.id} className="pairing"><legend>{tt(f)} {p?.ok && <Icon name="check" size={16} className="ok" />}</legend><div className="opts one">{f.options.map((o: any) => { const on = draft?.[f.id] === o.id;
+      return <label key={o.id} className={`opt ${on ? "on" : ""}`}><input type="radio" name={q.id + f.id} checked={on} onChange={() => set({ ...draft, [f.id]: o.id })} />{tt(o)}</label>; })}</div>{p?.say && <p className="small err" style={{ margin: "6px 0 0" }}><Inline src={tt(p.say)} /></p>}</fieldset>; })}</div>}
+    {q.type === "numbers" && <><div className="nums">{q.fields.map((f: any) => { const p = r?.parts?.[f.id]; return <label key={f.id}><span>{tt(f)}</span><span className="row" style={{ flexWrap: "nowrap" }}><input className="in mono" inputMode="text" autoComplete="off" value={draft?.[f.id] ?? ""} aria-invalid={p ? !p.ok : undefined} onChange={(e) => set({ ...draft, [f.id]: e.target.value })} />{tt(f.unit)}{p?.ok && <Icon name="check" size={16} className="ok" />}</span>
       {p?.say && <span className="small err"><Inline src={tt(p.say)} /></span>}</label>; })}</div><p className="does">{t("십진수(1048576, 1,048,576)나 16진수(0x100000)로 적습니다.", "Decimal (1048576, 1,048,576) or hexadecimal (0x100000).")}</p></>}
     <div className="row"><button className="btn" disabled={!ready || busy}>{t("확인하기", "Check")}</button>
       {r && !r.ok && !q.passed && !q.last && <button type="button" className="btn ghost" disabled={busy} title={t("답을 보면 다른 문제로 바뀝니다", "After that you get another question")} onClick={async () => { const x = await post("reveal", {}); if (x) setShown(x); }}>{t("답 보기", "Show the answer")}</button>}</div>
@@ -218,7 +273,7 @@ function Check({ q, label, unit, draft, setDraft, show, onDone, reload }: { q: a
       {r && !r.ok && !shown && <p style={{ margin: 0 }}><Icon name="search" size={15} /> <Inline src={tt(r.look)} /> {r.mark && r.mark.block !== q.material?.block && <button type="button" className="btn ghost small" onClick={() => show(r.mark)}>{t("그 자리 보기", "Show me the place")}</button>}</p>}
       {(good || r?.ok) && (r?.explain ?? q.explain) && <p style={{ margin: 0 }}><Icon name="check" size={15} className="ok" /> <Inline src={tt(r?.explain ?? q.explain)} /></p>}
       {shown && <div><p style={{ margin: "0 0 6px" }}><b>{t("답", "Answer")}</b>: {shown.answer.map(tt).join(" / ")}</p><p style={{ margin: "0 0 8px" }}><Inline src={tt(shown.explain)} /></p>
-        <button type="button" className="btn" onClick={reload}>{t("다른 문제로 다시 확인", "Check again with another question")}</button></div>}
+        <button type="button" className="btn" onClick={() => { setChosen(null); setShown(null); setR(null); setDraft(undefined); reload(); }}>{t("다른 문제로 다시 확인", "Check again with another question")}</button></div>}
       {err && <p className="err" role="alert" style={{ margin: 0 }}>{err}</p>}</div>
   </form>;
 }
@@ -232,7 +287,7 @@ function Block({ b, mark }: { b: any; mark: Mark }) {
   if (b.type === "text") return <div data-block={b.id} className={cls}><Md src={tt(b.body)} /></div>;
   if (b.type === "more") return <details data-block={b.id} className={cls}><summary>{tt(b.title)}</summary><Md src={tt(b.body)} /></details>;
   if (b.type === "lines") return <div data-block={b.id} className={`stack ${cls}`} style={{ gap: 8 }}>{b.rows.map((r: any, i: number) => <div key={i} className="line"><span className={`chip ${i ? "real" : ""}`}>{tt(r.tag)}</span><span>{tt(r)}</span></div>)}</div>;
-  const V = ({ hex: HexBlock, tabs: TabsBlock, copies: Copies, sums: Sums, address: Address, table: TableBlock, cells: Cells, map: MapBlock } as Record<string, any>)[b.type];
+  const V = ({ hex: HexBlock, tabs: TabsBlock, copies: Copies, sums: Sums, address: Address, table: TableBlock, cells: Cells, map: MapBlock, clock: Clock } as Record<string, any>)[b.type];
   return <div data-block={b.id} className={cls}><Lens title={tt(b.title)} right={!b.written && <span className="chip">{t("미리 확인한 예시", "checked beforehand")}</span>}>{b.does && <p className="does"><Inline src={tt(b.does)} /></p>}<V b={b} mark={mark} /></Lens>
     {b.note && <div className="note"><Md src={tt(b.note)} /></div>}</div>;
 }
@@ -286,7 +341,18 @@ function Chain({ b }: { b: any }) {
   const { t, tt } = useT();
   return <div className="chains">{b.rows.map((r: any) => <div key={r.name}><b className="mono">{r.name}</b><ol>{r.links.map((x: any, i: number) => <li key={i} className={x.cut ? "cut" : ""}><small>{tt(x.k)}</small><span>{x.cut && <b>✕ {t("끊김", "cut")} </b>}{tt(x.v)}</span></li>)}</ol></div>)}</div>;
 }
-Object.assign(VIEW, { chain: Chain,  hex: HexBlock, table: TableBlock, cells: Cells, map: MapBlock });
+/** Times on one scale. For records that name no zone the learner chooses one and sees what changes its place. A record without a time has no place. */
+function Clock({ b }: { b: any }) {
+  const { t, tt } = useT();
+  const [z, setZ] = useState(9);
+  const zones: [number, string][] = [[9, "UTC+9"], [0, "UTC"], [-5, "UTC−5"]];
+  const at = (x: any) => (x.known ? x.ts : x.ts - z * 3600), utc = (n: number) => new Date(n * 1000).toISOString().replace("T", " ").slice(0, 19);
+  const placed = b.data.filter((x: any) => x.ts != null).sort((x: any, y: any) => at(x) - at(y)), lost = b.data.filter((x: any) => x.ts == null);
+  return <><div className="fields" role="radiogroup" aria-label={t("시간대가 없는 기록을 어느 시간대로 볼까", "Zone for records that name none")}>{zones.map(([n, name]) => <button type="button" key={n} role="radio" aria-checked={z === n} className={`chip ${z === n ? "on" : ""}`} onClick={() => setZ(n)}>{name}</button>)}</div>
+    <ol className="clock" aria-live="polite">{placed.map((x: any, i: number) => <li key={x.id}><b className="mono">{i + 1}</b><span><span className="mono">{utc(at(x))}</span> {x.known ? <span className="chip">UTC</span> : <span className="chip amber">{t("가정", "assumed")} {zones.find((y) => y[0] === z)![1]}</span>}<br />{tt(x.what)}<br /><small>{t("적힌 값", "as written")} <span className="mono">{x.raw}</span> · {tt(x.step)}</small></span></li>)}</ol>
+    {lost.length > 0 && <div className="lost"><b>{t("시각을 모름", "time unknown")}</b>{lost.map((x: any) => <span key={x.id}>{tt(x.what)}</span>)}</div>}</>;
+}
+Object.assign(VIEW, { clock: Clock, chain: Chain,  hex: HexBlock, table: TableBlock, cells: Cells, map: MapBlock });
 
 /* ============================================================== looking together */
 /** For a class: what was read in the samples, for every unit, whatever the learner's own progress. No lesson, no questions, nothing counts. */
@@ -302,6 +368,7 @@ function Together() {
     <div className="course stack"><label className="row"><span>{t("단원", "Unit")}</span><select className="in" style={{ flex: 1, minWidth: 0 }} value={id ?? ""} onChange={(e) => setId(e.target.value || null)}><option value="">{t("고르세요", "Choose one")}</option>
       {(list?.units ?? []).map((u: any) => <option key={u.id} value={u.id}>{no(u.no)} {tt(u.title)}</option>)}</select></label>
       {show && <><h2 className="ask">{tt(show.question)}</h2>{show.blocks.map((b: any) => <Block key={id + b.id} b={b} mark={null} />)}
+        {show.blocks.length === 0 && <p className="muted" style={{ margin: 0 }}>{t("이 단원은 새로 읽은 값이 없습니다. 아래 도구를 함께 여세요.", "Nothing new was read for this unit. Open the tool below together.")}</p>}
         <p className="small muted" style={{ margin: 0 }}>{t("도구에서 직접 보려면 자유 실습으로 사건을 만든 뒤 여세요", "To look with the tools, make a case in free practice first")}: {show.tools.map((x: any) => tt(x)).join(", ")}. <a href="#/edu/practice">{t("자유 실습", "Free practice")}</a></p></>}</div>
   </Page>;
 }

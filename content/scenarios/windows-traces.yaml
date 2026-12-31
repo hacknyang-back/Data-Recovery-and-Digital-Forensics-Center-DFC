@@ -1,0 +1,131 @@
+id: s-windows-traces
+rev: 1
+title: {ko: "Windows 사용자의 문서 흔적", en: "Traces of documents on a Windows PC"}
+level: 2
+duration_min: 35
+skills: [windows, browser, metadata, reporting]
+simulated: true
+briefing:
+  ko: |
+    **의뢰인의 말**: "직원 PC의 자료 볼륨을 복제했습니다. 프로젝트 문서를 없애고 지우개 프로그램으로 흔적을 지운 것 같습니다."
+
+    이 말은 의혹입니다. 증거에서 읽은 사실이 아닙니다.
+
+    **받은 자료**: 사용자 볼륨(NTFS)의 이미지 하나. 모두 교육용으로 만든 가상 자료입니다. 이벤트 로그, 레지스트리, 바로가기, Prefetch는 들어 있지 않습니다.
+
+    **할 일**: 휴지통, 브라우저 기록, 문서 속성, 파일의 시각에서 읽은 것으로 어디까지 말할 수 있는지 답합니다.
+  en: |
+    **What the client says**: "We copied the data volume of an employee's PC. We think project documents were removed and the traces wiped with a tool."
+
+    This is a suspicion, not something read from the evidence.
+
+    **What you received**: one image of a user volume (NTFS). All of it is synthetic data made for training. It holds no event logs, registry, shortcuts or Prefetch.
+
+    **Your task**: say how far you can go with the recycle bin, the browser history, the document properties and the file times.
+evidence:
+- {id: ev-win, kind: disk, lab: lab-windows-user, open: windows}
+questions:
+- id: q1
+  q: {ko: "휴지통 기록에 적힌, 버린 문서의 원래 경로는?", en: "What was the original path of the discarded document, according to the recycle bin?"}
+  accept: ['documents\falcon_spec.pdf']
+  needs: [ev-win]
+  where: {ko: "Windows 화면에서 분석을 실행하고 ‘휴지통 $I’의 원래 경로를 읽습니다.", en: "Run the analysis on the Windows screen and read the original path under “Recycle Bin $I”."}
+  explain: {ko: "$I 기록의 원래 경로는 {{u12.bin_path}}입니다. kim은 폴더 이름이고, 버린 사람의 이름이 아닙니다.", en: "The $I record gives {{u12.bin_path}}. kim is the name of a folder, not of the person who discarded it."}
+- id: q2
+  q: {ko: "휴지통의 falcon_spec.pdf와, 삭제 목록의 FALCON.PDF는 같은 문서인가?", en: "Are falcon_spec.pdf in the recycle bin and FALCON.PDF in the list of deleted files the same document?"}
+  options:
+  - {id: q2-1, ko: "같다. 이름이 같은 프로젝트를 가리킨다", en: "Yes. The names refer to the same project"}
+  - {id: q2-2, ko: "같다. 둘 다 PDF이고 둘 다 지워졌다", en: "Yes. Both are PDFs and both were deleted"}
+  - {id: q2-3, ko: "다르다. 하나는 휴지통에 있으니 지운 것이 아니다", en: "No. One is in the recycle bin, so it was not deleted"}
+  - {id: q2-4, ko: "같다고 할 근거가 없다. 적힌 크기가 서로 다르다", en: "There is no evidence for it. The recorded sizes differ"}
+  answer: q2-4
+  needs: [ev-win]
+  where: {ko: "‘휴지통 $I’의 크기와, 삭제 파일 복구에서 FALCON.PDF의 크기를 견줍니다.", en: "Compare the size under “Recycle Bin $I” with that of FALCON.PDF in Deleted Recovery."}
+  explain: {ko: "휴지통 기록의 크기는 {{u12.bin_size|n}}바이트, 삭제된 FALCON.PDF는 {{u18.falcon.size|n}}바이트입니다. 휴지통에 버린 문서의 내용($R 파일)은 이 볼륨에 없어 내용끼리 견줄 수도 없습니다.", en: "The recycle bin records {{u12.bin_size|n}} bytes, the deleted FALCON.PDF has {{u18.falcon.size|n}}. The content of the discarded document (the $R file) is not on this volume, so the contents cannot be compared either."}
+- id: q3
+  q: {ko: "sdelete64.zip에 대해 확인되는 것은?", en: "What is confirmed about sdelete64.zip?"}
+  options:
+  - {id: q3-1, ko: "받아서 저장한 기록이 있다", en: "There is a record that it was received and saved"}
+  - {id: q3-2, ko: "압축을 풀어 실행했다", en: "It was unpacked and run"}
+  - {id: q3-3, ko: "이 프로그램으로 문서를 지웠다", en: "The documents were wiped with it"}
+  - {id: q3-4, ko: "받으려다 실패했다", en: "The download failed"}
+  answer: q3-1
+  needs: [ev-win]
+  where: {ko: "브라우저·메타데이터 화면의 ‘다운로드’를 봅니다. 실행을 적는 기록이 이 이미지에 있는지도 확인합니다.", en: "See “Downloads” on the Browser & Metadata screen. Check too whether this image has any record of programs being run."}
+  explain: {ko: "Chrome의 다운로드 기록은 받아서 저장한 것까지 말합니다. 실행은 Prefetch나 이벤트 로그에서 찾아야 하는데 이 이미지에는 없습니다. ‘실행하지 않았다’고도 말할 수 없습니다.", en: "The download record of Chrome says that it was received and saved. Running it would be found in Prefetch or event logs, which this image does not have. Nor can you say that it was not run."}
+- id: q4
+  q: {ko: "PLAN.DOCX의 속성에서 말할 수 있는 것은?", en: "What do the properties of PLAN.DOCX tell?"}
+  options:
+  - {id: q4-1, ko: "Lee가 직접 문서를 썼다", en: "Lee wrote the document in person"}
+  - {id: q4-2, ko: "만든 이는 {{u12.doc.author}}, 마지막으로 저장한 이는 {{u12.doc.last}}이라고 적혀 있다", en: "It records {{u12.doc.author}} as creator and {{u12.doc.last}} as last author"}
+  - {id: q4-3, ko: "kim이 문서를 훔쳤다", en: "kim stole the document"}
+  - {id: q4-4, ko: "두 사람 모두 이 PC를 썼다", en: "Both persons used this PC"}
+  answer: q4-2
+  needs: [ev-win]
+  where: {ko: "브라우저·메타데이터 화면의 ‘파일 메타데이터’에서 PLAN.DOCX를 봅니다.", en: "Find PLAN.DOCX under “File metadata” on the Browser & Metadata screen."}
+  explain: {ko: "이 칸은 프로그램이 설정에서 가져와 적습니다. 그 이름의 사람이 썼다는 뜻도, 이 PC를 썼다는 뜻도 아닙니다.", en: "The program takes these fields from its settings. They do not mean that the person of that name wrote it or used this PC."}
+- id: q5
+  q: {ko: "INVOICE.PDF의 만든 시각이 $SI는 {{u12.invoice.si}}, $FN은 {{u12.invoice.fn}}입니다. 어떻게 적어야 할까요?", en: "INVOICE.PDF was created at {{u12.invoice.si}} according to $SI and at {{u12.invoice.fn}} according to $FN. How do you put it?"}
+  options:
+  - {id: q5-1, ko: "2018년부터 이 PC에 있던 파일이다", en: "The file has been on this PC since 2018"}
+  - {id: q5-2, ko: "사용자가 시각을 조작했다", en: "The user manipulated the time"}
+  - {id: q5-3, ko: "두 값이 맞지 않는다. 까닭은 이 자료로 확인되지 않는다", en: "The two values do not agree. The reason is not confirmed by this material"}
+  - {id: q5-4, ko: "$FN이 틀렸다", en: "$FN is wrong"}
+  answer: q5-3
+  needs: [ev-win]
+  where: {ko: "Windows 화면의 ‘시각 조작’에서 두 값을 봅니다. 화면의 ‘의심’은 단서라는 뜻입니다.", en: "See both values under “Timestomping” on the Windows screen. “Suspect” on that screen means a lead."}
+  explain: {ko: "복사나 압축 풀기, 일부러 바꾸기가 모두 이런 모습을 남길 수 있습니다. 두 값을 적고, 까닭은 따로 확인할 일로 남깁니다.", en: "Copying, unpacking or deliberate changes can all leave this picture. Note both values and leave the reason as something to be checked."}
+followup:
+  q: {ko: "‘지우개 프로그램으로 흔적을 지웠다’는 의혹을 확인하려면 어떤 자료가 필요한가? 까닭과 함께 한 가지를 적는다. (채점하지 않음)", en: "What would you need to check the suspicion that traces were wiped with a tool? Name one thing and say why. (not graded)"}
+report:
+  ko: |
+    **관찰**
+
+    - 휴지통 기록에 {{u12.bin_path}}, {{u12.bin_size|n}}바이트, 버린 시각 {{u12.bin_when}} (UTC)이 적혀 있다.
+    - 삭제된 {{u18.falcon.name}}은 MFT {{u18.falcon.record}}번 레코드에 있고 {{u18.falcon.size|n}}바이트다.
+    - Chrome에 {{u14.downloads.0.url}}을 {{u14.downloads.0.utc}} (UTC)에 받은 기록이 있다.
+    - PLAN.DOCX의 만든 이는 {{u12.doc.author}}, 마지막으로 저장한 이는 {{u12.doc.last}}로 적혀 있다.
+    - INVOICE.PDF의 만든 시각은 $SI {{u12.invoice.si}}, $FN {{u12.invoice.fn}}이다.
+
+    **해석**
+
+    - 문서 하나가 휴지통에 버려졌고, 다른 문서 하나가 삭제됐다. 크기가 달라 같은 문서로 볼 근거가 없다.
+    - 지우개 프로그램의 압축 파일을 받았다.
+
+    **흔한 잘못된 해석**
+
+    - 받은 시각과 버린 시각이 가까우니 그 프로그램으로 지웠다는 것. 두 일은 서로 다른 기록이고, 휴지통에 버린 것은 프로그램 없이도 할 수 있다.
+
+    **말할 수 없는 것**
+
+    - 누가 했는지, 프로그램을 실행했는지, 시각을 일부러 바꿨는지.
+
+    **더 필요한 자료**
+
+    - 시스템 볼륨의 Prefetch, 이벤트 로그, 레지스트리: 실행과 로그온을 본다.
+  en: |
+    **Observed**
+
+    - The recycle bin records {{u12.bin_path}}, {{u12.bin_size|n}} bytes, discarded at {{u12.bin_when}} (UTC).
+    - The deleted {{u18.falcon.name}} is in MFT record {{u18.falcon.record}} and has {{u18.falcon.size|n}} bytes.
+    - Chrome records that {{u14.downloads.0.url}} was received at {{u14.downloads.0.utc}} (UTC).
+    - PLAN.DOCX names {{u12.doc.author}} as creator and {{u12.doc.last}} as last author.
+    - INVOICE.PDF was created at {{u12.invoice.si}} according to $SI and {{u12.invoice.fn}} according to $FN.
+
+    **What it means**
+
+    - One document was put into the recycle bin and another one was deleted. Their sizes differ, so nothing shows that they are the same.
+    - The archive of a wiping tool was downloaded.
+
+    **A common wrong reading**
+
+    - That the tool did it because the times are close. These are different records, and a file can be put into the bin without any tool.
+
+    **What cannot be said**
+
+    - Who did it, whether the tool was run, or whether a time was changed on purpose.
+
+    **What else is needed**
+
+    - Prefetch, event logs and registry of the system volume, to see programs and logons.
+links: [c-timestamps, c-reporting, f09-windows, f12-browser-meta]

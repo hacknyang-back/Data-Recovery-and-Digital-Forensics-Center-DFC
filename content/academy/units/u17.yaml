@@ -1,0 +1,150 @@
+id: u17
+rev: 1
+question: {ko: "다른 사람이 내가 본 값을 다시 찾을 수 있는가?", en: "Can someone else find the value you saw?"}
+task: {ko: "관찰마다 증거, 위치, 도구, 값을 붙여 적고, 내 보고서의 초안을 씁니다.", en: "Write each observation with its evidence, place, tool and value, and draft your own report."}
+outcome: {ko: "관찰과 해석을 나누고, 다른 사람이 같은 자리에서 같은 값을 확인할 수 있게 적을 수 있습니다.", en: "You can keep observation and interpretation apart and write so that others find the same value at the same place."}
+why:
+  ko: "지금까지 바이트 위치, 프레임 번호, 줄 번호를 적어 온 까닭이 여기에 있습니다. 보고서를 읽는 사람은 여러분의 화면을 볼 수 없습니다. 적힌 것만으로 같은 값을 찾을 수 있어야 믿을 수 있습니다."
+  en: "This is why you have been noting byte positions, frame numbers and line numbers. The reader of a report cannot see your screen. It can only be trusted if the same value can be found from what is written."
+predict:
+  q: {ko: "“USB에서 삭제된 설계 문서를 발견했다.” 이 문장만 받은 사람이 다시 확인할 수 있을까요?", en: "“A deleted design document was found on the stick.” Could someone check this with nothing but the sentence?"}
+  options:
+  - {id: p1, ko: "있다. USB를 보면 된다", en: "Yes, by looking at the stick"}
+  - {id: p2, ko: "어렵다. 어디의 무엇인지 빠졌다", en: "Hardly. What and where is missing"}
+  - {id: p3, ko: "확인할 필요가 없다", en: "There is no need to check"}
+observe:
+- id: two
+  type: table
+  title: {ko: "같은 관찰을 두 가지로 적으면", en: "The same observation, written in two ways"}
+  does: {ko: "오른쪽 문장에서 증거, 위치, 값, 도구를 하나씩 짚어 보세요.", en: "In the right column point at the evidence, the place, the value and the tool."}
+  cols:
+  - {key: vague, ko: "다시 찾을 수 없는 문장", en: "Cannot be found again"}
+  - {key: exact, ko: "다시 찾을 수 있는 문장", en: "Can be found again"}
+  rows:
+  - {vague: {ko: "USB에서 삭제된 설계 문서를 발견했다.", en: "A deleted design document was found on the stick."}, exact: {ko: "증거 ev-usb의 {{u01.usb.offset|n}}바이트 자리에 첫 바이트가 {{u01.usb.mark}}인 디렉터리 항목이 있다. 남은 이름은 {{u01.usb.name}}.{{u01.usb.ext}}, 크기는 {{u01.usb.size|n}}바이트다(DFC Hex 뷰어).", en: "Evidence ev-usb has a directory entry at byte {{u01.usb.offset|n}} whose first byte is {{u01.usb.mark}}. The remaining name is {{u01.usb.name}}.{{u01.usb.ext}}, the size {{u01.usb.size|n}} bytes (DFC hex viewer)."}}
+  - {vague: {ko: "파일을 외부로 전송한 흔적이 있다.", en: "There are traces of a file being sent out."}, exact: {ko: "증거 ev-pcap의 {{u15.ask.n}}번 프레임은 PC가 보낸 GET 요청(본문 {{u15.ask.body}}바이트)이고, {{u15.reply.n}}번은 PC가 받은 응답(본문 {{u15.reply.body}}바이트)이다(TShark).", en: "In evidence ev-pcap frame {{u15.ask.n}} is a GET request sent by the PC (body {{u15.ask.body}} bytes) and frame {{u15.reply.n}} a response it received (body {{u15.reply.body}} bytes) (TShark)."}}
+- id: parts
+  type: table
+  title: {ko: "보고서에 나눠 적는 것", en: "What a report keeps apart"}
+  does: {ko: "한 문장에 관찰과 해석이 섞이지 않게 하는 표입니다. 아래 ‘내 보고서’의 칸과 순서가 같습니다.", en: "This keeps observation and interpretation out of one sentence. “My report” below has the same fields in the same order."}
+  cols:
+  - {key: name, ko: "칸", en: "Field"}
+  - {key: what, ko: "무엇을 적나", en: "What goes there"}
+  - {key: ex, ko: "예", en: "Example"}
+  rows:
+  - {name: {ko: "관찰", en: "Observation"}, what: {ko: "읽은 값과 자리", en: "The value and its place"}, ex: {ko: "수정 시각이 {{u16.made}}로 적혀 있다", en: "The modification time says {{u16.made}}"}}
+  - {name: {ko: "해석", en: "Interpretation"}, what: {ko: "관찰에서 이끌어 낸 것", en: "What follows from it"}, ex: {ko: "내용은 통신보다 먼저 쓰였다", en: "The content was written before the traffic"}}
+  - {name: {ko: "다른 설명", en: "Other explanations"}, what: {ko: "같은 관찰에 맞는 다른 까닭", en: "Other reasons that fit"}, ex: {ko: "USB를 쓰던 PC의 시계가 틀렸을 수 있다", en: "The clock of the PC may have been wrong"}}
+  - {name: {ko: "알 수 없는 것", en: "Unknown"}, what: {ko: "이 자료로 답할 수 없는 것", en: "What this material cannot answer"}, ex: {ko: "언제, 누가 지웠는지", en: "When it was deleted, and by whom"}}
+- id: case
+  type: more
+  title: {ko: "더 알아보기: 도구가 적어 주는 것과 내가 적을 것", en: "More: what the tool writes, and what you write"}
+  body:
+    ko: |
+      DFC의 보고서 화면은 증거의 SHA-256, 한 작업, 쓴 도구와 버전, 명령을 자동으로 적습니다. 도구의 버전이 다르면 결과가 달라질 수 있으므로 꼭 필요한 기록입니다.
+
+      자동으로 적히지 않는 것은 여러분이 씁니다. 무엇을 물었는지, 무엇을 봤는지, 어떻게 해석했는지, 무엇을 모르는지입니다. 사건과 관계없는 개인 정보는 보고서에 넣지 않습니다.
+
+      보고서가 법정에서 쓰일 수 있는지는 나라와 절차에 따라 다릅니다. 이 과정은 그것을 보장하지 않습니다.
+    en: |
+      The report screen of DFC writes down the SHA-256 of the evidence, the jobs, the tools with their versions, and the commands. Another version of a tool may give another result, so this record is needed.
+
+      What is not written for you is yours: the question, what you saw, how you read it, and what you do not know. Leave personal data that has nothing to do with the case out of the report.
+
+      Whether a report can be used in court depends on the country and the procedure. This course does not promise it.
+tools:
+- {route: /pro/reports, ko: "보고서·내보내기", en: "Reports & Export", does: {ko: "사건의 증거, 작업, 도구와 버전을 모아 보여 줍니다. 여러분이 적지 않아도 되는 것이 무엇인지 확인하세요.", en: "Collects evidence, jobs, tools and versions of a case. See what you do not have to write yourself."}}
+lab: lab-insider-usb
+compare:
+- {ko: "“발견했다”는 문장", en: "“Was found”", seen: {ko: "증거, 위치, 값, 도구가 모두 없음. 다시 찾을 수 없음", en: "No evidence, place, value or tool: it cannot be found again"}, ok: false}
+- {ko: "자리와 값을 적은 문장", en: "With place and value", seen: {ko: "같은 증거의 같은 자리에서 다시 읽을 수 있음", en: "Can be read again at the same place of the same evidence"}, ok: true}
+mistake:
+  wrong: {ko: "“결론이 맞으면 과정은 짧게 적어도 된다.”", en: "“If the conclusion is right, the way there can be kept short.”"}
+  right: {ko: "읽는 사람은 결론이 맞는지 모릅니다. 확인할 수 있는 것은 적힌 자리와 값뿐입니다. 결론을 유보한 보고서도, 무엇을 봤고 무엇이 모자란지 적혀 있으면 좋은 보고서입니다.", en: "The reader does not know whether the conclusion is right. All that can be checked are the places and values written down. A report that leaves the conclusion open is a good one if it says what was seen and what is missing."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: pair
+    q: {ko: "두 관찰을 다른 사람이 다시 확인하려면 각각 어디를 봐야 하나요?", en: "Where does someone have to look to check each of these two observations?"}
+    fields:
+    - id: usb
+      ko: "이름의 첫 바이트가 {{u01.usb.mark}}다"
+      en: "The first byte of the name is {{u01.usb.mark}}"
+      options:
+      - {id: k1, ko: "ev-pcap의 {{u15.ask.n}}번 프레임", en: "Frame {{u15.ask.n}} of ev-pcap"}
+      - {id: k2, ko: "ev-usb의 {{u01.usb.offset|n}}바이트 자리", en: "Byte {{u01.usb.offset|n}} of ev-usb"}
+      - {id: k3, ko: "의뢰인의 말", en: "What the client said"}
+      answer: k2
+      look: {ko: "이름의 첫 바이트는 디스크의 디렉터리 항목에 있습니다. ‘같은 관찰을 두 가지로 적으면’의 첫 줄을 보세요.", en: "The first byte of a name is in the directory entry on the disk. See the first row under “The same observation, written in two ways”."}
+    - id: net
+      ko: "PC가 본문 {{u15.reply.body}}바이트를 받았다"
+      en: "The PC received a body of {{u15.reply.body}} bytes"
+      options:
+      - {id: k1, ko: "ev-pcap의 {{u15.reply.n}}번 프레임", en: "Frame {{u15.reply.n}} of ev-pcap"}
+      - {id: k2, ko: "ev-pcap의 {{u15.ask.n}}번 프레임", en: "Frame {{u15.ask.n}} of ev-pcap"}
+      - {id: k3, ko: "ev-usb의 {{u01.usb.offset|n}}바이트 자리", en: "Byte {{u01.usb.offset|n}} of ev-usb"}
+      answer: k1
+      look: {ko: "보낸 프레임과 받은 프레임이 다릅니다. ‘같은 관찰을 두 가지로 적으면’의 둘째 줄을 보세요.", en: "The frame that was sent is not the one that was received. See the second row."}
+    look: {ko: "맞힌 것은 그대로 두고, 표시된 쪽만 다시 고르세요.", en: "What is right stays. Choose again only where it is marked."}
+    mark: {block: two}
+    explain: {ko: "디스크의 관찰은 바이트 자리로, 통신의 관찰은 프레임 번호로 다시 찾습니다. 증거의 이름도 함께 적어야 합니다.", en: "On a disk an observation is found by its byte position, in a capture by the frame number, always together with the name of the evidence."}
+  - id: a2
+    type: pair
+    q: {ko: "다른 사건의 두 관찰입니다. 다시 확인하려면 각각 어디를 봐야 하나요?", en: "Two observations from other cases. Where does someone have to look to check each?"}
+    fields:
+    - id: bin
+      ko: "문서를 {{u12.bin_when}} (UTC)에 버렸다고 적혀 있다"
+      en: "It says that the document was discarded at {{u12.bin_when}} (UTC)"
+      options:
+      - {id: k1, ko: "Windows 이미지의 휴지통 $I 기록", en: "The $I record of the recycle bin in the Windows image"}
+      - {id: k2, ko: "Windows 이미지의 Chrome 방문 표", en: "The Chrome visits in the Windows image"}
+      - {id: k3, ko: "사진 SITE.JPG의 좌표", en: "The coordinates in SITE.JPG"}
+      answer: k1
+      look: {ko: "12단원에서 버린 시각은 어느 기록의 칸에 있었나요?", en: "In unit 12, which record had a field for the time of discarding?"}
+    - id: log
+      ko: "deploy의 비밀번호가 맞았다"
+      en: "The password of deploy was accepted"
+      options:
+      - {id: k1, ko: "리눅스 이미지의 /etc/passwd", en: "/etc/passwd in the Linux image"}
+      - {id: k2, ko: "리눅스 이미지의 sysupdate.service", en: "sysupdate.service in the Linux image"}
+      - {id: k3, ko: "리눅스 이미지의 auth.log {{u13.lines.ok}}줄", en: "Line {{u13.lines.ok}} of auth.log in the Linux image"}
+      answer: k3
+      look: {ko: "로그인은 계정 목록이 아니라 인증 로그에 적힙니다. 13단원의 ①을 떠올려 보세요.", en: "Logins are in the authentication log, not in the list of accounts. Think of ① in unit 13."}
+    look: {ko: "맞힌 것은 그대로 두고, 표시된 쪽만 다시 고르세요.", en: "What is right stays. Choose again only where it is marked."}
+    mark: {block: two}
+    explain: {ko: "글자 파일은 줄 번호로, 기록은 파일 이름과 칸 이름으로 자리를 적습니다. 어느 이미지인지도 빠뜨리지 않습니다.", en: "In a text file the place is a line number, in a record the file and the name of the field. Do not leave out which image it was."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "보고서의 ‘관찰’ 칸에 적을 문장은 어느 것인가요?", en: "Which sentence belongs under “Observation”?"}
+    options:
+    - {id: k1, ko: "김OO는 문서를 숨기려고 지웠다", en: "Kim deleted the document to hide it"}
+    - {id: k2, ko: "유출의 증거가 확실하다", en: "There is clear evidence of a leak"}
+    - {id: k3, ko: "외부 서버는 공격자의 것으로 보인다", en: "The outside server seems to belong to an attacker"}
+    - {id: k4, ko: "ev-usb의 {{u01.usb.offset|n}}바이트 자리에 첫 바이트가 {{u01.usb.mark}}인 항목이 있다", en: "ev-usb has an entry at byte {{u01.usb.offset|n}} whose first byte is {{u01.usb.mark}}"}
+    answer: k4
+    look: {ko: "‘보고서에 나눠 적는 것’에서 관찰 줄의 설명을 보세요. 읽은 값과 자리가 있는 문장을 찾으세요.", en: "See the row “Observation” under “What a report keeps apart”. Look for the sentence with a value and a place."}
+    mark: {block: parts}
+    explain: {ko: "나머지 셋은 해석이거나 짐작입니다. 해석을 적지 말라는 것이 아니라, 관찰과 다른 칸에 근거와 함께 적으라는 뜻입니다.", en: "The other three are interpretations or guesses. They are not forbidden; they go into another field, with their reasons."}
+  - id: b2
+    type: choice
+    q: {ko: "보고서를 쓰다가 유출 여부를 확인할 자료가 모자란 것을 알았습니다. 어떻게 해야 할까요?", en: "While writing you find that there is not enough material to decide about a leak. What do you do?"}
+    options:
+    - {id: k1, ko: "모자란 자료와 까닭을 ‘알 수 없는 것’에 적고 결론을 유보한다", en: "Name what is missing and why under “Unknown”, and leave the conclusion open"}
+    - {id: k2, ko: "의뢰인이 원하는 쪽으로 결론을 쓴다", en: "Write the conclusion the client is hoping for"}
+    - {id: k3, ko: "보고서를 쓰지 않는다", en: "Write no report"}
+    - {id: k4, ko: "가장 그럴듯한 이야기를 사실로 적는다", en: "State the most likely story as a fact"}
+    answer: k1
+    look: {ko: "‘흔한 실수’의 마지막 문장을 다시 읽어 보세요.", en: "Read the last sentence under “A common mistake” again."}
+    mark: {block: mistake}
+    explain: {ko: "유보도 답입니다. 무엇이 있으면 정할 수 있는지 적으면, 다음 사람이 이어서 할 수 있습니다.", en: "Leaving it open is an answer too. If you say what would settle it, the next person can go on."}
+report: draft
+say: {ko: "내 보고서에서 다른 사람이 그대로 따라 할 수 있는 문장 하나를 골라 적어 보세요.", en: "Pick one sentence of your report that someone else could follow exactly, and write it here."}
+bridge:
+  learned: {ko: "관찰에 증거, 위치, 값, 도구를 붙이고 해석과 나눠 적었습니다.", en: "You gave each observation its evidence, place, value and tool, and kept interpretation apart."}
+  next: {ko: "처음 의뢰로 돌아갑니다. 반납된 USB의 문서가 유출됐다고 지금은 어디까지 답할 수 있을까요?", en: "Back to the first request: how far can you now answer whether the document on the returned stick was leaked?"}
+links: [c-reporting, f15-reports]
+sources:
+- {title: "NIST SP 800-86", url: "https://csrc.nist.gov/pubs/sp/800/86/final", says: {ko: "보고에는 한 일, 쓴 도구와 절차, 다른 설명, 더 필요한 일을 적는다", en: "Reporting covers actions, tools and procedures, alternative explanations and what else is needed"}}

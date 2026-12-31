@@ -55,6 +55,7 @@ questions:
     ko: 이름은 하나도 읽을 수 없다
     en: Nothing of the name can be read
   answer: q1-3
+  where: {ko: "삭제 파일 복구 화면에서 이름을 봅니다. 앞에 붙은 _가 무엇인지 생각합니다.", en: "See the name in Deleted Recovery, and think about what the _ in front stands for."}
   needs: [ev-usb]
   explain:
     ko: FAT는 삭제할 때 이름의 첫 바이트를 0xE5로 바꿉니다. 화면의 _ESIGN.PDF에서 _는 읽지 못한 글자의 자리입니다. D라고 짐작할 수는 있지만 이 항목에서 읽은 것은 아닙니다.
@@ -65,6 +66,7 @@ questions:
     en: What is the Host of the HTTP request that went to an outside server?
   accept:
   - files.exfil-drop.example
+  where: {ko: "네트워크 화면의 HTTP에서 바깥 주소로 간 요청을 찾습니다.", en: "On the Network screen, find the request to an outside address under HTTP."}
   needs: [ev-pcap]
   explain:
     ko: 네트워크 포렌식의 HTTP 목록에서 읽습니다. 도메인의 단어는 누군가 붙인 이름일 뿐, 무슨 일이 있었는지 알려 주지 않습니다.
@@ -87,6 +89,7 @@ questions:
     ko: GET /wiki/weekly
     en: GET /wiki/weekly
   answer: q3-1
+  where: {ko: "같은 줄의 굵은 낱말이 메서드입니다. 옆의 발췌에서 본문의 크기도 봅니다.", en: "The bold word in the same row is the method. See the size of the body in the excerpt beside."}
   needs: [ev-pcap]
   explain:
     ko: 메서드는 GET입니다. GET은 서버에 자료를 달라고 하는 요청입니다. 이 요청에는 본문이 없고, 다음 응답에 본문이 있습니다. 주소에 upload라는 글자가 있어도 보냈다는 뜻이 아닙니다.
@@ -109,6 +112,7 @@ questions:
     ko: 삭제가 먼저이고 통신이 나중이다. 파일의 시각이 통신보다 이르다
     en: The deletion came first and the traffic later. The file's times are earlier than the traffic
   answer: q4-2
+  where: {ko: "발췌에서 본문을 보낸 쪽을, 삭제 항목에서 삭제 시각이 있는지를 확인합니다.", en: "Check in the excerpt who sent a body, and in the deleted entry whether there is a time of deletion."}
   accept:
   - 알 수 없
   - 입증되지 않

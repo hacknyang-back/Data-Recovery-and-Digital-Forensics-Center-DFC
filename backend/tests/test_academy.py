@@ -40,6 +40,15 @@ def right(uid, vid):
     return v["answer"] if "answer" in v else {f["id"]: str(f["answer"]) for f in v["fields"]}
 
 
+REPORT = {"question": "유출됐는가", "saw": "디렉터리 항목의 첫 바이트가 E5", "unknown": "지운 사람과 시각", "refs": ["e-usb", "e-reply"]}
+
+
+def hand_in(status=200, **new):
+    r = c.post("/api/academy/report", json={**REPORT, **new, "send": True})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
 def wrong(uid, vid):
     v = next(v for k in academy.course()[1][uid]["checks"] for v in k["variants"] if v["id"] == vid)
     if v["type"] == "numbers":
@@ -61,8 +70,11 @@ def solve(uid, check):
 
 def finish(*uids):
     for u in uids:
-        solve(u, "a")
-        r = solve(u, "b")
+        checks = [k["id"] for k in academy.course()[1][u]["checks"]]
+        r = [solve(u, k) for k in checks][-1]
+        if academy.course()[1][u].get("report") == "submit":
+            assert not r["finished"]
+            r = hand_in()
         assert r["finished"], u
     return r
 
@@ -200,6 +212,13 @@ def test_the_course_is_whole():
     assert [len(s["units"]) for s in stages] == [3, 5, 7, 3] and [u["id"] for s in stages for u in s["units"]] == [f"u{n:02}" for n in range(1, 19)]
 
 
+def test_the_lessons_say_what_a_thing_is():
+    """Figurative words that were found in lessons once and replaced: a format is no vessel, a hash no fingerprint."""
+    for p in [*(academy.DIR / "units").glob("*.yaml"), *(config.CONTENT_DIR / "scenarios").glob("*.yaml")]:
+        text = p.read_text(encoding="utf-8")
+        assert not (m := re.search(r"그릇|지문|창고|발자국|열쇠|서랍|이름표|말해 주|마치 |\bcontainer\b|fingerprint|footprint", text)), (p.name, m)
+
+
 def test_the_right_answer_is_not_always_at_the_same_place():
     at = Counter()
     for x in academy.course()[1].values():
@@ -295,6 +314,8 @@ def test_g04_after_the_answer_was_shown_another_question_counts():
 def test_g04_no_question_counts_whose_answer_was_seen():
     for uid, x in academy.course()[1].items():
         for k in x["checks"]:
+            if k.get("pick"):
+                continue
             for v in k["variants"][:-1]:
                 q = next(q for q in unit(uid)["checks"] if q["check"] == k["id"])
                 assert q["id"] == v["id"] and not q["last"]
@@ -306,6 +327,77 @@ def test_g04_no_question_counts_whose_answer_was_seen():
             for v in k["variants"][:-1]:
                 send(uid, k["id"], right(uid, v["id"]), v["id"], status=409)
             assert solve(uid, k["id"])["ok"]
+        if x.get("report") == "submit":
+            pick = next(k for k in x["checks"] if k.get("pick"))
+            one, two = (v["id"] for v in pick["variants"])
+            asked = lambda v: c.get(f"/api/academy/units/{uid}/question?check={pick['id']}&variant={v}").status_code
+            assert asked(one) == asked(two) == 200 and asked("a1") == 409
+            assert c.post(f"/api/academy/units/{uid}/reveal", json={"check": pick["id"], "variant": two}).status_code == 200  # the learner had chosen the second
+            q = next(q for q in unit(uid)["checks"] if q["check"] == pick["id"])
+            assert q["id"] == one and q["again"] and q["last"] and [x["id"] for x in q["choices"]] == [one] and asked(two) == 409
+            send(uid, pick["id"], right(uid, two), two, status=409)
+            assert c.post(f"/api/academy/units/{uid}/reveal", json={"check": pick["id"], "variant": one}).status_code == 409 and solve(uid, pick["id"])["ok"]
+            hand_in()
+
+
+def test_g03_the_right_half_of_a_pair_is_kept_and_the_other_says_where_to_look():
+    finish(*[u for u in READY if u < "u17"])
+    r = send("u17", "a", {"usb": "k2", "net": "k3"}, "a1")
+    assert not r["ok"] and r["parts"]["usb"] == {"ok": True} and r["parts"]["net"]["say"]["ko"] and not r["parts"]["net"]["ok"] and "answer" not in r["parts"]["net"]
+    assert send("u17", "a", {"usb": "k2", "net": "k1"}, "a1")["ok"]
+
+
+def test_g06_the_course_ends_with_evidence_of_both_sources_and_a_report():
+    finish(*[u for u in READY if u < "u17"])
+    assert c.post("/api/academy/report", json={"saw": "x"}).status_code == 200  # unit 17 is open: a draft
+    hand_in(409)
+    finish("u17")
+    assert c.post("/api/academy/report", json=REPORT).json()["finished"] is False
+    for bad, part in (({"refs": ["e-usb", "e-time"]}, "net"), ({"refs": ["e-ask"]}, "usb"), ({"refs": ["e-usb", "e-ask", "e-log"]}, "foreign"), ({"saw": "  "}, "saw"), ({"unknown": ""}, "unknown")):
+        r = hand_in(**bad)
+        assert not r["ok"] and set(r["parts"]) == {part} and not c.get("/api/academy/report").json()["sent"], bad
+    r = hand_in()
+    assert r["ok"] and not r["finished"] and states()["u18"] != "done"  # the report alone does not finish the course
+    solve("u18", "a"), solve("u18", "b")
+    assert not c.get("/api/academy").json()["badge"]
+    assert not send("u18", "c", {"saw": "k2", "not": "k1"}, "c1")["ok"]
+    r = send("u18", "c", right("u18", "c2"), "c2")  # the other sample, chosen by the learner
+    assert r["finished"] and r["promoted"]["badge"] and r["promoted"]["rank"]["ko"] == "병장" and r["promoted"]["next"] is None
+    s = c.get("/api/academy").json()
+    assert s["finished"] and s["badge"] and s["report"] and s["now"] is None and s["waiting"] is None
+    assert [c.post("/api/academy/seen", json={"stage": "s4"}).json()["first"] for _ in "12"] == [True, False]
+    assert not hand_in()["finished"] and db.one("SELECT COUNT(*) n FROM academy_done WHERE item='s4'")["n"] == 1
+
+
+def test_g06_what_was_handed_in_is_not_changed_by_the_draft_and_a_review_is_no_grade():
+    finish(*[u for u in READY if u < "u17"])
+    assert c.post("/api/academy/report/review", json={"on": True}).status_code == 409
+    finish("u17", "u18")
+    before, sent = c.get("/api/academy").json(), c.get("/api/academy/report").json()
+    assert c.post("/api/academy/report/review", json={"on": True}).json()["reviewed"] and c.get("/api/academy").json() == before
+    c.post("/api/academy/report", json={"saw": "초안을 고침", "refs": []})
+    r = c.get("/api/academy/report").json()
+    assert r["texts"]["saw"] == "초안을 고침" and r["refs"] == [] and r["handed"] == sent["handed"] and r["sent"] == sent["sent"] and r["reviewed"]
+    assert not hand_in(refs=[])["ok"] and c.get("/api/academy/report").json()["handed"] == sent["handed"]
+    assert hand_in(saw="다시 냄")["ok"] and c.get("/api/academy/report").json()["reviewed"] is None  # nobody has read the new one
+
+
+def test_g06_the_first_guess_is_shown_beside_the_answer_of_today():
+    c.post("/api/academy/units/u01/place", json={"predict": "p3"})
+    finish(*[u for u in READY if u < "u18"])
+    guess = next(o for o in academy.course()[1]["u01"]["predict"]["options"] if o["id"] == "p3")
+    assert unit("u18")["first"]["answer"] == {k: guess[k] for k in ("ko", "en")}
+    db.ex("DELETE FROM academy_place WHERE unit='u01'")
+    assert unit("u18")["first"]["answer"] is None  # nothing is made up
+
+
+def test_u16_the_order_of_two_records():
+    """The hour of the photo depends on the zone; the modification on the stick comes first in every zone there is."""
+    v = O["u16"]
+    from datetime import datetime
+    at = lambda s: datetime.fromisoformat(s)
+    assert at(v["photo_utc"]) < at(v["visit"]) < at(v["photo"].replace(":", "-", 2)) and at(v["first"]) < at(v["usb_utc"]) < at(v["last"]) < at(v["ask"])
+    assert [x["ts"] is None for x in v["case"]] == [False, False, True]
 
 
 def test_g05_the_last_check_of_the_stage_promotes_and_opens_one_unit():
@@ -371,7 +463,7 @@ def test_no_answer_leaves_the_server_before_it_is_earned():
     for uid in READY:
         x, seen = academy.course()[1][uid], unit(uid)
         open_checks = [q for q in seen["checks"] if not q["passed"]]
-        assert len(open_checks) == 2
+        assert len(open_checks) == len(x["checks"])
         assert all("explain" not in q for q in open_checks)
         text = json.dumps(open_checks)
         assert not re.search(r'"(answer|traps|look|mark|wrong)":', text)
@@ -389,7 +481,7 @@ def test_looking_together_shows_values_and_no_lesson():
     for uid in READY:
         x, text = academy.course()[1][uid], c.get(f"/api/academy/together?unit={uid}").text
         d = json.loads(text)
-        assert d["blocks"] and all(b["data"] if "data" in b else b["tabs"] for b in d["blocks"]) and "note" not in re.findall(r'"(\w+)":', text)
+        assert (d["blocks"] or uid == "u17" and d["tools"]) and all(b["data"] if "data" in b else b["tabs"] for b in d["blocks"]) and "note" not in re.findall(r'"(\w+)":', text)
         for k in x["checks"]:
             for q in k["variants"]:
                 assert json.dumps(q["q"]["en"])[1:-1] not in text and json.dumps(q["explain"]["en"])[1:-1] not in text
@@ -436,7 +528,7 @@ def test_the_tools_do_not_know_the_course():
         if p.name not in ("academy.py", "api.py", "__main__.py"):
             assert not re.search(r"^\s*(from|import) .*\bacademy\b", p.read_text(encoding="utf-8"), re.M), p.name
     text = (config.ROOT / "backend/dfc/api.py").read_text(encoding="utf-8")
-    assert set(re.findall(r"academy\.(\w+)", text)) == {"Unknown", "Refused", "summary", "overview", "together", "seen", "view", "submit", "reveal", "save_place", "start_lab"}
+    assert set(re.findall(r"academy\.(\w+)", text)) == {"Unknown", "Refused", "summary", "overview", "together", "seen", "view", "submit", "reveal", "save_place", "start_lab", "report", "save_report", "review", "question"}
 
 
 def test_g11_two_windows_at_once_count_once():
