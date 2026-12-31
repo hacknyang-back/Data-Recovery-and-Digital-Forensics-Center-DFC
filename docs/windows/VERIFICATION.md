@@ -1,5 +1,12 @@
 # Windows판 시험 결과
 
+## v0.7.0 (2026-12-31, 루페 아카데미)
+
+| 항목 | 판정 | 확인한 것 |
+|---|---|---|
+| 자동 시험 | PASS | 새 Windows Server 2025에서 `install.ps1`, `fetch-tools.ps1 -Build`, `test.ps1`을 [처음부터 끝까지](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52906612720): **626 통과, 43 건너뜀, 실패 0**(커밋 `ed0c441`). 실습 이미지를 Windows에서 만들어 교재의 값과 견주는 시험이 들어 있다 |
+| ZIP을 새 폴더에서 켜기, 과정을 눈으로 보기, v0.6.0의 자료 열기 | NOT RUN | 할 일은 [사람이 확인할 것](../TO_VERIFY.md)의 5절에 있다 |
+
 ## v0.6.0 (2026-12-27, 같은 답을 더 빨리)
 
 | 항목 | 판정 | 확인한 것 |
