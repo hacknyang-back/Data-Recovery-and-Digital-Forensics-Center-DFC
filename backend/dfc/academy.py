@@ -16,6 +16,7 @@ from . import config, db, edu, jobs, labfactory, observe, services
 DIR = config.CONTENT_DIR / "academy"
 WHO = "local"  # one learner per installation; the column is there for programs that know their users
 OPTION = ("id", "ko", "en")
+READ = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the same rules, several times as fast: 100 lessons are read at once
 DATA = ("hex", "tabs", "copies", "address", "table", "cells", "map", "chain", "clock")  # blocks that only show what was read
 
 
@@ -30,13 +31,13 @@ class Unknown(Exception):
 @lru_cache(maxsize=1)
 def course():
     """(course, {unit id: lesson}); a unit without a file has no lesson yet."""
-    c = yaml.safe_load((DIR / "course.yaml").read_text(encoding="utf-8"))
+    c = yaml.load((DIR / "course.yaml").read_text(encoding="utf-8"), READ)
     n = 0
     for s in c["stages"]:
         for u in s["units"]:
             n += 1
             u.update(no=n, stage=s["id"])
-    lessons = {p.stem: observe.fill(yaml.safe_load(p.read_text(encoding="utf-8"))) for p in sorted((DIR / "units").glob("*.yaml"))}
+    lessons = {p.stem: observe.fill(yaml.load(p.read_text(encoding="utf-8"), READ)) for p in sorted((DIR / "units").glob("*.yaml"))}
     return c, lessons
 
 

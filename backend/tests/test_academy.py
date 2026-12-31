@@ -622,3 +622,30 @@ def test_g14_an_older_data_folder_gets_the_new_tables(tmp_path):
     for _ in "12":
         r = subprocess.run([sys.executable, "-c", code], cwd=config.ROOT / "backend", env={**__import__("os").environ, "DFC_DATA_DIR": str(tmp_path)}, capture_output=True, text=True)
         assert r.stdout.split() == ["p-carving", "0"], r.stderr[-500:]
+
+
+def test_g15_a_hundred_units_send_no_more_than_the_page_needs(tmp_path, monkeypatch):
+    """The catalogue of scripts/bench/academy.py: valid, one step on the first screen, no lesson sent that was not opened."""
+    import runpy
+    small = len(c.get("/api/academy").content)
+    grown = runpy.run_path(str(config.ROOT / "scripts/bench/academy.py"))["grow"](tmp_path / "content", 100)
+    monkeypatch.setattr(academy, "DIR", grown / "academy")
+    academy.course.cache_clear()
+    try:
+        assert academy.problems() == []
+        first, whole = c.get("/api/academy"), c.get("/api/academy/map")
+        assert len(first.content) <= small + 20 and first.json()["now"]["id"] == "u01"  # the first screen does not grow
+        m = whole.json()
+        assert m["total"] == 100 and [s["state"] for s in m["stages"]] == ["open", "locked", "locked", "locked"] and len(whole.content) < 60_000
+        everything = first.text + whole.text
+        assert not any(json.dumps(x["why"]["ko"], ensure_ascii=False)[1:-1] in everything for x in academy.course()[1].values())
+        assert Counter(states().values()) == Counter(open=1, locked=99)
+        n = [db.one(f"SELECT COUNT(*) n FROM {t}")["n"] for t in ("cases", "evidence", "jobs")]
+        order = [u["id"] for s in m["stages"] for u in s["units"]]
+        finish(*order)  # from the first unit to the badge
+        assert [db.one(f"SELECT COUNT(*) n FROM {t}")["n"] for t in ("cases", "evidence", "jobs")] == n
+        s = c.get("/api/academy").json()
+        assert s["badge"] and s["finished"] and len(c.get("/api/academy").content) < 4_000
+    finally:
+        monkeypatch.undo()
+        academy.course.cache_clear()
