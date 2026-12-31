@@ -1,0 +1,126 @@
+id: u09
+rev: 1
+question: {ko: "세 파일이 모두 삭제돼 있다. 왜 결과가 다른가?", en: "All three files are deleted. Why do the results differ?"}
+task: {ko: "새 파일이 다시 쓴 클러스터를 세고, 도구의 예측과 되살린 결과를 나눠 봅니다.", en: "Count the clusters that a new file used again, and keep the prediction of the tool apart from the recovered result."}
+outcome: {ko: "다시 쓰인 클러스터로 결과의 차이를 설명하고, 등급과 해시 확인을 구분할 수 있습니다.", en: "You can explain the results by the clusters that were reused, and tell a grade from a check by hash."}
+why:
+  ko: "지운 파일의 내용은 그 자리가 다시 쓰일 때까지 남습니다. 새 파일은 비었다고 적힌 클러스터를 받아 씁니다. 그래서 무엇이 남는지는 **새 파일이 어느 클러스터를 받았는가**에 달렸습니다."
+  en: "The content of a deleted file stays until its place is written again. A new file is given clusters that are marked as free. So what is left depends on **which clusters the new file was given**."
+predict:
+  q: {ko: "지운 파일 셋이 있고, 그 뒤 어느 때 새 파일 NEWNOTE.TXT가 저장됐습니다. 세 파일은 어떻게 됐을까요?", en: "Three files were deleted, and at some point a new file NEWNOTE.TXT was saved. What became of the three?"}
+  options:
+  - {id: p1, ko: "셋 다 똑같이 일부가 덮였다", en: "All three were partly overwritten to the same degree"}
+  - {id: p2, ko: "셋이 서로 다를 수 있다", en: "The three may differ"}
+  - {id: p3, ko: "셋 다 온전하다", en: "All three are complete"}
+observe:
+- id: map
+  type: cells
+  src: u09.cells
+  title: {ko: "클러스터 2~73번: 지운 파일의 자리와 새 파일", en: "Clusters 2 to 73: places of deleted files and the new file"}
+  does: {ko: "지운 파일이 쓰던 클러스터를 FAT의 지금 상태와 견준 결과입니다. ×가 어디에서 끝나는지 보세요.", en: "The clusters of the deleted files compared with the FAT as it is now. See where the × ends."}
+  legend:
+  - {s: again, mark: "×", tone: bad, ko: "지운 파일의 자리, 다시 쓰임", en: "of a deleted file, reused"}
+  - {s: left, mark: "○", tone: ok, ko: "지운 파일의 자리, 그대로", en: "of a deleted file, untouched"}
+  - {s: used, mark: "●", tone: meta, ko: "지우지 않은 파일", en: "existing file"}
+  - {s: empty, mark: "·", tone: none, ko: "빈 자리", en: "free"}
+- id: files
+  type: table
+  src: u09.rows
+  title: {ko: "지운 세 파일", en: "The three deleted files"}
+  does: {ko: "NEWNOTE.TXT는 클러스터 {{u09.note_first}}~{{u09.note_last}}번을 받았습니다. 파일마다 그 범위와 겹치는 클러스터를 셌습니다.", en: "NEWNOTE.TXT was given clusters {{u09.note_first}} to {{u09.note_last}}. For each file the clusters in that range were counted."}
+  cols:
+  - {key: name, ko: "파일", en: "File", mono: true}
+  - {key: first, ko: "시작", en: "First", num: true}
+  - {key: last, ko: "끝", en: "Last", num: true}
+  - {key: clusters, ko: "클러스터", en: "Clusters", num: true}
+  - {key: reused, ko: "다시 쓰임", en: "Reused", num: true}
+  - {key: reused_sectors, ko: "엔진이 센 섹터", en: "Sectors counted by the engine", num: true}
+  - {key: grade, ko: "예측 등급", en: "Predicted grade"}
+- id: unit
+  type: text
+  body:
+    ko: "**섹터와 클러스터**: DFC의 엔진은 FAT에서 다시 쓰인 자리를 512바이트 섹터로 셉니다. 이 표본은 클러스터 하나가 섹터 {{u09.spc}}개이므로, 섹터 {{u09.by.b.reused_sectors}}개는 클러스터 {{u09.by.b.reused}}개입니다. _ECRET.PDF의 섹터 {{u09.by.c.reused_sectors}}개는 {{u09.by.c.size|n}}바이트까지만 센 것이고, 클러스터로는 {{u09.by.c.reused}}개에 걸칩니다."
+    en: "**Sectors and clusters**: on FAT the engine of DFC counts reused places in sectors of 512 bytes. In this sample a cluster is {{u09.spc}} sectors, so {{u09.by.b.reused_sectors}} sectors are {{u09.by.b.reused}} clusters. The {{u09.by.c.reused_sectors}} sectors of _ECRET.PDF only count up to its {{u09.by.c.size|n}} bytes; they lie in {{u09.by.c.reused}} clusters."
+- id: trim
+  type: more
+  title: {ko: "더 알아보기: SSD와 TRIM", en: "More: SSDs and TRIM"}
+  body:
+    ko: |
+      SSD에서는 다시 쓰이지 않아도 내용이 사라질 수 있습니다. 운영체제가 **TRIM** 명령으로 ‘이 자리는 비었다’고 알리면, SSD가 그 자리를 안에서 비웁니다.
+
+      그 뒤에 무엇이 읽히는지는 장치, 연결 방식, 설정에 따라 다릅니다. 0일 수도, 옛 내용일 수도 있습니다. 리눅스 커널 문서도 어떤 동작에도 기대지 말라고 적습니다. Visual Lab의 TRIM은 0으로 읽히는 경우만 보여 주는 모형입니다.
+
+      이 표본은 TRIM이 없는 USB를 본뜬 것입니다.
+    en: |
+      On an SSD content can disappear without being overwritten. With the **TRIM** command the operating system says that a place is free, and the SSD may clear it internally.
+
+      What is read there afterwards depends on the device, the connection and the settings: zeros, or the old content. The documentation of the Linux kernel says not to rely on any behaviour. TRIM in the Visual Lab is a model that only shows the case of zeros.
+
+      This sample stands for a USB stick without TRIM.
+tools:
+- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "등급과 ‘남은 블록’을 보여 줍니다. 블록은 섹터 단위입니다. _RIP1.JPG의 숫자를 2로 나눠 위의 표와 견주세요.", en: "Shows the grade and “Blocks left”. The blocks are sectors. Divide the numbers of _RIP1.JPG by 2 and compare them with the table above."}}
+- {route: /edu/visual/v-fat-delete, ko: "Visual Lab: FAT 실험실", en: "Visual Lab: FAT lab", does: {ko: "파일을 지우고 새 파일을 저장하면서 등급이 A, B, C로 바뀌는 것을 직접 만들어 봅니다. 시뮬레이션입니다.", en: "Delete a file, save new ones, and make the grade change between A, B and C yourself. A simulation."}}
+lab: lab-fat-overwrite
+practice: {job: recover_deleted, ko: "훈련 이미지에서 파일을 되살리면 직접 실습으로 기록됩니다.", en: "Recovering files from the training image counts as hands-on practice."}
+compare:
+- {ko: "_ECRET.PDF · 예측 {{u09.by.c.grade}}", en: "_ECRET.PDF · predicted {{u09.by.c.grade}}", seen: {ko: "클러스터 {{u09.by.c.clusters}}개 모두 다시 쓰임. 되살린 파일은 원본과 해시가 다름", en: "All {{u09.by.c.clusters}} clusters reused. The recovered file has another hash than the original"}, ok: false}
+- {ko: "_RIP1.JPG · 예측 {{u09.by.b.grade}}", en: "_RIP1.JPG · predicted {{u09.by.b.grade}}", seen: {ko: "{{u09.by.b.clusters}}개 가운데 {{u09.by.b.reused}}개가 다시 쓰임. 원본과 해시가 다름", en: "{{u09.by.b.reused}} of {{u09.by.b.clusters}} reused. The hash differs"}, ok: false}
+- {ko: "_EMO.TXT · 예측 {{u09.by.a.grade}}", en: "_EMO.TXT · predicted {{u09.by.a.grade}}", seen: {ko: "다시 쓰인 것 없음. 되살린 뒤 확인하니 원본과 해시가 같음", en: "None reused. Checked after recovery: the hash equals the original"}, ok: true}
+mistake:
+  wrong: {ko: "“등급이 A이니 원본과 같은 파일이다.”", en: "“The grade is A, so the file equals the original.”"}
+  right: {ko: "등급은 되살리기 전에 클러스터의 상태와 파일의 모양으로 하는 **예측**입니다. 같은지는 되살린 뒤 원본의 해시와 견줘야 압니다. 원본의 해시가 없으면 ‘같다’고 쓰지 않습니다.", en: "The grade is a **prediction** made before recovery, from the state of the clusters and the shape of the file. Whether it is the same shows only when the recovered file is compared with the hash of the original. Without that hash, do not write “the same”."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    q: {ko: "_RIP1.JPG는 클러스터 {{u09.by.b.first}}~{{u09.by.b.last}}번을 썼고, NEWNOTE.TXT는 {{u09.note_first}}~{{u09.note_last}}번을 받았습니다. 겹쳐서 다시 쓰인 클러스터와 그대로 남은 클러스터는 각각 몇 개인가요?", en: "_RIP1.JPG used clusters {{u09.by.b.first}} to {{u09.by.b.last}}; NEWNOTE.TXT was given {{u09.note_first}} to {{u09.note_last}}. How many clusters overlap and were reused, and how many are untouched?"}
+    fields:
+    - {id: reused, ko: "다시 쓰인 클러스터", en: "Reused clusters", unit: {ko: "개", en: "clusters"}, answer: "{{u09.by.b.reused}}", traps: [{value: "{{u09.by.b.reused_sectors}}", say: {ko: "그 값은 엔진이 센 섹터 수입니다. 클러스터 하나가 섹터 {{u09.spc}}개이니 나누세요.", en: "That is the engine's count of sectors. A cluster is {{u09.spc}} sectors, so divide."}}, {value: "{{u09.by.b.reused_less}}", say: {ko: "양 끝을 모두 세야 합니다. {{u09.by.b.first}}번과 {{u09.note_last}}번이 둘 다 들어갑니다.", en: "Count both ends: {{u09.by.b.first}} and {{u09.note_last}} are both included."}}, {value: "{{u09.note_clusters}}", say: {ko: "그 값은 NEWNOTE.TXT가 받은 전체입니다. _RIP1.JPG의 범위와 겹치는 것만 세세요.", en: "That is everything NEWNOTE.TXT was given. Count only what overlaps with _RIP1.JPG."}}]}
+    - {id: left, ko: "그대로 남은 클러스터", en: "Untouched clusters", unit: {ko: "개", en: "clusters"}, answer: "{{u09.by.b.left}}", traps: [{value: "{{u09.by.b.clusters}}", say: {ko: "그 값은 파일 전체입니다. 다시 쓰인 것을 빼세요.", en: "That is the whole file. Subtract the reused ones."}}]}
+    look: {ko: "‘클러스터 2~73번’의 칸에서 {{u09.by.b.first}}번부터 ×가 끝나는 곳까지 세어 보세요.", en: "Under “Clusters 2 to 73” count from {{u09.by.b.first}} to where the × ends."}
+    mark: {block: map}
+    explain: {ko: "{{u09.by.b.first}}~{{u09.note_last}}번이 겹쳐 {{u09.by.b.reused}}개입니다. {{u09.by.b.clusters}} − {{u09.by.b.reused}} = {{u09.by.b.left}}개가 남았습니다.", en: "{{u09.by.b.first}} to {{u09.note_last}} overlap: {{u09.by.b.reused}} clusters. {{u09.by.b.clusters}} − {{u09.by.b.reused}} = {{u09.by.b.left}} are left."}
+  - id: a2
+    type: numbers
+    q: {ko: "_ECRET.PDF는 {{u09.by.c.size|n}}바이트입니다. 클러스터가 {{u09.room|n}}바이트일 때 몇 개를 썼고, NEWNOTE.TXT({{u09.note_first}}~{{u09.note_last}}번)가 그 가운데 몇 개를 다시 썼나요? 시작 클러스터는 {{u09.by.c.first}}번입니다.", en: "_ECRET.PDF has {{u09.by.c.size|n}} bytes. With clusters of {{u09.room|n}} bytes, how many did it use, and how many of them did NEWNOTE.TXT ({{u09.note_first}} to {{u09.note_last}}) reuse? Its first cluster is {{u09.by.c.first}}."}
+    fields:
+    - {id: used, ko: "쓴 클러스터", en: "Clusters used", unit: {ko: "개", en: "clusters"}, answer: "{{u09.by.c.clusters}}", traps: [{value: "{{u09.by.c.less}}", say: {ko: "나머지가 있으면 클러스터가 하나 더 필요합니다. 올림하세요.", en: "If there is a remainder, one more cluster is needed. Round up."}}, {value: "{{u09.by.c.sectors}}", say: {ko: "그 값은 512바이트 섹터의 수입니다. 클러스터는 {{u09.room|n}}바이트입니다.", en: "That is the number of 512-byte sectors. A cluster is {{u09.room|n}} bytes."}}]}
+    - {id: reused, ko: "다시 쓰인 클러스터", en: "Reused clusters", unit: {ko: "개", en: "clusters"}, answer: "{{u09.by.c.reused}}", traps: [{value: "{{u09.note_clusters}}", say: {ko: "그 값은 NEWNOTE.TXT가 받은 전체입니다. _ECRET.PDF와 겹치는 것만 세세요.", en: "That is everything NEWNOTE.TXT was given. Count only what overlaps with _ECRET.PDF."}}]}
+    look: {ko: "크기를 {{u09.room|n}}으로 나눠 올림하면 쓴 클러스터입니다. {{u09.by.c.first}}번부터 그만큼 세어 NEWNOTE.TXT의 범위와 견주세요.", en: "The size divided by {{u09.room|n}}, rounded up, gives the clusters used. Count that many from {{u09.by.c.first}} and compare with the range of NEWNOTE.TXT."}
+    mark: {block: files, field: c}
+    explain: {ko: "{{u09.by.c.size|n}} ÷ {{u09.room|n}}을 올림하면 {{u09.by.c.clusters}}개, 곧 {{u09.by.c.first}}~{{u09.by.c.last}}번입니다. 모두 NEWNOTE.TXT의 범위 안이라 {{u09.by.c.reused}}개 전부가 다시 쓰였습니다.", en: "{{u09.by.c.size|n}} ÷ {{u09.room|n}} rounded up is {{u09.by.c.clusters}}: clusters {{u09.by.c.first}} to {{u09.by.c.last}}. All lie in the range of NEWNOTE.TXT, so all {{u09.by.c.reused}} were reused."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "세 파일이 모두 삭제돼 있는데 결과가 서로 다른 까닭은 무엇인가요?", en: "All three files are deleted, yet the results differ. Why?"}
+    options:
+    - {id: k1, ko: "새 파일이 받은 클러스터가 파일마다 다르게 겹쳤다", en: "The clusters given to the new file overlap each of them differently"}
+    - {id: k2, ko: "PDF, JPG, TXT는 지우는 방법이 다르다", en: "PDF, JPG and TXT are deleted in different ways"}
+    - {id: k3, ko: "큰 파일일수록 잘 남는다", en: "Larger files survive better"}
+    - {id: k4, ko: "지운 사람이 파일마다 달랐다", en: "Different people deleted them"}
+    answer: k1
+    look: {ko: "‘지운 세 파일’ 표에서 다시 쓰임 칸과 NEWNOTE.TXT의 범위를 견줘 보세요.", en: "Compare the column “Reused” in the table with the range of NEWNOTE.TXT."}
+    mark: {block: files}
+    explain: {ko: "NEWNOTE.TXT가 {{u09.note_first}}~{{u09.note_last}}번을 받아 _ECRET.PDF 전부와 _RIP1.JPG의 앞부분을 덮었고, _EMO.TXT의 자리에는 닿지 않았습니다. 지운 순서나 시각은 이 이미지만으로 알 수 없습니다.", en: "NEWNOTE.TXT was given {{u09.note_first}} to {{u09.note_last}}: all of _ECRET.PDF and the start of _RIP1.JPG, but not the place of _EMO.TXT. The order and the times of the deletions cannot be told from this image."}
+  - id: b2
+    type: choice
+    q: {ko: "다른 사건에서 A등급 파일을 되살렸고, 잘 열립니다. 원본의 해시는 받지 못했습니다. 어떻게 적어야 할까요?", en: "In another case you recovered a grade A file and it opens. You were not given the hash of the original. What do you write?"}
+    options:
+    - {id: k1, ko: "원본과 같은 파일을 되살렸다", en: "A file equal to the original was recovered"}
+    - {id: k2, ko: "A등급이므로 해시를 확인할 필요가 없다", en: "With grade A there is no need for a hash"}
+    - {id: k3, ko: "되살릴 수 없었다", en: "It could not be recovered"}
+    - {id: k4, ko: "되살린 파일이 열린다. 다시 쓰인 클러스터는 없었다. 원본과 같은지는 견줄 해시가 없어 확인하지 못했다", en: "The recovered file opens and none of its clusters were reused. Whether it equals the original could not be checked, as there is no hash to compare with"}
+    answer: k4
+    look: {ko: "‘흔한 실수’에서 등급이 언제, 무엇으로 정해지는지 다시 읽어 보세요.", en: "Read again under “A common mistake” when and from what the grade is made."}
+    mark: {block: mistake}
+    explain: {ko: "본 것(열린다, 다시 쓰이지 않았다)과 확인하지 못한 것(원본과 같은가)을 나눠 적습니다. 등급은 예측이고 해시 확인을 대신하지 않습니다.", en: "Keep apart what was seen (it opens, nothing was reused) and what was not checked (whether it equals the original). A grade is a prediction and does not replace the hash."}
+say: {ko: "세 파일의 결과가 다른 까닭을 클러스터 번호로 설명해 보세요.", en: "Explain with cluster numbers why the three results differ."}
+bridge:
+  learned: {ko: "다시 쓰인 클러스터로 결과의 차이를 설명하고, 예측과 해시 확인을 나눴습니다.", en: "You explained the results by the reused clusters and kept prediction and hash check apart."}
+  next: {ko: "덮이지 않았는데도 되살린 파일이 원본과 다를 수 있을까요?", en: "Can a recovered file differ from the original although nothing was overwritten?"}
+links: [c-deletion, v-fat-delete, p-deleted-overwrite]
+sources:
+- {title: "Microsoft: FAT32 File System Specification 1.03", url: "https://download.microsoft.com/download/1/6/1/161ba512-40e2-4cc9-843a-923143f3456c/fatgen103.doc", says: {ko: "FAT의 칸이 0이면 비어 있는 클러스터", en: "A FAT field of 0 marks a free cluster"}}
+- {title: "Linux kernel: sysfs-block (discard_zeroes_data)", url: "https://www.kernel.org/doc/Documentation/ABI/stable/sysfs-block", says: {ko: "discard(TRIM) 뒤의 동작에 기대지 않는다", en: "Not to rely on any behaviour of discards (TRIM)"}}
