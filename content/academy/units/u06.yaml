@@ -1,0 +1,136 @@
+id: u06
+rev: 1
+question: {ko: "파일을 지울 때 어떤 바이트가 바뀌는가?", en: "Which bytes change when a file is deleted?"}
+task: {ko: "지우기 전과 뒤의 이미지를 바이트로 견주고, 긴 이름이 남는 경우와 사라지는 경우를 봅니다.", en: "Compare an image byte by byte before and after a deletion, and see when a long name stays and when it goes."}
+outcome: {ko: "FAT에서 삭제가 바꾸는 것과 바꾸지 않는 것을 바이트로 짚을 수 있습니다.", en: "You can point at the bytes that a deletion on FAT changes, and at those it leaves."}
+why:
+  ko: "05단원에서 이름과 내용이 다른 자리에 있는 것을 봤습니다. 삭제가 어느 자리를 바꾸는지 알면, 무엇이 남고 무엇을 추정해야 하는지 알 수 있습니다."
+  en: "In unit 05 you saw that name and content are in different places. Knowing which of them a deletion changes tells you what is left and what has to be inferred."
+predict:
+  q: {ko: "{{u06.size|n}}바이트 사진을 지웠습니다. 이미지에서 바뀐 바이트는 몇 개쯤일까요?", en: "A photo of {{u06.size|n}} bytes was deleted. About how many bytes of the image changed?"}
+  options:
+  - {id: p1, ko: "{{u06.size|n}}개쯤", en: "About {{u06.size|n}}"}
+  - {id: p2, ko: "100개 이하", en: "100 or fewer"}
+  - {id: p3, ko: "하나도 바뀌지 않는다", en: "None"}
+observe:
+- id: delete
+  type: tabs
+  title: {ko: "PHOTO1.JPG를 지우기 전과 뒤", en: "PHOTO1.JPG before and after the deletion"}
+  does: {ko: "①과 ②, ③과 ④를 견주세요. 같은 자리를 지우기 전과 뒤에 읽은 것입니다.", en: "Compare ① with ② and ③ with ④: the same place, read before and after."}
+  tabs:
+  - {src: u06.was, focus: mark, title: {ko: "① 항목, 지우기 전", en: "① Entry, before"}, note: {ko: "이름의 첫 바이트는 `50`, 글자 P입니다. 시작 클러스터는 {{u06.first}}, 크기는 {{u06.size|n}}바이트입니다.", en: "The first byte of the name is `50`, the letter P. The first cluster is {{u06.first}}, the size {{u06.size|n}} bytes."}}
+  - {src: u06.now, focus: mark, title: {ko: "② 항목, 지운 뒤", en: "② Entry, after"}, note: {ko: "바뀐 것은 첫 바이트 하나입니다. `E5`는 ‘이 항목은 비었다’는 표시입니다. 시작 클러스터와 크기는 그대로입니다. 시각도 바뀌지 않아, **언제 지웠는지는 남지 않습니다.**", en: "Only the first byte changed. `E5` marks the entry as free. First cluster and size are as before. No time changed either, so **when it was deleted is not recorded.**"}}
+  - {src: u06.fat_was, focus: c10, title: {ko: "③ FAT, 지우기 전", en: "③ FAT, before"}, note: {ko: "{{u06.first}}번 칸은 11, 11번은 12를 가리킵니다. 이렇게 {{u06.last}}번까지 {{u06.clusters}}개가 이어집니다. 여기 보이는 것은 앞의 여덟 칸입니다.", en: "Field {{u06.first}} points to 11, field 11 to 12, and so on up to {{u06.last}}: {{u06.clusters}} clusters. The first eight fields are shown."}}
+  - {src: u06.fat_now, focus: c10, title: {ko: "④ FAT, 지운 뒤", en: "④ FAT, after"}, note: {ko: "칸이 모두 `0000`이 됐습니다. **다음 클러스터가 어디였는지**가 사라졌습니다. FAT 표는 두 벌이라 같은 자리가 한 번 더 바뀝니다. 이미지 전체에서 바뀐 바이트는 {{u06.changed}}개이고, 사진의 내용은 그대로입니다.", en: "All fields are `0000`. **Which cluster came next** is gone. The FAT is kept twice, so the same change happens once more. In the whole image {{u06.changed}} bytes changed, and the content of the photo stayed as it was."}}
+- id: names
+  type: tabs
+  title: {ko: "같은 FAT32 카드에서 지운 두 파일의 이름", en: "The names of two files deleted on one FAT32 card"}
+  does: {ko: "디렉터리를 32바이트 칸으로 나눠 읽은 것입니다. 첫 바이트가 E5인 칸이 몇 개 이어지는지 보세요.", en: "The directory read in slots of 32 bytes. See how many slots with a first byte of E5 follow each other."}
+  tabs:
+  - type: table
+    src: u06.pics
+    title: {ko: "① 사진: 긴 이름이 남음", en: "① Photo: the long name is left"}
+    cols: &slots
+    - {key: n, ko: "칸", en: "Slot", num: true}
+    - {key: first, ko: "첫 바이트", en: "First byte", mono: true}
+    - {key: kind, ko: "무엇을 적은 칸", en: "What it holds"}
+    - {key: text, ko: "읽은 글자", en: "Text read", mono: true}
+    note: {ko: "FAT는 긴 이름을 13글자씩 나눠 짧은 이름 **앞의 칸**에 적습니다. 3~5번 칸이 지운 사진입니다. 긴 이름 칸은 표시만 E5로 바뀌고 글자는 다른 자리에 있어, `family picnic 2024.jpg`가 첫 글자까지 읽힙니다.", en: "FAT writes a long name in pieces of 13 characters into the slots **before** the short name. Slots 3 to 5 are the deleted photo. In those slots only the mark became E5; the letters are elsewhere in the slot, so `family picnic 2024.jpg` can be read with its first letter."}
+  - type: table
+    src: u06.roots
+    title: {ko: "② 문서: 긴 이름이 사라짐", en: "② Document: the long name is gone"}
+    cols: *slots
+    note: {ko: "8번 칸이 지운 문서입니다. 그 앞의 6~7번 칸은 나중에 저장한 `new memo.txt`가 다시 썼습니다. 긴 이름의 조각이 없어지고 짧은 이름 `_AXRET~1.PDF`만 남았습니다. 첫 글자는 읽을 수 없습니다.", en: "Slot 8 is the deleted document. The slots before it, 6 and 7, were used again by `new memo.txt`, saved later. The pieces of the long name are gone; only the short name `_AXRET~1.PDF` is left, without its first letter."}
+- id: exfat
+  type: more
+  title: {ko: "더 알아보기: exFAT는 어떻게 다른가", en: "More: how exFAT differs"}
+  body:
+    ko: |
+      exFAT는 이름이 비슷하지만 다른 구조입니다. 이 단원의 바이트 자리를 그대로 쓸 수 없습니다.
+
+      - 빈 클러스터를 FAT가 아니라 **할당 비트맵(Allocation Bitmap)**에 적습니다.
+      - 이어서 저장한 파일은 FAT의 칸을 쓰지 않는다는 표시(NoFatChain)를 둡니다. 그런 파일은 시작 클러스터와 길이만으로 자리를 압니다.
+      - 디렉터리 항목은 첫 바이트의 한 비트(InUse)로 쓰는 중인지 표시합니다. `E5`를 쓰지 않습니다.
+
+      이 과정에는 exFAT 표본이 없어 바이트로 확인하지 않았습니다.
+    en: |
+      exFAT has a similar name but another structure. The byte positions of this unit do not apply.
+
+      - Free clusters are recorded in an **Allocation Bitmap**, not in the FAT.
+      - A file stored in one piece carries a flag (NoFatChain) that its FAT fields are not used. First cluster and length are enough to find it.
+      - One bit of the first byte of a directory entry (InUse) says whether it is in use. `E5` is not used.
+
+      This course has no exFAT sample, so none of this was checked in bytes here.
+tools:
+- {route: /edu/visual/v-fat-delete, ko: "Visual Lab: FAT 실험실", en: "Visual Lab: FAT lab", does: {ko: "파일을 만들고 지우면서 항목과 FAT의 칸이 어떻게 바뀌는지 봅니다. 클러스터 32개로 줄인 시뮬레이션입니다.", en: "Create and delete files and watch the entry and the FAT fields change. A simulation reduced to 32 clusters."}}
+- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "지운 파일의 이름과 등급을 보여 줍니다. ‘원래 경로’에서 두 이름이 어떻게 다른지 견주세요.", en: "Shows names and grades of deleted files. Compare the two names under “Original path”."}}
+lab: lab-fat32-lfn
+compare:
+- {ko: "바뀐 바이트", en: "Bytes that changed", seen: {ko: "{{u06.changed}}개. 항목의 첫 바이트와 FAT 두 벌의 칸", en: "{{u06.changed}}: the first byte of the entry and the fields in both FATs"}, ok: true}
+- {ko: "바뀌지 않은 것", en: "What did not change", seen: {ko: "시작 클러스터, 크기, 시각, 사진의 내용 {{u06.size|n}}바이트", en: "First cluster, size, times, and the {{u06.size|n}} bytes of the photo"}, ok: true}
+- {ko: "사라진 것", en: "What is gone", seen: {ko: "짧은 이름의 첫 글자, 다음 클러스터의 번호", en: "The first letter of the short name and the numbers of the next clusters"}, ok: false}
+mistake:
+  wrong: {ko: "“이름이 온전히 나오는 파일이 더 잘 복구된다.”", en: "“A file whose name is whole is recovered better.”"}
+  right: {ko: "이름은 디렉터리의 칸이 다시 쓰였는지에 달렸고, 내용은 클러스터가 다시 쓰였는지에 달렸습니다. 이 카드의 두 파일은 이름은 다르게 남았지만 내용은 둘 다 온전합니다.", en: "The name depends on whether the directory slots were reused, the content on whether the clusters were. On this card the two names survived differently, yet both contents are complete."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: multi
+    q: {ko: "PHOTO1.JPG를 지우면서 바뀐 것을 모두 고르세요.", en: "Choose everything that changed when PHOTO1.JPG was deleted."}
+    options:
+    - {id: k1, ko: "항목의 시작 클러스터", en: "The first cluster in the entry"}
+    - {id: k2, ko: "항목의 첫 바이트", en: "The first byte of the entry"}
+    - {id: k3, ko: "사진의 내용", en: "The content of the photo"}
+    - {id: k4, ko: "FAT의 {{u06.first}}~{{u06.last}}번 칸", en: "Fields {{u06.first}} to {{u06.last}} of the FAT"}
+    answer: [k2, k4]
+    look: {ko: "‘PHOTO1.JPG를 지우기 전과 뒤’에서 빨간 칸이 어디에 있는지 ②와 ④를 다시 보세요.", en: "Look at ② and ④ under “PHOTO1.JPG before and after the deletion” again: where are the red bytes?"}
+    mark: {block: delete}
+    explain: {ko: "항목의 첫 바이트가 E5로, FAT의 칸이 0000으로 바뀌었습니다. 시작 클러스터와 내용은 그대로라서 되살릴 길이 남습니다.", en: "The first byte became E5 and the FAT fields 0000. First cluster and content stayed, which is why recovery is possible."}
+  - id: a2
+    type: multi
+    material: {block: tax, src: u06.tax, title: {ko: "지운 문서 _AXRET~1.PDF의 항목", en: "The entry of the deleted document _AXRET~1.PDF"}}
+    q: {ko: "다른 파일의 항목입니다. 이 항목에서 지금도 읽을 수 있는 것을 모두 고르세요.", en: "The entry of another file. Choose everything that can still be read in it."}
+    options:
+    - {id: k1, ko: "파일 크기 {{u06.tax.size|n}}바이트", en: "The file size, {{u06.tax.size|n}} bytes"}
+    - {id: k2, ko: "이름의 첫 글자", en: "The first letter of the name"}
+    - {id: k3, ko: "지운 시각", en: "The time of deletion"}
+    - {id: k4, ko: "시작 클러스터 {{u06.tax.first}}", en: "The first cluster, {{u06.tax.first}}"}
+    answer: [k1, k4]
+    look: {ko: "고른 것마다 그 값을 적은 칸을 항목에서 찾아 누르세요. 없는 칸이 두 개 있습니다.", en: "For each choice find the field in the entry and press it. Two of them have no field."}
+    mark: {block: tax, field: first}
+    explain: {ko: "크기와 시작 클러스터는 남았습니다. 첫 글자 자리는 {{u06.tax.mark}}로 바뀌었고, FAT에는 지운 시각을 적는 칸이 없습니다.", en: "Size and first cluster are left. The place of the first letter became {{u06.tax.mark}}, and FAT has no field for the time of deletion."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "같은 카드에서 지웠는데 사진은 온전한 이름이, 문서는 _AXRET~1.PDF만 남았습니다. 까닭은 무엇인가요?", en: "Both were deleted on the same card, yet the photo kept its whole name and the document only _AXRET~1.PDF. Why?"}
+    options:
+    - {id: k1, ko: "PDF는 긴 이름을 쓸 수 없다", en: "A PDF cannot have a long name"}
+    - {id: k2, ko: "문서를 더 오래전에 지웠다", en: "The document was deleted longer ago"}
+    - {id: k3, ko: "문서의 긴 이름이 있던 칸을 새 파일이 다시 썼다", en: "A new file used the slots that held the long name of the document"}
+    - {id: k4, ko: "문서의 내용이 깨졌다", en: "The content of the document is damaged"}
+    answer: k3
+    look: {ko: "‘② 문서: 긴 이름이 사라짐’에서 8번 칸 바로 앞의 칸에 지금 무엇이 적혀 있는지 보세요.", en: "Under “② Document: the long name is gone”, see what is now in the slots right before slot 8."}
+    mark: {block: names}
+    explain: {ko: "6~7번 칸에 new memo.txt의 긴 이름과 짧은 이름이 있습니다. 문서의 긴 이름은 거기에 있다가 덮였습니다. 언제 지웠는지는 이 칸들로 알 수 없습니다.", en: "Slots 6 and 7 hold the long and the short name of new memo.txt. The long name of the document was there and was overwritten. When it was deleted these slots do not tell."}
+  - id: b2
+    type: choice
+    q: {ko: "지운 사진의 이름이 첫 글자까지 온전히 읽힙니다. 이것으로 말할 수 있는 것은 무엇인가요?", en: "The name of the deleted photo can be read in full. What does that tell you?"}
+    options:
+    - {id: k1, ko: "긴 이름이 있던 칸이 아직 다시 쓰이지 않았다. 내용은 따로 확인해야 한다", en: "The slots with the long name were not used again. The content has to be checked separately"}
+    - {id: k2, ko: "사진의 내용도 온전하다", en: "The content of the photo is complete as well"}
+    - {id: k3, ko: "사진을 방금 지웠다", en: "The photo was deleted just now"}
+    - {id: k4, ko: "사진은 사실 지워지지 않았다", en: "The photo was not really deleted"}
+    answer: k1
+    look: {ko: "‘흔한 실수’에서 이름과 내용이 각각 무엇에 달렸는지 다시 읽어 보세요.", en: "Read again under “A common mistake” what the name depends on and what the content depends on."}
+    mark: {block: mistake}
+    explain: {ko: "이름은 디렉터리의 칸에, 내용은 클러스터에 있습니다. 한쪽이 남았다고 다른 쪽도 남았다고 말할 수 없습니다.", en: "The name is in the slots of the directory, the content in clusters. That one is left does not tell whether the other is."}
+say: {ko: "삭제가 바꾼 바이트 하나와 바꾸지 않은 값 하나를 자리와 함께 적어 보세요.", en: "Write one byte that the deletion changed and one value that it did not, with their places."}
+bridge:
+  learned: {ko: "FAT의 삭제가 이름의 첫 바이트와 FAT의 칸만 바꾸는 것을 확인했습니다.", en: "You confirmed that a deletion on FAT changes only the first byte of the name and the FAT fields."}
+  next: {ko: "NTFS는 이름과 자리를 어디에 적을까요? 작은 파일의 내용은 어디에 있을까요?", en: "Where does NTFS keep the name and the location, and where is the content of a small file?"}
+links: [c-fat, c-deletion, v-fat-delete, p-long-names]
+sources:
+- {title: "Microsoft: FAT32 File System Specification 1.03", url: "https://download.microsoft.com/download/1/6/1/161ba512-40e2-4cc9-843a-923143f3456c/fatgen103.doc", says: {ko: "E5 표시, 긴 이름을 나눠 적는 칸(속성 0F)", en: "The mark E5, and the slots that hold a long name (attribute 0F)"}}
+- {title: "Microsoft: exFAT file system specification", url: "https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification", says: {ko: "할당 비트맵, NoFatChain, InUse", en: "Allocation Bitmap, NoFatChain, InUse"}}
