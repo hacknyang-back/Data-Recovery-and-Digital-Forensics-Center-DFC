@@ -57,7 +57,11 @@ LD_LIBRARY_PATH="$PWD/tools/root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD
 PERL5LIB="$PWD/tools/root/usr/share/perl5" ./scripts/test.sh
 ```
 
-합성 표본만으로 시험해야 한다면 `PYTEST_ADDOPTS="--deselect=tests/test_artifacts.py::test_journal_matches_journalctl"`을 시험 명령에 추가하세요. 이 시험은 읽을 수 있는 호스트의 보관 저널이 있으면 해당 파일을 엽니다. 공개 표본을 제외하려면 `DFC_DATASETS_DIR`에 빈 임시 디렉터리를 지정하세요.
+기본 시험은 임시 자료 폴더와 합성 표본을 사용합니다. 호스트 저널을 탐색하지 않으며, 기존 `data/datasets`와 앱의 `DFC_DATASETS_DIR`도 사용하지 않습니다. 교재는 현재 저장소의 `content`에서 읽습니다.
+
+- `systemd-journal-remote`가 `PATH` 또는 `/usr/lib/systemd`에 있고 `journalctl`이 있으면 임시 저널 700행의 시각과 메시지를 대조합니다.
+- 보관 저널 대조 시험은 pytest에 `--host-journal=FILE`을 명시할 때만 실행합니다. 허가받은 `system@…journal` 일반 파일 하나를 지정하세요. 실시간 저널, 와일드카드와 심볼릭 링크는 허용하지 않습니다.
+- 공개 표본 시험을 추가하려면 `DFC_TEST_DATASETS_DIR`에 준비한 표본 폴더의 절대 경로를 지정하세요. Linux CI는 내려받아 해시를 검증한 공개 표본 폴더를 일반 계정 시험에만 지정합니다.
 
 `scripts/test.sh`의 브라우저 시험은 Playwright와 Chromium이 있을 때만 돌고, 없으면 건너뜁니다. DFC를 쓰는 데는 필요하지 않습니다.
 

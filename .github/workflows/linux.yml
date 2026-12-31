@@ -61,6 +61,8 @@ jobs:
           PY
           (cd ../data/datasets && sha256sum * | sort -k2 > "$RUNNER_TEMP/samples")
       - name: 전체 시험 (일반 계정)
+        env:
+          DFC_TEST_DATASETS_DIR: ${{ github.workspace }}/data/datasets
         run: ./scripts/test.sh
       - name: root가 필요한 시험 (루프 장치, 다른 계정)
         if: always()
