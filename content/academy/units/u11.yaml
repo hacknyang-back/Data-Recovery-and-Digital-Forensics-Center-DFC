@@ -55,7 +55,7 @@ practice: {job: image, ko: "훈련 이미지를 복제하면 직접 실습으로
 compare:
 - {ko: "크기", en: "Size", seen: {ko: "원본 {{u11.size|n}}, 복제본 {{u11.copy_size|n}}바이트. 같음", en: "Original {{u11.size|n}}, copy {{u11.copy_size|n}} bytes: the same"}, ok: true}
 - {ko: "모두 읽었나", en: "Everything read?", seen: {ko: "아니요. {{u11.places}}곳, 섹터 {{u11.sectors}}개를 읽지 못함", en: "No: {{u11.places}} areas, {{u11.sectors}} sectors could not be read"}, ok: false}
-- {ko: "해시", en: "Hash", seen: {ko: "이 표본에서는 우연히 같음. 읽지 못한 자리가 원본에서도 0이었기 때문", en: "The same in this sample, by chance: the unread places were zeros in the original too"}, ok: true}
+- {ko: "해시", en: "Hash", seen: {ko: "이 표본에서는 같음. 읽지 못한 자리가 원본에서도 0이었던 것은 우리가 표본을 만들어서 아는 사실", en: "The same in this sample. That the unread places were zero in the original too is known only because we made the sample"}, ok: true}
 mistake:
   wrong: {ko: "“복제가 끝났고 크기가 같으니 빠짐없이 복제했다.”", en: "“The copy finished and has the same size, so nothing is missing.”"}
   right: {ko: "크기는 읽지 못한 자리까지 포함한 값입니다. 빠진 곳은 맵에서 확인하고, 보고서에 몇 곳의 몇 섹터를 읽지 못했는지 적습니다. 진짜 망가진 디스크에서는 견줄 원본의 해시도 얻지 못하는 경우가 많습니다.", en: "The size includes the places that were not read. Check the map for them and state in the report how many areas and sectors are missing. With a really damaged disk there is often no hash of the original to compare with."}
@@ -84,7 +84,7 @@ checks:
   variants:
   - id: b1
     type: choice
-    q: {ko: "복제본의 LBA {{u11.one.lba|n}}은 모두 0이고, 맵에는 읽지 못한 구간으로 적혀 있습니다. 원본의 이 자리에 대해 말할 수 있는 것은 무엇인가요?", en: "LBA {{u11.one.lba|n}} of the copy is all zeros, and the map lists it as unread. What can you say about this place in the original?"}
+    q: {ko: "실제 사건이라 원본의 해시도, 만든 사람의 기록도 없습니다. 복제본의 LBA {{u11.one.lba|n}}은 모두 0이고, 맵에는 읽지 못한 구간으로 적혀 있습니다. 복제본과 맵만으로 원본의 이 자리에 대해 말할 수 있는 것은 무엇인가요?", en: "In a real case there is neither a hash of the original nor a note of how it was made. LBA {{u11.one.lba|n}} of the copy is all zeros, and the map lists it as unread. From the copy and the map alone, what can you say about this place in the original?"}
     options:
     - {id: k1, ko: "원본도 0이었다", en: "It was zero in the original too"}
     - {id: k2, ko: "누군가 0으로 지웠다", en: "Somebody wiped it with zeros"}
@@ -93,7 +93,7 @@ checks:
     answer: k4
     look: {ko: "‘복제본의 두 자리’에서 ①의 0은 누가 적은 값인가요?", en: "Under “Two places in the copy”: who wrote the zeros of ①?"}
     mark: {block: zeros}
-    explain: {ko: "이 0은 이미저가 채운 값입니다. 읽지 못했으므로 ‘0이었다’도 ‘자료가 없었다’도 말할 수 없습니다.", en: "These zeros were filled in by the imager. Since the place was not read, neither “it was zero” nor “there was no data” can be said."}
+    explain: {ko: "이 0은 이미저가 채운 값입니다. 읽지 못했으므로 ‘0이었다’도 ‘자료가 없었다’도 말할 수 없습니다. 우리 표본에서 답을 아는 것은 표본을 직접 만들었기 때문입니다.", en: "These zeros were filled in by the imager. Since the place was not read, neither “it was zero” nor “there was no data” can be said. We know the answer for our sample only because we made it."}
   - id: b2
     type: choice
     q: {ko: "동료가 “복제본이 원본과 크기가 같으니 다 읽었다”고 합니다. 무엇을 확인해 달라고 해야 할까요?", en: "A colleague says: “The copy has the size of the original, so everything was read.” What do you ask them to check?"}

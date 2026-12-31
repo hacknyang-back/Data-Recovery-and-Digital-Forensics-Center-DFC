@@ -75,6 +75,22 @@ def test_the_lessons_show_what_the_samples_hold():
     assert observe.check() == []
 
 
+def test_the_bytes_a_lesson_writes_out_are_in_the_samples():
+    """`FF D8 FF` in a text is typed by the author: it has to occur in what was read (or be the start of a value that was)."""
+    seen = json.dumps(O).lower().replace(" ", "")
+    for uid in academy.course()[1]:
+        text = (academy.DIR / "units" / f"{uid}.yaml").read_text(encoding="utf-8")
+        for b in set(re.findall(r"`([0-9A-F]{2}(?: [0-9A-F]{2})+)`", text)):
+            assert b.lower().replace(" ", "") in seen, (uid, b)
+
+
+def test_ext4_samples_do_not_depend_on_the_version_of_the_tool():
+    """e2fsprogs 1.47 adds features by default that move inodes and blocks; the lessons name those numbers."""
+    from dfc.labfactory import multifs
+    assert multifs.EXT4_FEATURES.startswith("none,") and "orphan" not in multifs.EXT4_FEATURES
+    assert (O["u08"]["ino"], O["u08"]["block"], O["u08"]["chart"]["ino"]) == (16, 316, 17)
+
+
 def test_a_changed_value_is_noticed():
     other = json.loads(json.dumps(O))
     other["u04"]["entry"]["fields"][2]["value"] = 1

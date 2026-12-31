@@ -1884,6 +1884,11 @@
   }
  },
  "u06": {
+  "slots": {
+   "photo": "3~5",
+   "tax": 8,
+   "memo": "6~7"
+  },
   "was": {
    "offset": 1111584,
    "hex": "50484f544f3120204a50472000004b20215a215a00004b20215a0a003b680000",
@@ -2747,7 +2752,9 @@
    },
    "in_part": 14688256,
    "room": 40960,
-   "swapped": 526
+   "swapped": 526,
+   "lcn_bytes": "02 0E",
+   "lcn_hex": "0x0E02"
   },
   "contract": {
    "piece": {
@@ -2827,7 +2834,9 @@
    },
    "in_part": 14761984,
    "room": 8192,
-   "swapped": 5134
+   "swapped": 5134,
+   "lcn_bytes": "14 0E",
+   "lcn_hex": "0x0E14"
   },
   "cs": 4096,
   "files": {
@@ -4522,6 +4531,13 @@
   }
  },
  "u13": {
+  "lines": {
+   "last_failed": 6,
+   "ok": 7,
+   "sudo": 9,
+   "user": 10,
+   "enable": 11
+  },
   "log": [
    {
     "n": 1,
@@ -4846,7 +4862,7 @@
      "en": "sent by the PC"
     },
     "what": "DNS intranet.corp.example",
-    "body": 0,
+    "body": null,
     "agent": ""
    },
    {
@@ -4885,7 +4901,7 @@
      "en": "sent by the PC"
     },
     "what": "DNS files.exfil-drop.example",
-    "body": 0,
+    "body": null,
     "agent": ""
    },
    {
@@ -4952,7 +4968,7 @@
      "en": "sent by the PC"
     },
     "what": "DNS intranet.corp.example",
-    "body": 0,
+    "body": null,
     "agent": ""
    },
    {
@@ -4965,7 +4981,7 @@
      "en": "sent by the PC"
     },
     "what": "DNS files.exfil-drop.example",
-    "body": 0,
+    "body": null,
     "agent": ""
    }
   ],
@@ -5003,6 +5019,10 @@
     },
     "size": 6157,
     "start": "25 50 44 46",
+    "rest": {
+     "ko": "문서의 내용",
+     "en": "the document"
+    },
     "sha256": "a61a47e6656164597e343fabcacc91a012ad40530cbd6164e43836de103fae74"
    },
    {
@@ -5013,6 +5033,10 @@
     },
     "size": 68,
     "start": "50 4B 03 04",
+    "rest": {
+     "ko": "64바이트가 모두 0",
+     "en": "64 bytes, all 0"
+    },
     "sha256": "7890943cdac899a13518cbfe972ac5bdddeee5517adea7567541a24b3b73fcd1"
    }
   ]

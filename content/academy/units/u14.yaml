@@ -93,7 +93,7 @@ checks:
   - id: a2
     type: multi
     material: {block: shell, as: table, src: u14.shell, title: {ko: "같은 Linux PC의 .bash_history", en: ".bash_history of the same Linux PC"}, cols: [{key: n, ko: "줄", en: "Line", num: true}, {key: text, ko: "적힌 글자", en: "Text", mono: true}]}
-    q: {ko: "Linux PC의 Firefox 기록(③)과 위의 셸 기록에서 확인되는 것을 모두 고르세요.", en: "Choose everything that the Firefox history (③) and the shell history above confirm on the Linux PC."}
+    q: {ko: "Linux PC의 Firefox 기록(③)과 아래의 셸 기록에서 확인되는 것을 모두 고르세요.", en: "Choose everything that the Firefox history (③) and the shell history below confirm on the Linux PC."}
     options:
     - {id: k1, ko: "paste.example.net의 글을 끝까지 읽었다", en: "The text on paste.example.net was read to the end"}
     - {id: k2, ko: "paste.example.net/raw/9f8e7d 주소를 연 기록이 있다", en: "There is a record of opening paste.example.net/raw/9f8e7d"}

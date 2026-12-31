@@ -35,12 +35,12 @@ observe:
     - {key: first, ko: "첫 바이트", en: "First byte", mono: true}
     - {key: kind, ko: "무엇을 적은 칸", en: "What it holds"}
     - {key: text, ko: "읽은 글자", en: "Text read", mono: true}
-    note: {ko: "FAT는 긴 이름을 13글자씩 나눠 짧은 이름 **앞의 칸**에 적습니다. 3~5번 칸이 지운 사진입니다. 긴 이름 칸은 표시만 E5로 바뀌고 글자는 다른 자리에 있어, `family picnic 2024.jpg`가 첫 글자까지 읽힙니다.", en: "FAT writes a long name in pieces of 13 characters into the slots **before** the short name. Slots 3 to 5 are the deleted photo. In those slots only the mark became E5; the letters are elsewhere in the slot, so `family picnic 2024.jpg` can be read with its first letter."}
+    note: {ko: "FAT는 긴 이름을 13글자씩 나눠 짧은 이름 **앞의 칸**에 적습니다. {{u06.slots.photo}}번 칸이 지운 사진입니다. 긴 이름 칸은 표시만 E5로 바뀌고 글자는 다른 자리에 있어, `family picnic 2024.jpg`가 첫 글자까지 읽힙니다.", en: "FAT writes a long name in pieces of 13 characters into the slots **before** the short name. Slots {{u06.slots.photo}} are the deleted photo. In those slots only the mark became E5; the letters are elsewhere in the slot, so `family picnic 2024.jpg` can be read with its first letter."}
   - type: table
     src: u06.roots
     title: {ko: "② 문서: 긴 이름이 사라짐", en: "② Document: the long name is gone"}
     cols: *slots
-    note: {ko: "8번 칸이 지운 문서입니다. 그 앞의 6~7번 칸은 나중에 저장한 `new memo.txt`가 다시 썼습니다. 긴 이름의 조각이 없어지고 짧은 이름 `_AXRET~1.PDF`만 남았습니다. 첫 글자는 읽을 수 없습니다.", en: "Slot 8 is the deleted document. The slots before it, 6 and 7, were used again by `new memo.txt`, saved later. The pieces of the long name are gone; only the short name `_AXRET~1.PDF` is left, without its first letter."}
+    note: {ko: "{{u06.slots.tax}}번 칸이 지운 문서입니다. 그 앞의 {{u06.slots.memo}}번 칸은 나중에 저장한 `new memo.txt`가 다시 썼습니다. 긴 이름의 조각이 없어지고 짧은 이름 `_AXRET~1.PDF`만 남았습니다. 첫 글자는 읽을 수 없습니다.", en: "Slot {{u06.slots.tax}} is the deleted document. The slots before it, {{u06.slots.memo}}, were used again by `new memo.txt`, saved later. The pieces of the long name are gone; only the short name `_AXRET~1.PDF` is left, without its first letter."}
 - id: exfat
   type: more
   title: {ko: "더 알아보기: exFAT는 어떻게 다른가", en: "More: how exFAT differs"}
@@ -111,9 +111,9 @@ checks:
     - {id: k3, ko: "문서의 긴 이름이 있던 칸을 새 파일이 다시 썼다", en: "A new file used the slots that held the long name of the document"}
     - {id: k4, ko: "문서의 내용이 깨졌다", en: "The content of the document is damaged"}
     answer: k3
-    look: {ko: "‘② 문서: 긴 이름이 사라짐’에서 8번 칸 바로 앞의 칸에 지금 무엇이 적혀 있는지 보세요.", en: "Under “② Document: the long name is gone”, see what is now in the slots right before slot 8."}
+    look: {ko: "‘② 문서: 긴 이름이 사라짐’에서 {{u06.slots.tax}}번 칸 바로 앞의 칸에 지금 무엇이 적혀 있는지 보세요.", en: "Under “② Document: the long name is gone”, see what is now in the slots right before slot {{u06.slots.tax}}."}
     mark: {block: names}
-    explain: {ko: "6~7번 칸에 new memo.txt의 긴 이름과 짧은 이름이 있습니다. 문서의 긴 이름은 거기에 있다가 덮였습니다. 언제 지웠는지는 이 칸들로 알 수 없습니다.", en: "Slots 6 and 7 hold the long and the short name of new memo.txt. The long name of the document was there and was overwritten. When it was deleted these slots do not tell."}
+    explain: {ko: "{{u06.slots.memo}}번 칸에 new memo.txt의 긴 이름과 짧은 이름이 있습니다. 문서의 긴 이름은 거기에 있다가 덮였습니다. 언제 지웠는지는 이 칸들로 알 수 없습니다.", en: "Slots {{u06.slots.memo}} hold the long and the short name of new memo.txt. The long name of the document was there and was overwritten. When it was deleted these slots do not tell."}
   - id: b2
     type: choice
     q: {ko: "지운 사진의 이름이 첫 글자까지 온전히 읽힙니다. 이것으로 말할 수 있는 것은 무엇인가요?", en: "The name of the deleted photo can be read in full. What does that tell you?"}
@@ -130,7 +130,7 @@ say: {ko: "삭제가 바꾼 바이트 하나와 바꾸지 않은 값 하나를 �
 bridge:
   learned: {ko: "FAT의 삭제가 이름의 첫 바이트와 FAT의 칸만 바꾸는 것을 확인했습니다.", en: "You confirmed that a deletion on FAT changes only the first byte of the name and the FAT fields."}
   next: {ko: "NTFS는 이름과 자리를 어디에 적을까요? 작은 파일의 내용은 어디에 있을까요?", en: "Where does NTFS keep the name and the location, and where is the content of a small file?"}
-links: [c-fat, c-deletion, v-fat-delete, p-long-names]
+links: [c-deletion, v-fat-delete, p-deleted-basic, p-long-names]
 sources:
 - {title: "Microsoft: FAT32 File System Specification 1.03", url: "https://download.microsoft.com/download/1/6/1/161ba512-40e2-4cc9-843a-923143f3456c/fatgen103.doc", says: {ko: "E5 표시, 긴 이름을 나눠 적는 칸(속성 0F)", en: "The mark E5, and the slots that hold a long name (attribute 0F)"}}
 - {title: "Microsoft: exFAT file system specification", url: "https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification", says: {ko: "할당 비트맵, NoFatChain, InUse", en: "Allocation Bitmap, NoFatChain, InUse"}}

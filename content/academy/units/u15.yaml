@@ -38,11 +38,12 @@ observe:
   type: table
   src: u15.pair
   title: {ko: "두 자료에서 꺼낸 내용", en: "The contents taken from both sources"}
-  does: {ko: "USB의 _ESIGN.PDF와 {{u15.reply.n}}번 프레임의 본문입니다. 같은 파일이라면 무엇이 같아야 할까요?", en: "_ESIGN.PDF from the stick and the body of frame {{u15.reply.n}}. If they were the same file, what would have to be equal?"}
+  does: {ko: "USB의 _ESIGN.PDF와 {{u15.reply.n}}번 프레임의 본문입니다. zip은 다른 파일을 담는 그릇이라, 안에 PDF가 들어 있는지도 봐야 합니다.", en: "_ESIGN.PDF from the stick and the body of frame {{u15.reply.n}}. A zip is a container for other files, so also check whether a PDF is inside."}
   cols:
   - {key: what, ko: "내용", en: "Content"}
   - {key: size, ko: "크기", en: "Size", num: true}
   - {key: start, ko: "처음 4바이트", en: "First 4 bytes", mono: true}
+  - {key: rest, ko: "그 뒤", en: "After that"}
   - {key: sha256, ko: "SHA-256", en: "SHA-256", mono: true}
 - id: more
   type: more
@@ -61,7 +62,7 @@ tools:
 compare:
 - {ko: "zip의 방향", en: "Direction of the zip", seen: {ko: "서버 → PC. {{u15.reply.n}}번 프레임, 본문 {{u15.reply.body}}바이트", en: "Server → PC: frame {{u15.reply.n}}, body of {{u15.reply.body}} bytes"}, ok: true}
 - {ko: "PC가 보낸 본문", en: "Bodies sent by the PC", seen: {ko: "이 캡처에는 없음", en: "None in this capture"}, ok: false}
-- {ko: "USB의 PDF와 zip", en: "The PDF on the stick and the zip", seen: {ko: "크기, 첫 바이트, 해시가 모두 다름. 같은 파일이 아님", en: "Size, first bytes and hash all differ: not the same file"}, ok: false}
+- {ko: "USB의 PDF와 zip", en: "The PDF on the stick and the zip", seen: {ko: "해시가 다름. zip의 본문은 {{u15.reply.body}}바이트뿐이고 시작 표시 뒤가 모두 0이라, 안에 PDF가 없음", en: "The hashes differ. The zip is only {{u15.reply.body}} bytes, all zeros after its start mark: no PDF inside"}, ok: false}
 mistake:
   wrong: {ko: "“같은 사건의 자료이고 이름이 design이니 같은 문서다.”", en: "“Both belong to the same case and are called design, so it is the same document.”"}
   right: {ko: "같은 이름은 같은 내용이라는 근거가 아닙니다. 내용은 해시로, 움직인 방향은 프레임으로 확인합니다. 둘 다 이어지지 않으면 ‘이어진다는 근거를 찾지 못했다’고 적습니다.", en: "The same name is no evidence of the same content. Confirm the content by hash and the direction by frame. If neither links them, write that no evidence of a link was found."}
@@ -99,13 +100,13 @@ checks:
     q: {ko: "USB에서 되살린 PDF와 통신의 본문을 견줬습니다. 두 자료로 말할 수 있는 것은 무엇인가요?", en: "You compared the PDF recovered from the stick with the body from the network. What can you say from both?"}
     options:
     - {id: k1, ko: "PDF를 zip으로 압축해 밖으로 보냈다", en: "The PDF was zipped and sent out"}
-    - {id: k2, ko: "두 내용은 같은 파일이 아니고, PC가 받은 것이다. 문서가 다른 길로 나갔는지는 이 자료로 모른다", en: "The two are not the same file, and the PC received the one on the network. Whether the document left by another way is unknown from this"}
+    - {id: k2, ko: "통신의 zip은 PC가 받은 것이고 안에 이 PDF가 없다. 문서가 다른 길로 나갔는지는 이 자료로 모른다", en: "The zip was received by the PC and does not contain this PDF. Whether the document left by another way is unknown from this"}
     - {id: k3, ko: "문서는 절대 유출되지 않았다", en: "The document was certainly not leaked"}
     - {id: k4, ko: "해시가 다르니 둘 가운데 하나는 손상된 파일이다", en: "The hashes differ, so one of the two is damaged"}
     answer: k2
-    look: {ko: "‘두 자료에서 꺼낸 내용’의 크기와 해시, 그리고 {{u15.reply.n}}번 프레임의 방향을 함께 보세요.", en: "Look at size and hash under “The contents taken from both sources” together with the direction of frame {{u15.reply.n}}."}
+    look: {ko: "‘두 자료에서 꺼낸 내용’에서 zip의 크기와 시작 표시 뒤의 내용, 그리고 {{u15.reply.n}}번 프레임의 방향을 함께 보세요.", en: "Look at the size of the zip and what follows its start mark under “The contents taken from both sources”, together with the direction of frame {{u15.reply.n}}."}
     mark: {block: pair, field: net}
-    explain: {ko: "크기, 첫 바이트, 해시가 다르니 같은 파일이 아닙니다. 방향도 받은 쪽입니다. 하지만 이 캡처에 없는 통신과 다른 USB까지 없었다고 말할 수는 없습니다.", en: "Size, first bytes and hash differ, so it is not the same file, and it was received. But other traffic or another stick that are not in this material cannot be ruled out."}
+    explain: {ko: "해시가 다르다는 것만으로는 모자랍니다. PDF를 담은 zip도 해시는 다르기 때문입니다. 이 zip은 {{u15.reply.body}}바이트이고 시작 표시 뒤가 모두 0이라 {{u15.pair.0.size|n}}바이트 PDF가 들어 있지 않습니다. 방향도 받은 쪽입니다. 하지만 이 캡처에 없는 통신과 다른 USB까지 없었다고 말할 수는 없습니다.", en: "A different hash is not enough: a zip that contained the PDF would have another hash as well. This zip is {{u15.reply.body}} bytes, all zeros after its start mark, so the PDF of {{u15.pair.0.size|n}} bytes is not inside. It was also received, not sent. But other traffic or another stick that are not in this material cannot be ruled out."}
   - id: b2
     type: choice
     material: {block: other, as: table, src: u15.other, title: {ko: "같은 호스트가 나오는 두 기록", en: "Two records with the same host"}, cols: [{key: what, ko: "기록", en: "Record"}, {key: utc, ko: "시각 (UTC)", en: "Time (UTC)", mono: true}, {key: address, ko: "주소", en: "Address", mono: true}, {key: by, ko: "프로그램", en: "Program", mono: true}]}
@@ -116,7 +117,7 @@ checks:
     - {id: k3, ko: "말할 수 없다. 두 기록은 아무 관계도 없다", en: "No. The two have nothing to do with each other"}
     - {id: k4, ko: "말할 수 없다. 시각, 경로, 프로그램이 다르고 같은 PC인지도 확인되지 않았다", en: "No. Time, path and program differ, and it is not confirmed to be the same PC"}
     answer: k4
-    look: {ko: "문제 위의 표에서 두 줄의 시각, 주소, 프로그램을 한 칸씩 견주세요.", en: "Compare time, address and program of the two rows above, one by one."}
+    look: {ko: "문제에 딸린 표에서 두 줄의 시각, 주소, 프로그램을 한 칸씩 견주세요.", en: "Compare time, address and program of the two rows shown with the question, one by one."}
     mark: {block: other, field: frame}
     explain: {ko: "같은 것은 호스트 하나입니다. 약 10분 차이가 나고, 경로가 다르고, 한쪽은 브라우저, 한쪽은 {{u15.ask.agent}}입니다. 관계가 없다고도 단정할 수 없으니, 같은 PC인지부터 확인할 일로 적습니다.", en: "Only the host is the same. They are about ten minutes apart, the paths differ, and one is a browser, the other {{u15.ask.agent}}. Nor can you say they are unrelated; note that it has to be checked first whether it was the same PC."}
 say: {ko: "zip이 어느 쪽으로 움직였는지, 근거가 되는 프레임의 번호와 값을 들어 적어 보세요.", en: "Write which way the zip travelled, with the number and the values of the frame that shows it."}

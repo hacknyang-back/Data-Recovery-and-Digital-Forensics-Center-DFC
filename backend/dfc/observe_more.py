@@ -121,7 +121,9 @@ def fat_deletion(td):  # 06
     tax = next(x for x in roots if x["text"].startswith("_AXRET"))
     te = _piece(big, tax["offset"], 32, DIRENT)
     deleted = {d["name"]: d for d in disk.deleted_with_recoverability(disk.open_image(Path(td) / "lab-fat32-lfn.img"), PART)}
-    return {"was": e, "now": _hexed(now, at, 32, DIRENT, changed=was), "fat_was": _fat_piece(was, first, 8), "fat_now": _fat_piece(now, first, 8, changed=was),
+    long_ = lambda word, table: [x["n"] for x in table if word in x["text"].lower()]  # noqa: E731
+    slots = {"photo": f"{long_(' 2024.jpg', pics)[0]}~{long_('_amily', pics)[0]}", "tax": tax["n"], "memo": f"{long_('new memo', roots)[0]}~{long_('newmem', roots)[0]}"}
+    return {"slots": slots, "was": e, "now": _hexed(now, at, 32, DIRENT, changed=was), "fat_was": _fat_piece(was, first, 8), "fat_now": _fat_piece(now, first, 8, changed=was),
             "first": first, "last": first + n - 1, "clusters": n, "same": was[pos:pos + size] == now[pos:pos + size], "data": _hexed(now, pos, 32), "size": size,
             "changed": sum(a != b for a, b in zip(was, now)), "pics": pics, "roots": roots, "tax": te, "names": sorted(deleted), "grades": sorted({d["grade"] for d in deleted.values()})}
 
@@ -205,7 +207,7 @@ def _run_piece(img, nt, n):
     p["fields"] = [put("type", "속성 종류 (80 = $DATA)", "Attribute type (80 = $DATA)", d["off"], 4, "80"), put("out", "바깥 표시 (1 = 레코드 밖)", "Non-resident flag (1 = outside)", d["off"] + 8, 1, 1),
                    put("size", "파일 크기", "File size", d["off"] + 48, 8, d["size"]), put("head", "런 머리", "Run header", d["run_at"], 1, f"{head:02X}"),
                    put("count", "클러스터 수", "Cluster count", d["run_at"] + 1, a, count), put("lcn", "시작 클러스터 (LCN)", "Start cluster (LCN)", d["run_at"] + 1 + a, b, lcn)]
-    return {"piece": p, "lcn": lcn, "count": count, "size": d["size"], "at": PART + lcn * nt.cs, "start": _hexed(img, PART + lcn * nt.cs, 32), "in_part": lcn * nt.cs, "room": count * nt.cs, "swapped": int.from_bytes(lcn.to_bytes(b, "little"), "big")}
+    return {"piece": p, "lcn": lcn, "count": count, "size": d["size"], "at": PART + lcn * nt.cs, "start": _hexed(img, PART + lcn * nt.cs, 32), "in_part": lcn * nt.cs, "room": count * nt.cs, "swapped": int.from_bytes(lcn.to_bytes(b, "little"), "big"), "lcn_bytes": lcn.to_bytes(b, "little").hex(" ").upper(), "lcn_hex": f"0x{lcn:04X}"}
 
 
 def ntfs(td):  # 07
@@ -478,7 +480,8 @@ def traces(td):  # 12, 13, 14, 15
     ok = next(t for t in log if "Accepted password" in t)
     users = [dict(zip(("name", "_", "uid", "gid", "_2", "home", "shell"), t.split(":"))) for t in read("etc/passwd").splitlines()]
     mtime = struct.unpack_from("<I", srv, x.at(x.find("var/log/auth.log")[0]) + 16)[0]
-    linux = {"log": lines, "failed": len(failed), "failed_deploy": sum("for deploy" in t for t in failed), "gap": clock(ok) - clock(failed[-1]), "from_first": clock(ok) - clock(failed[0]), "to_new_user": clock(next(t for t in log if "new user" in t)) - clock(ok), "to_enable": clock(log[-1]) - clock(ok), "new_to_enable": clock(log[-1]) - clock(next(t for t in log if "new user" in t)), "last_failed": failed[-1][7:15], "ok_time": ok[7:15], "ok_ip": ok.split(" from ")[1].split()[0], "first_time": log[0][7:15], "try_span": clock(failed[-1]) - clock(failed[0]),
+    line = lambda word: next(x["n"] for x in lines if word in x["text"])  # noqa: E731
+    linux = {"lines": {"last_failed": len(failed), "ok": line("Accepted password"), "sudo": line("COMMAND=/usr/sbin/useradd"), "user": line("new user"), "enable": line("systemctl enable")}, "log": lines, "failed": len(failed), "failed_deploy": sum("for deploy" in t for t in failed), "gap": clock(ok) - clock(failed[-1]), "from_first": clock(ok) - clock(failed[0]), "to_new_user": clock(next(t for t in log if "new user" in t)) - clock(ok), "to_enable": clock(log[-1]) - clock(ok), "new_to_enable": clock(log[-1]) - clock(next(t for t in log if "new user" in t)), "last_failed": failed[-1][7:15], "ok_time": ok[7:15], "ok_ip": ok.split(" from ")[1].split()[0], "first_time": log[0][7:15], "try_span": clock(failed[-1]) - clock(failed[0]),
              "users": [{k: u[k] for k in ("name", "uid", "home", "shell")} for u in users], "service": [{"n": i, "text": t} for i, t in enumerate(read("etc/systemd/system/sysupdate.service").splitlines(), 1)],
              "history": [{"n": i, "text": t} for i, t in enumerate(read("home/deploy/.bash_history").splitlines(), 1)], "log_mtime": utc(mtime), "zero": [u["name"] for u in users if u["uid"] == "0"]}
 
@@ -499,7 +502,7 @@ def network(td, frames, pcap, chrome):  # 15
     """The capture next to the deleted document of the same case: two sources, two contents."""
     both = lambda ko, en: {"ko": ko, "en": en}
     rows = [{"n": x["n"], "utc": utc(x["ts"]), "src": x["src"], "dst": x["dst"], "way": both("PC가 보냄", "sent by the PC") if x["src"].startswith("10.20.0.15") else both("PC가 받음", "received by the PC"),
-             "what": x.get("line") or x.get("query", ""), "body": x.get("body", 0), "agent": x.get("agent", "")} for x in frames if x.get("http") or x.get("query")]
+             "what": x.get("line") or x.get("query", ""), "body": x.get("body"), "agent": x.get("agent", "")} for x in frames if x.get("http") or x.get("query")]
     _, usb, _ = _build("lab-insider-usb", td)
     f = _fat(usb, PART)
     e = _piece(usb, next(x for x in _slots(usb, _cluster(f, 2), 8) if x["text"] == "_ESIGN.PDF")["offset"], 32, DIRENT)
@@ -507,11 +510,12 @@ def network(td, frames, pcap, chrome):  # 15
     zipped = next(x for x in frames if x.get("http") == "response" and x["src"].startswith("203."))
     ask = next(x for x in rows if x["dst"].startswith("203."))
     body = pcap[zipped["body_at"]:zipped["body_at"] + zipped["body"]]
+    assert not any(body[4:]), "the lesson says that nothing is inside this zip"
     return {"rows": rows, "ask": ask, "reply": next(x for x in rows if x["src"].startswith("203.")), "dns": [x for x in rows if x["n"] in (1, 9)],
             "other": [{"id": "visit", "what": both("다른 PC의 Chrome 방문 기록", "Chrome visit on another PC"), "utc": chrome[1]["utc"], "address": chrome[1]["url"].split("//")[1], "by": both("Chrome, 주소창에 입력", "Chrome, typed")},
                       {"id": "frame", "what": both(f"이 캡처의 {ask['n']}번 프레임", f"Frame {ask['n']} of this capture"), "utc": ask["utc"], "address": "files.exfil-drop.example" + ask["what"].split()[1], "by": ask["agent"]}],
-            "pair": [{"id": "usb", "what": both("USB에서 되살린 PDF", "The PDF recovered from the stick"), "size": size, "start": usb[at:at + 4].hex(" ").upper(), "sha256": _sha(usb[at:at + size])},
-                     {"id": "net", "what": both("통신에서 받은 본문", "The body received over the network"), "size": len(body), "start": body[:4].hex(" ").upper(), "sha256": _sha(body)}]}
+            "pair": [{"id": "usb", "what": both("USB에서 되살린 PDF", "The PDF recovered from the stick"), "size": size, "start": usb[at:at + 4].hex(" ").upper(), "rest": both("문서의 내용", "the document"), "sha256": _sha(usb[at:at + size])},
+                     {"id": "net", "what": both("통신에서 받은 본문", "The body received over the network"), "size": len(body), "start": body[:4].hex(" ").upper(), "rest": both(f"{len(body) - 4}바이트가 모두 0", f"{len(body) - 4} bytes, all 0"), "sha256": _sha(body)}]}
 
 
 def observe(td, frames, pcap):

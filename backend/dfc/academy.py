@@ -162,7 +162,7 @@ def _variant(check, row):
 
 def _block(b):
     """A block of a lesson with the observed values it names, instead of their name."""
-    out = {k: v for k, v in b.items() if k not in ("src", "rows") or b.get("type") == "lines"}
+    out = {k: v for k, v in b.items() if k not in ("src", "rows") or b.get("type") in ("lines", "chain")}
     if b.get("type") == "table" and "rows" in b:  # a summary written by the author, not a reading
         out.update(data=b["rows"], written=True)
     if "src" in b:

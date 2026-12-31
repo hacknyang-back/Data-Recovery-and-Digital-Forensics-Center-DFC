@@ -32,6 +32,12 @@ _BASIC_DATA = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
 GPT_GUID = {"fat32": _BASIC_DATA, "ntfs": _BASIC_DATA, "ext4": "0FC63DAF-8483-4772-8E79-3D69D8477DE4"}
 
 
+# Every feature by name. The default list differs between versions of e2fsprogs (1.47 adds an orphan file, which moves every inode and block
+# after it), and the lessons name those numbers: a learner on Windows must find them at the same place.
+EXT4_FEATURES = ("none,has_journal,ext_attr,resize_inode,dir_index,filetype,extent,64bit,flex_bg,sparse_super,large_file,huge_file,dir_nlink,"
+                 "extra_isize,metadata_csum")
+
+
 class ToolError(RuntimeError):
     pass
 
@@ -91,7 +97,7 @@ class Builder:
                   "-c", "4096", "-L", label, self.part], ts)
         elif fs == "ext4":
             u = "%08x-%04x-%04x-%04x-%012x" % tuple(rng.getrandbits(b) for b in (32, 16, 16, 16, 48))
-            _run(["mkfs.ext4", "-q", "-F", "-b", "1024", "-U", u, "-E", f"hash_seed={u},lazy_itable_init=0",
+            _run(["mkfs.ext4", "-q", "-F", "-O", EXT4_FEATURES, "-b", "1024", "-U", u, "-E", f"hash_seed={u},lazy_itable_init=0",
                   "-L", label, "-N", "256", self.part], ts)
         else:
             raise ValueError(fs)
@@ -122,6 +128,8 @@ class Builder:
             else:
                 quoted = f'"{src}"' if " " in src else src  # debugfs splits its command at blanks
                 _run(["debugfs", "-w", "-R", f"write {quoted} /{path}", self.part], self.ts)
+                if engines.IS_WINDOWS:  # debugfs takes the permissions of the file it copies; on Linux a temporary file has these
+                    _run(["debugfs", "-w", "-R", f'sif "/{path}" mode 0100600', self.part], self.ts)
         finally:
             os.unlink(src)
 

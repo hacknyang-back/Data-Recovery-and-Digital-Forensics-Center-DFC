@@ -52,8 +52,8 @@
     ko: 복구 가능한 파일만 정확히 골라 복구하고, 나머지가 왜 불가능한지 설명한다.
     en: Recover exactly the files that can be recovered and explain why the rest cannot.
   background:
-    ko: 파일 삭제 후 새 메모가 저장됐다. 일부 클러스터가 재사용됐다.
-    en: After the deletion a new note was saved. Some clusters were reused.
+    ko: 지운 파일 셋과 새로 저장한 메모가 있다. 일부 클러스터가 재사용됐다.
+    en: There are three deleted files and a newly saved note. Some clusters were reused.
   hints:
   - ko: 등급과 근거(재할당 소유자)를 읽어라.
     en: Read each grade and its reasons (who reallocated the blocks).

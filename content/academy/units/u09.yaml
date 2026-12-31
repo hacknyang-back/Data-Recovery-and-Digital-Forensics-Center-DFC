@@ -7,7 +7,7 @@ why:
   ko: "지운 파일의 내용은 그 자리가 다시 쓰일 때까지 남습니다. 새 파일은 비었다고 적힌 클러스터를 받아 씁니다. 그래서 무엇이 남는지는 **새 파일이 어느 클러스터를 받았는가**에 달렸습니다."
   en: "The content of a deleted file stays until its place is written again. A new file is given clusters that are marked as free. So what is left depends on **which clusters the new file was given**."
 predict:
-  q: {ko: "지운 파일 셋이 있고, 그 뒤 어느 때 새 파일 NEWNOTE.TXT가 저장됐습니다. 세 파일은 어떻게 됐을까요?", en: "Three files were deleted, and at some point a new file NEWNOTE.TXT was saved. What became of the three?"}
+  q: {ko: "지운 파일 셋과 새 파일 NEWNOTE.TXT가 있습니다. 어느 것을 먼저 지웠는지는 모릅니다. 세 파일의 내용은 어떻게 됐을까요?", en: "There are three deleted files and a new file NEWNOTE.TXT. In what order it all happened is unknown. What became of the content of the three?"}
   options:
   - {id: p1, ko: "셋 다 똑같이 일부가 덮였다", en: "All three were partly overwritten to the same degree"}
   - {id: p2, ko: "셋이 서로 다를 수 있다", en: "The three may differ"}

@@ -24,7 +24,7 @@ observe:
     cols: &text
     - {key: n, ko: "줄", en: "Line", num: true}
     - {key: text, ko: "적힌 글자", en: "Text", mono: true}
-    note: {ko: "1~6줄은 실패, 7줄은 성공입니다. 9~10줄에서 sudo로 `sysupd` 계정을 만들었고, 11줄에서 서비스를 켜 두도록 설정했습니다.", en: "Lines 1 to 6 are failures, line 7 is a success. In lines 9 and 10 the account `sysupd` was made with sudo, and line 11 set a service to start by itself."}
+    note: {ko: "1~{{u13.lines.last_failed}}줄은 실패, {{u13.lines.ok}}줄은 성공입니다. {{u13.lines.sudo}}~{{u13.lines.user}}줄에서 sudo로 `sysupd` 계정을 만들었고, {{u13.lines.enable}}줄에서 서비스를 켜 두도록 설정했습니다.", en: "Lines 1 to {{u13.lines.last_failed}} are failures, line {{u13.lines.ok}} is a success. In lines {{u13.lines.sudo}} and {{u13.lines.user}} the account `sysupd` was made with sudo, and line {{u13.lines.enable}} set a service to start by itself."}
   - type: table
     src: u13.users
     title: {ko: "② /etc/passwd", en: "② /etc/passwd"}
@@ -85,28 +85,28 @@ checks:
     - {id: gap, ko: "성공까지", en: "Until the success", unit: {ko: "초", en: "seconds"}, answer: "{{u13.gap}}", traps: [{value: "{{u13.from_first}}", say: {ko: "그 값은 첫 줄부터 센 것입니다. 마지막으로 틀린 줄({{u13.last_failed}})부터 세세요.", en: "That counts from the first line. Count from the last wrong one ({{u13.last_failed}})."}}]}
     look: {ko: "‘① auth.log’에서 Failed password가 있는 마지막 줄과 Accepted password가 있는 줄의 시각을 빼세요.", en: "In “① auth.log” subtract the time of the last line with Failed password from that with Accepted password."}
     mark: {block: files}
-    explain: {ko: "1~6줄이 실패입니다. {{u13.last_failed}}에서 {{u13.ok_time}}까지 {{u13.gap}}초입니다. 틀리다가 맞은 것까지가 기록이고, 비밀번호를 어떻게 알았는지는 적혀 있지 않습니다.", en: "Lines 1 to 6 failed. From {{u13.last_failed}} to {{u13.ok_time}} it is {{u13.gap}} seconds. The log says that it failed and then succeeded, not how the password became known."}
+    explain: {ko: "1~{{u13.lines.last_failed}}줄이 실패입니다. {{u13.last_failed}}에서 {{u13.ok_time}}까지 {{u13.gap}}초입니다. 틀리다가 맞은 것까지가 기록이고, 비밀번호를 어떻게 알았는지는 적혀 있지 않습니다.", en: "Lines 1 to {{u13.lines.last_failed}} failed. From {{u13.last_failed}} to {{u13.ok_time}} it is {{u13.gap}} seconds. The log says that it failed and then succeeded, not how the password became known."}
   - id: a2
     type: numbers
     q: {ko: "로그인에 성공한 뒤 새 계정이 만들어지기까지, 그리고 서비스를 켜 두기까지 각각 몇 초가 걸렸나요?", en: "After the successful login, how many seconds until the new account was made, and how many until the service was enabled?"}
     fields:
-    - {id: user, ko: "새 계정까지", en: "Until the new account", unit: {ko: "초", en: "seconds"}, answer: "{{u13.to_new_user}}", traps: [{value: "{{u13.gap}}", say: {ko: "그 값은 실패에서 성공까지입니다. 성공한 줄(7줄)부터 세세요.", en: "That is from the failure to the success. Count from the success (line 7)."}}]}
-    - {id: enable, ko: "서비스 설정까지", en: "Until the service was enabled", unit: {ko: "초", en: "seconds"}, answer: "{{u13.to_enable}}", traps: [{value: "{{u13.new_to_enable}}", say: {ko: "그 값은 계정을 만든 때부터 센 것입니다. 성공한 줄(7줄)부터 세세요.", en: "That counts from the new account. Count from the success (line 7)."}}]}
-    look: {ko: "‘① auth.log’의 7줄, 10줄, 11줄의 시각을 읽으세요.", en: "Read the times of lines 7, 10 and 11 in “① auth.log”."}
+    - {id: user, ko: "새 계정까지", en: "Until the new account", unit: {ko: "초", en: "seconds"}, answer: "{{u13.to_new_user}}", traps: [{value: "{{u13.gap}}", say: {ko: "그 값은 실패에서 성공까지입니다. 성공한 줄({{u13.lines.ok}}줄)부터 세세요.", en: "That is from the failure to the success. Count from the success (line {{u13.lines.ok}})."}}]}
+    - {id: enable, ko: "서비스 설정까지", en: "Until the service was enabled", unit: {ko: "초", en: "seconds"}, answer: "{{u13.to_enable}}", traps: [{value: "{{u13.new_to_enable}}", say: {ko: "그 값은 계정을 만든 때부터 센 것입니다. 성공한 줄({{u13.lines.ok}}줄)부터 세세요.", en: "That counts from the new account. Count from the success (line {{u13.lines.ok}})."}}]}
+    look: {ko: "‘① auth.log’의 {{u13.lines.ok}}줄, {{u13.lines.user}}줄, {{u13.lines.enable}}줄의 시각을 읽으세요.", en: "Read the times of lines {{u13.lines.ok}}, {{u13.lines.user}} and {{u13.lines.enable}} in “① auth.log”."}
     mark: {block: files}
-    explain: {ko: "7줄에서 10줄까지 {{u13.to_new_user}}초, 11줄까지 {{u13.to_enable}}초입니다. 가까운 시각이라 이어진 일로 볼 만하지만, 한 사람이 했다는 기록은 아닙니다.", en: "From line 7 it is {{u13.to_new_user}} seconds to line 10 and {{u13.to_enable}} to line 11. Being so close they may belong together, but no record says that one person did it all."}
+    explain: {ko: "{{u13.lines.ok}}줄에서 {{u13.lines.user}}줄까지 {{u13.to_new_user}}초, {{u13.lines.enable}}줄까지 {{u13.to_enable}}초입니다. 가까운 시각이라 이어진 일로 볼 만하지만, 한 사람이 했다는 기록은 아닙니다.", en: "From line {{u13.lines.ok}} it is {{u13.to_new_user}} seconds to line {{u13.lines.user}} and {{u13.to_enable}} to line {{u13.lines.enable}}. Being so close they may belong together, but no record says that one person did it all."}
 - id: b
   variants:
   - id: b1
     type: choice
-    q: {ko: "7줄은 deploy로 로그인에 성공한 기록입니다. 여기서 말할 수 있는 것은 무엇인가요?", en: "Line 7 records a successful login as deploy. What does it tell?"}
+    q: {ko: "{{u13.lines.ok}}줄은 deploy로 로그인에 성공한 기록입니다. 여기서 말할 수 있는 것은 무엇인가요?", en: "Line {{u13.lines.ok}} records a successful login as deploy. What does it tell?"}
     options:
     - {id: k1, ko: "deploy 계정의 주인이 접속했다", en: "The owner of the account deploy connected"}
     - {id: k2, ko: "{{u13.ok_ip}}을 쓰는 회사 직원이 침입했다", en: "An employee using {{u13.ok_ip}} broke in"}
     - {id: k3, ko: "{{u13.ok_ip}}에서 온 접속에서 deploy의 비밀번호가 맞았다. 누가 입력했는지는 모른다", en: "A connection from {{u13.ok_ip}} gave the right password for deploy. Who typed it is unknown"}
     - {id: k4, ko: "서버가 이미 해킹돼 있었다", en: "The server had already been hacked"}
     answer: k3
-    look: {ko: "7줄에 적힌 낱말을 하나씩 보세요. 계정 이름, 주소, 포트 말고 사람을 가리키는 것이 있나요?", en: "Go through the words of line 7. Is there anything besides account, address and port that points at a person?"}
+    look: {ko: "{{u13.lines.ok}}줄에 적힌 낱말을 하나씩 보세요. 계정 이름, 주소, 포트 말고 사람을 가리키는 것이 있나요?", en: "Go through the words of line {{u13.lines.ok}}. Is there anything besides account, address and port that points at a person?"}
     mark: {block: files}
     explain: {ko: "로그는 계정과 주소를 적습니다. 계정은 사람이 아닙니다. 여러 번 틀린 뒤 맞았다는 앞줄과 함께 적되, 사람은 다른 자료로 확인합니다.", en: "The log notes account and address, and an account is not a person. State it together with the failures before it, and confirm the person with other evidence."}
   - id: b2

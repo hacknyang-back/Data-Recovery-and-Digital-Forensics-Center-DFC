@@ -141,6 +141,8 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
   const save = () => { if (!dirty.current) return; dirty.current = false; api(`/api/academy/units/${u.unit.id}/place`, { body: latest.current }).then(() => setErr(""), (e) => { dirty.current = true; setErr(e.message); }); };
   useEffect(() => { if (first.current) { first.current = false; return; } dirty.current = true; left.set(u.unit.id, place); const x = setTimeout(save, 500); return () => clearTimeout(x); }, [reach, guess, say, draft]);
   useEffect(() => save, []);
+  // finishing changes the last step after it was opened: bring what is new there into sight
+  useEffect(() => { if (promo || (finished && !first.current && step === 5)) box.current?.querySelector(".onward")?.scrollIntoView({ block: "center" }); }, [promo, finished]);
   const go = (n: number) => { setStep(n); setReach((r) => Math.max(r, n)); setTimeout(() => box.current?.querySelector(`[data-step="${n}"]`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); };
   const show = (m: Mark) => { setMark(m); const n = m?.block === "mistake" || m?.block === "compare" ? 3 : 1; setStep(n); setTimeout(() => box.current?.querySelector(`[data-block="${m?.block}"]`)?.scrollIntoView({ block: "center" })); };
   const next = (n: number, label: string) => step === n && !all && <div style={{ marginTop: 14 }}><button className="btn" onClick={() => go(n + 1)}>{label}<Icon name="chev" /></button></div>;
@@ -279,7 +281,12 @@ function Cells({ b }: { b: any }) {
 function MapBlock({ b }: { b: any }) {
   return <SectorMap map={b.data} size={b.data[b.data.length - 1][1]} />;
 }
-Object.assign(VIEW, { hex: HexBlock, table: TableBlock, cells: Cells, map: MapBlock });
+/** The way from a name to its content, one box for each record on the way. A cut is a word and a mark, not only a colour. */
+function Chain({ b }: { b: any }) {
+  const { t, tt } = useT();
+  return <div className="chains">{b.rows.map((r: any) => <div key={r.name}><b className="mono">{r.name}</b><ol>{r.links.map((x: any, i: number) => <li key={i} className={x.cut ? "cut" : ""}><small>{tt(x.k)}</small><span>{x.cut && <b>✕ {t("끊김", "cut")} </b>}{tt(x.v)}</span></li>)}</ol></div>)}</div>;
+}
+Object.assign(VIEW, { chain: Chain,  hex: HexBlock, table: TableBlock, cells: Cells, map: MapBlock });
 
 /* ============================================================== looking together */
 /** For a class: what was read in the samples, for every unit, whatever the learner's own progress. No lesson, no questions, nothing counts. */

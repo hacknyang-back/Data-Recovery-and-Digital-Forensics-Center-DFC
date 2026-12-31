@@ -81,7 +81,7 @@ checks:
     - {id: k3, ko: "이 항목에는 삭제 표시가 있다", en: "This entry carries the mark of a deletion"}
     - {id: k4, ko: "원래 이름은 PHOTO1.JPG이다", en: "The original name was PHOTO1.JPG"}
     answer: [k1, k3]
-    look: {ko: "문제 위의 항목에서 이름 첫 바이트와 크기 칸을 보세요. 첫 글자가 무엇이었는지 읽을 수 있나요?", en: "Look at the first byte of the name and at the size in the entry above. Can you read what the first character was?"}
+    look: {ko: "문제에 딸린 항목에서 이름 첫 바이트와 크기 칸을 보세요. 첫 글자가 무엇이었는지 읽을 수 있나요?", en: "Look at the first byte of the name and at the size in the entry shown with the question. Can you read what the first character was?"}
     mark: {block: basic, field: mark}
     explain: {ko: "크기와 삭제 표시는 항목에서 읽은 값입니다. 첫 글자는 {{u01.basic.mark}}로 바뀌어 P였는지 읽을 수 없습니다. 지운 사람은 의뢰인의 말입니다.", en: "The size and the mark were read in the entry. The first character was replaced by {{u01.basic.mark}}, so a P cannot be read. Who deleted it is what the client says."}
 - id: b
@@ -108,7 +108,7 @@ checks:
     - {id: k3, ko: "알 수 있다. 접근 날짜가 지운 날짜다", en: "Yes, the access date is the date of deletion"}
     - {id: k4, ko: "알 수 없다. 이 항목에는 시각이 하나도 없다", en: "No. This entry has no times at all"}
     answer: k2
-    look: {ko: "문제 위의 항목에서 시각을 적은 칸을 모두 찾아 이름을 읽어 보세요.", en: "Find every field with a time in the entry above and read what it is called."}
+    look: {ko: "문제에 딸린 항목에서 시각을 적은 칸을 모두 찾아 이름을 읽어 보세요.", en: "Find every field with a time in the entry shown with the question and read what it is called."}
     mark: {block: basic, field: changed}
     explain: {ko: "FAT의 항목에는 만든 시각, 접근 날짜, 수정 시각만 있습니다. 이 파일은 그 뒤 언젠가 지워졌고, 언제인지는 적히지 않습니다.", en: "A FAT entry only has a creation time, an access date and a modification time. The file was deleted at some later point that is not recorded."}
 say: {ko: "방금 읽은 근거 하나와 아직 모르는 것 하나를 한 문장으로 적어 보세요.", en: "In one sentence, write one thing you read and one thing you still do not know."}
