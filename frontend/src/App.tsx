@@ -29,7 +29,7 @@ export default function App() {
   const h = useHash();
   const st = useSt();
   const { t, lang } = useT();
-  const { win, edition } = usePlatform();
+  const { win, edition, version } = usePlatform();
   const [pal, setPal] = useState(false);
   const [nav, setNav] = useState(false);
   useEffect(() => {
@@ -70,7 +70,7 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.6.0</span>
+        <div className="foot"><span>{version && `v${version}`}</span>
           <Looks />
           <span>by HackNyang</span></div>
       </aside>

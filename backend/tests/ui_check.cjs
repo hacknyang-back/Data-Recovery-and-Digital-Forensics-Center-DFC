@@ -301,12 +301,15 @@ const FLOWS = {
     await p.go("/edu/investigation");
     await p.getByRole("button", { name: /사건 맡기/ }).click();
     await p.getByRole("link", { name: "사건 작업공간에서 조사" }).waitFor();
-    for (const [i, a] of ["DESIGN.PDF", "files.exfil-drop.example", "/upload/design.zip", "삭제"].entries()) {
-      await p.getByLabel(`Q${i + 1}`, { exact: true }).fill(a);
+    for (const [i, a] of ["그 글자는 남아 있지 않다", "files.exfil-drop.example", "GET /upload/design.zip", "이 자료로는 알 수 없다"].entries()) {
+      const q = p.getByLabel(`Q${i + 1}`, { exact: true });
+      if (i === 1) await q.fill(a); else await q.getByText(a).click();
       if (i < 3) await p.locator("main").getByRole("button", { name: "ev-usb" }).nth(i).click();
     }
     await p.getByRole("button", { name: "결론 제출" }).click();
     await p.getByText("88점").waitFor();  // three with evidence, one without: 3.5 of 4
+    await p.getByText("모범 보고서 보기").click();
+    await p.getByText("말할 수 없는 것").waitFor();
   },
   async assessment(b) {
     const p = await open(b);

@@ -625,7 +625,8 @@ def edu_item(item_id: str):
 @app.post("/api/edu/practice/{tid}/start")
 def practice_start(tid: str):
     t = edu.content()[tid]
-    cid = services.create_case(f"[실습] {t['title']['ko']}", t["background"]["ko"], kind="training")
+    about = json.dumps({"practice": tid, "briefing": t["background"]}, ensure_ascii=False)  # the screen finds the case by this id, not by its name
+    cid = services.create_case(f"[실습] {t['title']['ko']}", about, kind="training")
     eid, _ = services.add_evidence(cid, services.lab_image(t["lab"]), label=t["lab"])
     return {"case_id": cid, "evidence_id": eid}
 
@@ -654,6 +655,9 @@ def scenario_start(sid: str):
 
 @app.post("/api/edu/scenario/{sid}/grade")
 def scenario_grade(sid: str, body: dict = Body(...)):
+    text = str(body.get("followup") or "").strip()[:5000]
+    if text and body.get("case_id"):  # not graded: kept in the training case as the learner's own note
+        add_note(int(body["case_id"]), {"body": text, "kind": "explanation", "ref": sid})
     return edu.grade_investigation(sid, body["answers"])
 
 

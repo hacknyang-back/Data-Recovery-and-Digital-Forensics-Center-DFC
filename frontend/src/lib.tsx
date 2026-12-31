@@ -312,7 +312,7 @@ export function Md({ src }: { src: string }) {
 /** Same product on both systems; only a few hints (paths, device rules) differ. */
 export function usePlatform() {
   const { data } = useApi<any>("/api/system");
-  return { timezone: data?.timezone as string | undefined, win: data?.platform === "windows", edition: data?.edition as string | null, devices: data?.real_devices as { enabled: boolean; reason: { ko: string; en: string } | null } | undefined };
+  return { version: data?.version as string | undefined, timezone: data?.timezone as string | undefined, win: data?.platform === "windows", edition: data?.edition as string | null, devices: data?.real_devices as { enabled: boolean; reason: { ko: string; en: string } | null } | undefined };
 }
 
 const host = (window as any).chrome?.webview;  // only inside the DFC desktop window (Windows)

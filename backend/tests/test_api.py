@@ -60,7 +60,7 @@ def test_investigation_network_and_timeline():
 def test_investigation_and_assessment():
     c.post("/api/edu/scenario/s-insider-leak/start").json()
     g = c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {
-        "q1": {"answer": "DESIGN.PDF", "evidence": ["ev-usb"]}, "q2": {"answer": "files.exfil-drop.example"}}}).json()
+        "q1": {"answer": "q1-3", "evidence": ["ev-usb"]}, "q2": {"answer": "files.exfil-drop.example"}}}).json()
     assert g["questions"][0]["points"] == 1.0 and g["questions"][1]["points"] == 0.5
     a = c.post("/api/edu/assessment/grade", json={"answers": {"a-mbr-sig": 1, "a-why-partial":
                                                               "새 파일이 클러스터 일부를 덮어써서"}}).json()
@@ -134,7 +134,7 @@ def test_edu_endpoints_never_leak_answers():
     """Answers, accepted strings and rubrics stay server-side in every content endpoint."""
     dump = str(c.get("/api/edu/content").json()) + str(c.get("/api/edu/item/p-partition").json()) + \
         str(c.get("/api/edu/content?kind=scenarios").json()) + str(c.get("/api/edu/assessment").json())
-    for secret in ("'accept'", "'rubric'", "'answer'", "'grading'"):
+    for secret in ("'accept'", "'rubric'", "'answer'", "'grading'", "'needs'", "'report'"):
         assert secret not in dump, secret
     assert c.get("/api/edu/item/p-partition").json()["explain"]["q"]
 

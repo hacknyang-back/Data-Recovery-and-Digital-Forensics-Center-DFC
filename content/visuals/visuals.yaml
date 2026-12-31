@@ -13,6 +13,8 @@
     en: Reduced model with 32 clusters
   - ko: 최저 빈 클러스터 우선 할당
     en: Lowest free cluster allocated first
+  - ko: TRIM 뒤에 0이 읽히는 것은 모형. 실제로는 장치, 연결 방식, 설정에 따라 다름
+    en: Zeros after TRIM are part of the model; real devices differ with the connection and the settings
   links:
   - c-deletion
   - c-fat

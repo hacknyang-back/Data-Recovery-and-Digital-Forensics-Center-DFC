@@ -366,20 +366,50 @@ def test_the_easy_wizards_end_with_the_original_files(wizard):
 
 @needs("tshark")
 def test_the_investigation_can_be_solved_from_the_evidence_alone():
-    """The answers are taken from the screens' own data, not from the content file."""
+    """The answers are chosen by what the screens show, not taken from the content file. Until 0.6.0 this test put in what no screen shows:
+    the lost first letter of the name, and a deletion after an upload."""
     st = c.post("/api/edu/scenario/s-insider-leak/start").json()
     usb, pcap = st["evidence"]
+    shown = next(s for s in c.get("/api/edu/content?kind=scenarios").json() if s["id"] == "s-insider-leak")
     off = next(f["offset"] for f in c.get(f"/api/evidence/{usb}/fs").json()["filesystems"] if f["fs"])
-    gone = [d["name"] for d in c.get(f"/api/evidence/{usb}/deleted?offset={off}").json() if d["name"].upper().endswith(".PDF")]
-    out = c.get(f"/api/evidence/{pcap}/network").json()["http"]
-    post = next(h for h in out if h["http.request.uri"].endswith(".zip"))
-    assert len(gone) == 1 and gone[0].startswith("_")
-    found = {"q1": "D" + gone[0][1:], "q2": post["http.host"], "q3": post["http.request.uri"], "q4": "업로드 뒤 원본 삭제"}
+    gone = [d for d in c.get(f"/api/evidence/{usb}/deleted?offset={off}").json() if d["name"].upper().endswith(".PDF")]
+    out = next(h for h in c.get(f"/api/evidence/{pcap}/network").json()["http"] if h["ip.dst"].startswith("203."))
+    assert len(gone) == 1 and gone[0]["name"] == "_ESIGN.PDF" and not any("delet" in k and "time" in k for k in gone[0])
+
+    def option(qid, *words):
+        hit = [o["id"] for q in shown["questions"] if q["id"] == qid for o in q["options"] if all(w in o["ko"] for w in words)]
+        assert len(hit) == 1, (qid, hit)
+        return hit[0]
+    asked, answered = [f for f in shown["excerpt"] if "203." in f["src"] + f["dst"]]
+    assert (asked["http"], asked["body"], answered["http"]) == ("request", 0, "response") and answered["body"] > 0  # nothing was sent out, something came in
+    found = {"q1": (option("q1", gone[0]["name"][1:], "남아 있지 않다"), ["ev-usb"]), "q2": (out["http.host"], ["ev-pcap"]),
+             "q3": (option("q3", f"{out['http.request.method']} {out['http.request.uri']}"), ["ev-pcap"]), "q4": (option("q4", "알 수 없다"), ["ev-usb", "ev-pcap"])}
     grade = lambda a: c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": a}).json()
-    full = grade({k: {"answer": v, "evidence": [str(usb)]} for k, v in found.items()})
-    assert full["score"] == 1.0 and all(q["points"] == 1.0 for q in full["questions"])
-    assert grade({k: {"answer": v} for k, v in found.items()})["score"] == 0.5  # a conclusion without evidence earns half
+    full = grade({k: {"answer": v, "evidence": e} for k, (v, e) in found.items()})
+    assert full["score"] == 1.0 and all(q["points"] == 1.0 and q["evidence_fits"] for q in full["questions"]) and "{{" not in full["report"]["ko"] + full["report"]["en"]
+    assert grade({k: {"answer": v} for k, (v, _) in found.items()})["score"] == 0.5  # a conclusion without evidence earns half
     assert grade({k: {"answer": "모름", "evidence": ["x"]} for k in found})["score"] == 0.0 == grade({})["score"]
+
+
+def test_the_investigation_does_not_reward_what_the_evidence_does_not_show():
+    grade = lambda q, a, *e: next(x for x in c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {q: {"answer": a, "evidence": list(e)}}}).json()["questions"] if x["id"] == q)
+    for q, wrong in (("q1", "DESIGN.PDF"), ("q1", "DESIGN.PDF 아님"), ("q1", "q1-1"), ("q3", "q3-2"), ("q4", "삭제"), ("q4", "q4-1"), ("q4", "q4-3"), ("q4", "q4-4")):
+        assert grade(q, wrong, "ev-usb", "ev-pcap")["points"] == 0, wrong
+    for right in ("q4-2", "이 증거로는 알 수 없음", "입증되지 않음", "It cannot be determined"):
+        assert grade("q4", right, "ev-usb", "ev-pcap")["points"] == 1, right
+    # the wrong evidence is pointed out, the points stay as they were
+    r = grade("q2", "files.exfil-drop.example", "ev-usb")
+    assert r["points"] == 1 and r["evidence_fits"] is False and grade("q4", "q4-2", "ev-usb")["evidence_fits"] is False
+    assert grade("q2", "files.exfil-drop.example")["evidence_fits"] is None
+
+
+def test_results_of_the_older_questions_are_kept_apart():
+    db.ex("INSERT INTO progress(item, kind, score, max_score, detail, ts) VALUES('s-insider-leak', 'investigation', 0.25, 1, '{}', 1)")
+    c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {"q4": {"answer": "q4-2", "evidence": ["ev-usb", "ev-pcap"]}}})
+    s = c.get("/api/edu/progress").json()
+    rows = {r["item"]: r for r in s["items"] if r["kind"] == "investigation"}
+    assert rows["s-insider-leak"]["old"] and rows["s-insider-leak"]["best"] == 0.25 and not rows["s-insider-leak@2"]["old"]
+    assert "s-insider-leak" not in s["weak"]
 
 
 def test_the_assessment_grades_each_answer_and_points_to_the_lesson():

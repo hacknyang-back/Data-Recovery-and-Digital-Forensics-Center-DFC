@@ -67,7 +67,7 @@ export default function Bench() {
         </Panel>
         <Panel title={t("학습", "Learning")} icon="learn" right={<a className="small" href="#/edu/assessment">{t("역량 평가", "Assessment")}</a>}>
           {(prog?.items ?? []).slice(0, 5).map((p: any) => <div key={p.item} style={{ padding: "5px 0" }}>
-            <div className="row small" style={{ justifyContent: "space-between" }}><span>{p.item}</span><span className="mono">{Math.round(p.best * 100)}%</span></div>
+            <div className="row small" style={{ justifyContent: "space-between" }}><span>{p.item}{p.old && <span className="chip outline" style={{ marginLeft: 6 }}>{t("이전 문항", "older questions")}</span>}</span><span className="mono">{Math.round(p.best * 100)}%</span></div>
             <div className={`bar ${p.best >= .8 ? "ok" : ""}`}><i style={{ width: `${p.best * 100}%` }} /></div></div>)}
           {!prog?.items?.length && <p className="muted">{t("아직 기록이 없습니다. Practice Lab에서 첫 실습을 시작하세요.", "No attempts yet. Start your first Practice Lab task.")}</p>}
           {prog?.recommend?.length > 0 && <><h4 style={{ fontSize: 12.5, margin: "12px 0 4px", color: "var(--text-3)" }}>{t("다음에 볼 것", "Review next")}</h4>

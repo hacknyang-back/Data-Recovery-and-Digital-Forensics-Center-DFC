@@ -473,7 +473,7 @@ def start_scenario(sid):
                     os.replace(Path(td) / p.name, p)
         eid, _ = add_evidence(cid, p, label=ev["id"])
         out.append(eid)
-    db.ex("UPDATE cases SET description=? WHERE id=?", (json.dumps({"scenario": sid, "briefing": s["briefing"]},
+    db.ex("UPDATE cases SET description=? WHERE id=?", (json.dumps({"scenario": sid, "rev": s.get("rev", 1), "briefing": s["briefing"]},
                                                                    ensure_ascii=False), cid))
     return cid, out
 

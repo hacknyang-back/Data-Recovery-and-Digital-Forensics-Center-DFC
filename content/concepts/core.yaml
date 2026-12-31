@@ -1,4 +1,7 @@
 - id: c-storage-basics
+  sources:
+  - title: 'Microsoft: Advanced format (4K) disk compatibility'
+    url: https://learn.microsoft.com/en-us/windows/win32/w8cookbook/advanced-format--4k--disk-compatibility-update
   level: 1
   title:
     ko: 섹터·클러스터·블록
@@ -36,8 +39,11 @@
       en: The last 2 bytes of LBA 0 (MBR) are always 55 AA
     bytes: 55aa
   misconceptions:
-  - ko: 삭제하면 데이터가 0으로 지워진다 → 대부분의 파일시스템은 메타데이터만 바꾼다
-    en: Deleting zeroes the data → most file systems only change metadata
+  - ko: 삭제하면 데이터가 0으로 지워진다
+    en: Deleting zeroes the data
+    fix:
+      ko: 대부분의 파일시스템은 이름과 위치를 적은 곳(메타데이터)만 바꾼다. 내용은 다른 파일이 그 자리를 다시 쓸 때까지 남는다.
+      en: Most file systems only change where the name and the location are kept (metadata). The content stays until another file is written there.
   links:
   - f07-hex
   - f01-disk-explorer
@@ -118,6 +124,11 @@
   - v-fat-delete
   - c-deletion
 - id: c-deletion
+  sources:
+  - title: 'Microsoft: FAT32 File System Specification 1.03'
+    url: https://download.microsoft.com/download/1/6/1/161ba512-40e2-4cc9-843a-923143f3456c/fatgen103.doc
+  - title: 'Linux kernel: sysfs-block (discard_zeroes_data)'
+    url: https://www.kernel.org/doc/Documentation/ABI/stable/sysfs-block
   level: 2
   title:
     ko: 삭제는 무엇을 지우는가
@@ -171,8 +182,14 @@
   misconceptions:
   - ko: 휴지통을 비우면 복구가 불가능하다
     en: Emptying the recycle bin makes recovery impossible
-  - ko: SSD도 HDD와 똑같이 복구된다 → TRIM 이후엔 대부분 0으로 읽힌다
-    en: SSDs recover just like HDDs → after TRIM most blocks read back as zeros
+    fix:
+      ko: 휴지통을 비우는 것도 파일시스템의 삭제다. 내용이 있던 자리를 다른 파일이 다시 쓰지 않았고 장치가 비우지 않았다면 되살릴 수 있다.
+      en: Emptying it is an ordinary deletion by the file system. As long as no other file was written there and the device did not clear it, the content can be recovered.
+  - ko: SSD도 HDD와 똑같이 복구된다
+    en: SSDs recover just like HDDs
+    fix:
+      ko: 운영체제가 TRIM으로 지운 자리를 알리면 SSD가 그 자리를 비울 수 있다. 그 뒤에 무엇이 읽히는지는 장치, 연결 방식, 설정에 따라 다르다. 0일 수도 있고, 옛 내용일 수도 있다.
+      en: With TRIM the operating system tells the SSD which places are free, and the SSD may clear them. What is read there afterwards depends on the device, the connection and the settings; it can be zeros or the old content.
   links:
   - v-fat-delete
   - f02-deleted-recovery
@@ -247,23 +264,30 @@
   - v-ddrescue
   - p-imaging
 - id: c-hash-integrity
+  sources:
+  - title: 'NIST FIPS 180-4 Secure Hash Standard'
+    url: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
   level: 1
   title:
     ko: 해시와 증거 무결성
     en: Hashes and integrity
   prereq: []
   body:
-    ko: '해시는 데이터의 지문이다. 1비트만 달라져도 SHA-256 값이 완전히 달라진다(눈사태 효과).
+    ko: '해시(hash)는 내용으로 계산한 고정 길이 값이다. SHA-256은 언제나 256비트다. 1비트만 달라져도 SHA-256 값이 완전히 달라진다(눈사태 효과).
 
-      증거 등록 시 MD5·SHA-1·SHA-256을 기록하고, 분석 전후 다시 계산해 **변경되지 않았음**을 증명한다.
+      증거를 등록할 때 MD5·SHA-1·SHA-256을 기록하고, 분석 뒤에 다시 계산해 **내용이 그대로인지** 확인한다.
+
+      해시가 답하는 것은 "같은 내용인가"까지다. 누가 만들었는지, 등록하기 전에 바뀌었는지, 적힌 내용이 사실인지는 알려 주지 않는다.
 
       MD5·SHA-1은 충돌 공격이 알려져 있어 단독 사용은 피하고 SHA-256을 함께 기록한다.
 
       '
-    en: 'A hash is a fingerprint of data. Change a single bit and the SHA-256 value changes completely (avalanche effect).
+    en: 'A hash is a value of fixed length computed from the content; SHA-256 always gives 256 bits. Change a single bit and the SHA-256 value changes completely (avalanche effect).
 
-      Record MD5, SHA-1 and SHA-256 when registering evidence, and recompute them before and after analysis to prove it **was
-      not changed**.
+      Record MD5, SHA-1 and SHA-256 when registering evidence, and recompute them after analysis to check that **the content
+      is still the same**.
+
+      A hash answers "is this the same content?" and no more. It does not tell who made it, whether it was changed before it was registered, or whether what it says is true.
 
       MD5 and SHA-1 have known collision attacks, so don''t use them alone; record SHA-256 too.
 
@@ -298,20 +322,23 @@
   links:
   - f08-memory
 - id: c-timestamps
+  sources:
+  - title: 'Microsoft: File Times'
+    url: https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times
   level: 2
   title:
     ko: 타임스탬프와 시간대
     en: Timestamps and time zones
   prereq: []
   body:
-    ko: 'FAT은 **로컬 시간**으로 2초 단위 기록, NTFS는 **UTC** 100ns 단위(FILETIME, 1601년 기준), ext4는 UTC 초(+나노초).
+    ko: 'FAT은 **로컬 시간**으로 기록한다. 수정 시각은 2초 단위, 만든 시각에는 10ms 칸이 더 있고, 접근은 날짜만 남는다. 삭제 시각 칸은 없다. NTFS는 **UTC** 100ns 단위(FILETIME, 1601년 기준), ext4는 UTC 초(+나노초).
 
       서로 다른 증거를 하나의 타임라인에 놓으려면 **UTC로 정규화**하고 원래 시간대를 함께 표시해야 한다.
 
       MACB: Modified, Accessed, Changed(메타데이터 변경), Born(생성).
 
       '
-    en: 'FAT records **local time** in 2-second units, NTFS **UTC** in 100 ns units (FILETIME, since 1601), ext4 UTC seconds
+    en: 'FAT records **local time**: the modification time in 2-second units, the creation time with an extra 10 ms field, and only a date for the last access. It has no field for the time of deletion. NTFS records **UTC** in 100 ns units (FILETIME, since 1601), ext4 UTC seconds
       (+ nanoseconds).
 
       To place different evidence on one timeline, **normalize to UTC** and show the original time zone alongside.

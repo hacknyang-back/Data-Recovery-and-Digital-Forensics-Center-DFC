@@ -1,7 +1,8 @@
 id: s-insider-leak
+rev: 2  # the questions and answers were corrected in 0.7.0: results of the older questions are kept apart
 title:
-  ko: 퇴사 예정자의 설계 문서 유출
-  en: Departing employee data leak
+  ko: 반납된 USB와 외부 통신 기록
+  en: A returned USB stick and outside traffic
 level: 2
 duration_min: 40
 skills:
@@ -11,16 +12,22 @@ skills:
 - reporting
 simulated: true
 briefing:
-  ko: "A사 연구원 김OO(가명)이 퇴사 이틀 전 업무용 USB를 반납했다. 보안팀은 설계 문서 유출을 의심한다.\n제공 증거: ① 반납된 USB 이미지 ② 해당 PC의 네트워크 캡처(PCAP). \n모든 데이터는\
-    \ 교육용으로 생성된 가상 데이터다.\n"
-  en: 'Researcher Kim (pseudonym) at Company A returned a work USB stick two days before leaving. The security team suspects
-    design documents were leaked.
+  ko: |
+    **의뢰인의 말**: "A사 연구원 김OO(가명)이 퇴사 이틀 전에 업무용 USB를 반납했습니다. 설계 문서를 밖으로 보내고 지운 것 같습니다."
 
-    Evidence provided: (1) an image of the returned USB stick, (2) a network capture (PCAP) from that PC.
+    이 말은 의혹입니다. 증거에서 읽은 사실이 아닙니다.
 
-    All data is synthetic, generated for training.
+    **받은 자료**: ① 반납된 USB의 이미지 ② 그 PC의 네트워크 캡처(PCAP). 모두 교육용으로 만든 가상 자료입니다.
 
-    '
+    **할 일**: 두 자료에서 읽은 것만으로 어디까지 말할 수 있는지 답합니다.
+  en: |
+    **What the client says**: "Researcher Kim (a pseudonym) at Company A returned a work USB stick two days before leaving. We think Kim sent design documents out and deleted them."
+
+    This is a suspicion, not something read from the evidence.
+
+    **What you received**: (1) an image of the returned USB stick, (2) a network capture (PCAP) from that PC. All of it is synthetic data made for training.
+
+    **Your task**: say how far you can go with only what these two hold.
 evidence:
 - id: ev-usb
   kind: disk
@@ -28,46 +35,139 @@ evidence:
 - id: ev-pcap
   kind: pcap
   generator: insider-leak
+excerpt: leak.http
 questions:
 - id: q1
   q:
-    ko: USB에서 삭제된 설계 문서의 파일명은?
-    en: What is the file name of the design document deleted from the USB stick?
-  accept:
-  - DESIGN.PDF
+    ko: USB의 삭제된 PDF 항목에서 실제로 읽히는 이름은?
+    en: What can actually be read of the name in the deleted PDF entry on the USB stick?
+  options:
+  - id: q1-1
+    ko: DESIGN.PDF
+    en: DESIGN.PDF
+  - id: q1-2
+    ko: RESIGN.PDF
+    en: RESIGN.PDF
+  - id: q1-3
+    ko: ESIGN.PDF 앞에 한 글자가 더 있었고, 그 글자는 남아 있지 않다
+    en: ESIGN.PDF with one more character in front, and that character is gone
+  - id: q1-4
+    ko: 이름은 하나도 읽을 수 없다
+    en: Nothing of the name can be read
+  answer: q1-3
+  needs: [ev-usb]
   explain:
-    ko: 삭제 파일 복구에서 _ESIGN.PDF가 보인다. FAT은 첫 글자를 0xE5로 바꾸므로 원래 첫 글자는 추정해야 한다(D).
-    en: Deleted Recovery shows _ESIGN.PDF. FAT replaces the first character with 0xE5, so the original first letter has to
-      be inferred (D).
+    ko: FAT는 삭제할 때 이름의 첫 바이트를 0xE5로 바꿉니다. 화면의 _ESIGN.PDF에서 _는 읽지 못한 글자의 자리입니다. D라고 짐작할 수는 있지만 이 항목에서 읽은 것은 아닙니다.
+    en: On deletion FAT sets the first byte of the name to 0xE5. In _ESIGN.PDF the _ stands for a character that could not be read. You may guess a D, but you did not read it in this entry.
 - id: q2
   q:
-    ko: 문서가 업로드된 외부 도메인은?
-    en: To which external domain was the document uploaded?
+    ko: 외부 서버로 간 HTTP 요청의 Host는?
+    en: What is the Host of the HTTP request that went to an outside server?
   accept:
   - files.exfil-drop.example
+  needs: [ev-pcap]
   explain:
-    ko: DNS 질의와 HTTP Host 헤더 모두에서 같은 도메인이 보인다.
-    en: The same domain appears in both the DNS queries and the HTTP Host header.
+    ko: 네트워크 포렌식의 HTTP 목록에서 읽습니다. 도메인의 단어는 누군가 붙인 이름일 뿐, 무슨 일이 있었는지 알려 주지 않습니다.
+    en: Read it in the HTTP list of Network Forensics. The words in a domain are only a name that somebody chose; they do not tell what happened.
 - id: q3
   q:
-    ko: 업로드 요청의 URI 경로는?
-    en: What is the URI path of the upload request?
-  accept:
-  - /upload/design.zip
+    ko: 그 요청의 메서드와 URI는?
+    en: What are the method and the URI of that request?
+  options:
+  - id: q3-1
+    ko: GET /upload/design.zip
+    en: GET /upload/design.zip
+  - id: q3-2
+    ko: POST /upload/design.zip
+    en: POST /upload/design.zip
+  - id: q3-3
+    ko: PUT /upload/design.zip
+    en: PUT /upload/design.zip
+  - id: q3-4
+    ko: GET /wiki/weekly
+    en: GET /wiki/weekly
+  answer: q3-1
+  needs: [ev-pcap]
   explain:
-    ko: 네트워크 포렌식의 HTTP 요청 목록에서 확인한다.
-    en: Check the HTTP request list in Network Forensics.
+    ko: 메서드는 GET입니다. GET은 서버에 자료를 달라고 하는 요청입니다. 이 요청에는 본문이 없고, 다음 응답에 본문이 있습니다. 주소에 upload라는 글자가 있어도 보냈다는 뜻이 아닙니다.
+    en: The method is GET, which asks the server for something. This request has no body; the response after it has one. The word upload in the address does not mean that something was sent.
 - id: q4
   q:
-    ko: 유출 직후 증거 인멸 시도로 볼 수 있는 행위는?
-    en: Which action right after the leak looks like an attempt to destroy evidence?
+    ko: 이 두 자료만으로, 설계 문서가 유출됐고 그 뒤에 삭제됐다고 말할 수 있는가?
+    en: With only these two, can you say that the design document was leaked and deleted afterwards?
+  options:
+  - id: q4-1
+    ko: 말할 수 있다. 주소에 upload와 design이 있고, USB에서 같은 문서가 지워졌다
+    en: Yes. The address contains upload and design, and the same document was deleted from the stick
+  - id: q4-2
+    ko: 이 자료로는 알 수 없다. 보낸 기록이 없고, 삭제한 시각도 남아 있지 않다
+    en: It cannot be determined. There is no record of sending, and no time of deletion
+  - id: q4-3
+    ko: 유출되지 않았다. 요청에 본문이 없다
+    en: It was not leaked. The request has no body
+  - id: q4-4
+    ko: 삭제가 먼저이고 통신이 나중이다. 파일의 시각이 통신보다 이르다
+    en: The deletion came first and the traffic later. The file's times are earlier than the traffic
+  answer: q4-2
   accept:
-  - 삭제
-  - delete
+  - 알 수 없
+  - 입증되지 않
+  - 확정할 수 없
+  - cannot be determined
+  - not proven
+  needs: [ev-usb, ev-pcap]
   explain:
-    ko: 업로드 후 USB의 원본 문서를 삭제했다. 삭제 시각과 업로드 시각을 타임라인에서 비교하라.
-    en: After the upload, the original document on the USB stick was deleted. Compare the deletion and upload times on the
-      timeline.
+    ko: PCAP에 있는 것은 서버가 zip을 보내 준 기록입니다. PC가 문서를 보낸 기록은 없습니다. USB의 항목에는 만든 시각과 수정 시각만 있고 삭제 시각이 없어, 통신과의 앞뒤를 정할 수 없습니다. 다른 길로 유출됐을 가능성도 이 자료로는 없앨 수 없습니다.
+    en: The PCAP holds a record of the server sending a zip. There is no record of the PC sending a document. The entry on the stick has a creation and a modification time but no deletion time, so its order with the traffic is unknown. Nor can this evidence rule out a leak by another way.
+followup:
+  q:
+    ko: 더 확인하려면 어떤 자료가 필요한가? 까닭과 함께 한 가지를 적는다. (채점하지 않음)
+    en: What else would you need to go further? Name one thing and say why. (not graded)
+report:
+  ko: |
+    **관찰**
+
+    - USB 이미지의 WORK 폴더에 삭제 표시(0xE5)가 된 항목이 하나 있다. 남은 이름은 ESIGN.PDF, 크기는 {{u01.usb.size}}바이트다.
+    - 그 항목의 수정 시각은 {{u01.usb.changed}}다. FAT에는 시간대가 적히지 않는다. 삭제 시각 칸은 없다.
+    - PCAP의 {{leak.http.2.n}}번 프레임은 {{leak.http.2.src}}에서 {{leak.http.2.dst}}로 간 GET 요청이고 본문은 {{leak.http.2.body}}바이트다.
+    - {{leak.http.3.n}}번 프레임은 그 서버의 200 응답이고 본문은 {{leak.http.3.body}}바이트, 처음 네 바이트는 50 4B 03 04(ZIP)다.
+
+    **해석**
+
+    - 이 PC는 그 서버에 zip 하나를 요청했고 서버가 보내 주었다.
+    - USB의 PDF와 이 zip이 같은 문서라는 근거는 없다.
+
+    **말할 수 없는 것**
+
+    - 문서가 유출됐는지, 유출되지 않았는지.
+    - 누가, 언제, 왜 지웠는지. 삭제와 통신 가운데 무엇이 먼저인지.
+
+    **더 필요한 자료**
+
+    - PC의 디스크 이미지: 받은 zip과 USB 연결 기록이 있는지 본다.
+    - 더 긴 기간의 프록시·방화벽 기록: 밖으로 보낸 요청이 있었는지 본다.
+  en: |
+    **Observed**
+
+    - The folder WORK in the USB image has one entry marked as deleted (0xE5). What is left of the name is ESIGN.PDF; the size is {{u01.usb.size}} bytes.
+    - The entry was modified at {{u01.usb.changed}}. FAT records no time zone. It has no field for the time of deletion.
+    - Frame {{leak.http.2.n}} of the PCAP is a GET request from {{leak.http.2.src}} to {{leak.http.2.dst}} with a body of {{leak.http.2.body}} bytes.
+    - Frame {{leak.http.3.n}} is that server's 200 response with a body of {{leak.http.3.body}} bytes; its first four bytes are 50 4B 03 04 (ZIP).
+
+    **What it means**
+
+    - This PC asked that server for a zip, and the server sent it.
+    - Nothing shows that the PDF on the stick and this zip are the same document.
+
+    **What cannot be said**
+
+    - Whether the document was leaked, or that it was not.
+    - Who deleted it, when and why. Whether the deletion or the traffic came first.
+
+    **What else is needed**
+
+    - A disk image of the PC: is the received zip there, and is there a record of the stick being connected?
+    - Proxy and firewall logs of a longer period: did any request send data out?
 links:
 - c-network
 - c-deletion

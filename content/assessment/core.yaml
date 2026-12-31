@@ -126,16 +126,16 @@
   options:
   - ko: 압축률 확인
     en: Checking the compression ratio
-  - ko: 분석이 증거를 변경하지 않았음을 증명
-    en: Proving that the analysis did not change the evidence
+  - ko: 분석한 뒤에도 증거의 내용이 그대로인지 확인
+    en: Checking that the content of the evidence is still the same after the analysis
   - ko: 파일 형식 확인
     en: Checking the file format
   - ko: 암호 해제
     en: Decryption
   answer: 1
   explain:
-    ko: 무결성 증명이 증거 능력의 기반이다.
-    en: Proof of integrity is the basis of admissibility.
+    ko: 해시가 보이는 것은 같은 내용인가까지다. 법정에서 증거로 쓸 수 있는지는 수집 권한, 절차, 관리 기록 같은 여러 조건을 따로 본다.
+    en: A hash shows whether the content is the same and no more. Whether it can be used in court depends on other conditions too, such as authority, procedure and custody records.
   links:
   - c-hash-integrity
   - v-hash
@@ -148,16 +148,16 @@
   options:
   - ko: UTC 100ns 단위
     en: UTC in 100 ns units
-  - ko: 로컬 시간 2초 단위
-    en: Local time in 2-second units
+  - ko: 로컬 시간으로 적고, 수정 시각은 2초 단위
+    en: Local time, the modification time in 2-second units
   - ko: 유닉스 시간 나노초 단위
     en: Unix time in nanoseconds
   - ko: 시간 정보가 없다
     en: There is no time information
   answer: 1
   explain:
-    ko: FAT은 로컬 시간·2초 해상도. 타임라인 통합 시 시간대 정규화가 필요하다.
-    en: FAT stores local time at 2-second resolution. A combined timeline needs time-zone normalization.
+    ko: FAT은 로컬 시간으로 적는다. 수정 시각은 2초 단위, 만든 시각에는 10ms 칸이 있고, 접근은 날짜만 있다. 타임라인을 합칠 때 시간대를 맞춰야 한다.
+    en: FAT stores local time. The modification time has 2-second steps, the creation time an extra 10 ms field, the access only a date. A combined timeline needs time-zone normalization.
   links:
   - c-timestamps
 - id: a-sni

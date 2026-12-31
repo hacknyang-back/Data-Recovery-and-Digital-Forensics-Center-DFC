@@ -6,7 +6,7 @@ from functools import lru_cache
 
 import yaml
 
-from . import config, db, jobs, services
+from . import config, db, jobs, observe, services
 
 KINDS = ("concepts", "features", "visuals", "practice", "scenarios", "assessment", "glossary", "easy")
 
@@ -108,20 +108,28 @@ WHY = {"recoverable": {"ko": "메타데이터와 데이터가 모두 남아 있�
        "overwritten": {"ko": "모든 클러스터가 덮어써짐 → 원본 복구 불가", "en": "Every cluster was overwritten → the original cannot be recovered"}}
 
 
+def item_key(s):
+    """The name a scenario's results are kept under. Corrected questions get another one: an older result answers other questions."""
+    return s["id"] if s.get("rev", 1) == 1 else f"{s['id']}@{s['rev']}"
+
+
 def grade_investigation(sid, answers):
-    """answers: {question_id: {"answer": str, "evidence": [refs]}}. Conclusions without evidence earn half."""
+    """answers: {question_id: {"answer": str, "evidence": [refs]}}. Conclusions without evidence earn half. Whether the cited evidence
+    is the one that holds the answer is said, but does not change the points."""
     s = content()[sid]
     per, total = [], 0.0
     for q in s["questions"]:
         a = answers.get(q["id"], {})
         given = str(a.get("answer", "")).strip().lower()
-        ok = any(acc.lower() in given for acc in q["accept"]) if given else False
-        cited = bool(a.get("evidence"))
+        ok = bool(given) and (given == q.get("answer") or any(acc.lower() in given for acc in q.get("accept", [])))
+        cited = list(a.get("evidence") or [])
         pts = (1.0 if cited else 0.5) if ok else 0.0
         total += pts
-        per.append({"id": q["id"], "correct": ok, "evidence_cited": cited, "points": pts,
-                    "feedback": q.get("explain") if not ok or not cited else {"ko": "근거와 함께 정답", "en": "Correct, with evidence"}})
-    return record(sid, "investigation", total / len(s["questions"]), {"questions": per})
+        per.append({"id": q["id"], "correct": ok, "evidence_cited": bool(cited), "points": pts,
+                    "evidence_fits": set(q["needs"]) <= set(cited) if cited and "needs" in q else None,
+                    "feedback": q.get("explain") if not ok or not cited else {"ko": "정답. 근거를 제출함", "en": "Correct, evidence handed in"}})
+    out = record(item_key(s), "investigation", total / len(s["questions"]), {"questions": per})
+    return {**out, "report": observe.fill(s["report"])} if "report" in s else out
 
 
 def grade_assessment(answers):
@@ -176,7 +184,10 @@ def public(it):
     """An item as the browser may see it: no answers, accepted strings or rubrics."""
     it = {k: v for k, v in it.items() if k != "grading"}
     if it["kind"] == "scenarios":
-        it["questions"] = [{k: v for k, v in q.items() if k not in ("accept", "explain")} for q in it["questions"]]
+        it.pop("report", None)  # shown after the answers were handed in
+        it["questions"] = [{k: v for k, v in q.items() if k not in ("accept", "answer", "needs", "explain")} for q in it["questions"]]
+        if "excerpt" in it:
+            it["excerpt"] = observe.value(it["excerpt"])
     if it["kind"] == "assessment":
         it = {k: v for k, v in it.items() if k not in ("answer", "rubric", "explain")}
     if isinstance(it.get("explain"), dict):
@@ -192,9 +203,12 @@ def record(item, kind, score, detail):
 
 def progress_summary():
     rows = db.q("SELECT item, kind, MAX(score) best, COUNT(*) attempts, MAX(ts) last FROM progress GROUP BY item")
-    weak = [r["item"] for r in rows if r["best"] < 0.7]
+    now = {item_key(s) for s in by_kind("scenarios")}
+    for r in rows:
+        r["old"] = r["kind"] == "investigation" and r["item"] not in now  # it answered the questions of an older version
+    weak = [r["item"] for r in rows if r["best"] < 0.7 and not r["old"]]
     recs = []
-    for w in weak:
+    for w in (w.partition("@")[0] for w in weak):
         if w in content():
             recs += [x for x in related(w) if x["kind"] in ("concepts", "visuals", "practice")]
     last_assess = db.one("SELECT detail FROM progress WHERE kind='assessment' ORDER BY ts DESC LIMIT 1")
