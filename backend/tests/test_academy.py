@@ -104,6 +104,66 @@ def test_the_values_agree_with_the_engines(tmp_path):
     assert zlib.crc32(head[:16] + bytes(4) + head[20:]) == struct.unpack_from("<I", head, 16)[0] and value("u04.crc_primary") and value("u04.crc_backup")
 
 
+def test_the_file_systems_agree_with_the_sleuth_kit(tmp_path):
+    """observe_more.py reads FAT, NTFS and ext4 with struct. The Sleuth Kit must find the same content at the same places."""
+    import hashlib
+
+    import pytsk3
+    v = observe.value
+
+    def runs(lab, path):
+        img = disk.open_image(labfactory.build(labfactory.load_recipe(lab), tmp_path)[0])
+        fs = pytsk3.FS_Info(img, offset=1048576)
+        f = fs.open(path)
+        return [1048576 + r.addr * fs.info.block_size for a in f if a.info.flags & pytsk3.TSK_FS_ATTR_NONRES for r in a][0], f.info.meta
+    at, meta = runs("lab-fat-basic", "/DOCS/REPORT.PDF")
+    assert (at, meta.size) == (v("u05.at"), v("u05.report.size"))
+    assert runs("lab-fat-basic", "/LOGO.PNG")[0] == v("u05.logo.at")
+    at, meta = runs("lab-ntfs-basic", "/CONTRACT.PDF")
+    assert (at, meta.size) == (v("u07.contract.at"), v("u07.contract.size"))
+    at, meta = runs("lab-ext4-basic", "/home/alice/todo.txt")
+    assert (at, meta.addr, meta.size) == (v("u08.at"), v("u08.ino"), v("u08.inode.size"))
+    gone = {d["name"]: d for d in disk.deleted_with_recoverability(disk.open_image(tmp_path / "lab-ntfs-basic.img"), 1048576)}
+    assert set(gone) == {r["name"] for r in v("u07.table") if r["listed"]["en"] == "yes"} and "BUDGET.PDF" not in gone
+    assert gone["HOLIDAY.JPG"]["inode"] == v("u07.files.photo.record") and gone["NOTES.TXT"]["blocks"] == 0
+    img = disk.open_image(tmp_path / "lab-ext4-basic.img")
+    truth = json.loads((tmp_path / "lab-ext4-basic.manifest.json").read_text(encoding="utf-8")) if (tmp_path / "lab-ext4-basic.manifest.json").exists() else labfactory.build(labfactory.load_recipe("lab-ext4-basic"), tmp_path)[1]
+    for f in truth["files"]:
+        if f["deleted"]:
+            g = v("u08.gone." + f["name"].split(".")[0])
+            assert g["at"] == f["image_offset"] and hashlib.sha256(img.read(g["at"], g["size"])).hexdigest() == f["sha256"] and g["whole"]
+
+
+def test_sectors_and_clusters_of_the_overwritten_files():
+    """The engine counts sectors; the lesson counts clusters. Both must describe the same places."""
+    for r in O["u09"]["rows"]:
+        assert -(-r["sectors"] // O["u09"]["spc"]) == r["clusters"] and -(-r["reused_sectors"] // O["u09"]["spc"]) == r["reused"]
+        assert r["clusters"] == -(-r["size"] // O["u09"]["room"]) and r["left"] == r["clusters"] - r["reused"]
+    assert [(r["name"], r["clusters"], r["reused"], r["grade"], r["same"]) for r in O["u09"]["rows"]] == [("_ECRET.PDF", 6, 6, "C", False), ("_RIP1.JPG", 38, 14, "B", False), ("_EMO.TXT", 4, 0, "A", True)]
+
+
+def test_the_traces_agree_with_the_parsers(tmp_path):
+    """What units 12 to 14 show, against the parsers behind the Windows, Linux and browser screens."""
+    from dfc.artifacts import browser, linux, windows
+    from dfc.observe_more import utc
+    v = observe.value
+    at = lambda t: disk.open_image(labfactory.build(labfactory.load_recipe(t), tmp_path)[0])
+    w = at("lab-windows-user")
+    times = {t["path"].strip("/"): t for t in windows.si_fn_times(w, 1048576)}
+    for r in v("u12.times"):
+        assert [utc(times[r["name"]][k]["created"]) for k in ("si", "fn")] == [r["si"], r["fn"]]
+    bin_ = next(f for f in disk.list_files(w, 1048576) if f["name"].startswith("$I"))
+    rec = windows.recycle_i(disk.read_file(w, 1048576, bin_["inode"]))
+    assert (rec["original_path"], rec["original_size"]) == (v("u12.bin_path"), v("u12.bin_size")) and (utc(rec["deleted"]) if isinstance(rec["deleted"], (int, float)) else str(rec["deleted"])[:19].replace("T", " ")) == v("u12.bin_when")
+    chrome = browser.find_browser_dbs(w, 1048576)[0]
+    assert [x["url"] for x in chrome["visits"]] == [x["url"] for x in v("u14.visits")] and [x["target"] for x in chrome["downloads"]] == [x["path"] for x in v("u14.downloads")]
+    assert [utc(x["ts"]) for x in chrome["visits"]] == [x["utc"] for x in v("u14.visits")]
+    fox = browser.find_browser_dbs(at("lab-linux-desktop"), 1048576)[0]
+    assert [(x["url"], utc(x["ts"])) for x in fox["visits"]] == [(x["url"], x["utc"]) for x in v("u14.firefox")]
+    r = linux.analyze(at("lab-linux-server"), 1048576)
+    assert {a["user"] for a in r["accounts"] if str(a["uid"]) == "0"} == set(v("u13.zero")) and r["brute_force"][0]["ip"] == v("u13.ok_ip")
+
+
 @pytest.mark.skipif(not engines.which("tshark"), reason="needs TShark")
 def test_the_traffic_agrees_with_tshark(tmp_path):
     from dfc.labfactory.pcaps import PCAPS
@@ -303,6 +363,32 @@ def test_no_answer_leaves_the_server_before_it_is_earned():
             hidden = [v for v in k["variants"] if v["id"] not in {q["id"] for q in seen["checks"]}]
             assert hidden and all(v["q"]["en"] not in json.dumps(seen, ensure_ascii=False) for v in hidden)
         finish(uid)
+
+
+def test_looking_together_shows_values_and_no_lesson():
+    """For a class: what was read, for every unit and whatever the progress, without explanations, questions or hints."""
+    listed = c.get("/api/academy/together").json()["units"]
+    assert [u["id"] for u in listed] == READY
+    before = c.get("/api/academy").json()
+    for uid in READY:
+        x, text = academy.course()[1][uid], c.get(f"/api/academy/together?unit={uid}").text
+        d = json.loads(text)
+        assert d["blocks"] and all(b["data"] if "data" in b else b["tabs"] for b in d["blocks"]) and "note" not in re.findall(r'"(\w+)":', text)
+        for k in x["checks"]:
+            for q in k["variants"]:
+                assert json.dumps(q["q"]["en"])[1:-1] not in text and json.dumps(q["explain"]["en"])[1:-1] not in text
+        assert json.dumps(x["why"]["en"])[1:-1] not in text
+    assert c.get("/api/academy").json() == before and c.get("/api/academy/together?unit=u99").status_code == 404
+
+
+def test_there_is_a_place_to_rest_after_unit_11():
+    if "u11" not in READY:
+        pytest.skip("not written yet")
+    finish(*[u for u in READY if u <= "u11"])
+    s = c.get("/api/academy").json()
+    assert "쉬어도" in s["before"]["rest"]["ko"] and unit("u11")["rest"] and s["rank"]["ko"] == "상병" and not unit("u10")["rest"]
+    parts = next(x for x in c.get("/api/academy/map").json()["stages"] if x["id"] == "s3")["parts"]
+    assert [p["title"]["ko"] for p in parts] == ["복구 검증", "기록 판독"]
 
 
 def test_g09_other_exercises_do_not_open_lessons():

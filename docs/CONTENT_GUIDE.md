@@ -8,7 +8,7 @@ All content is YAML under `content/`; no code changes needed. Each item needs a 
 | concepts | `c-` | title{ko,en}, level 1–3, prereq[], body (markdown subset: **bold**, `code`, *italic*, "- " lists), example{bytes hex, caption}, misconceptions[] |
 | features | `fNN-` | title, route |
 | visuals | `v-` | title, sim (fat/hash/ddrescue), summary, simplifications[] |
-| practice | `p-` | lab (recipe id), title, objective, background, hints[], grading{type: recover_deleted/carve/partition/imaging, expected[]}, explanation |
+| practice | `p-` | lab (recipe id), tools[] (screens to open), submit[jobs/lba/imaging] (what is handed in), title, objective, background, hints[], grading{type: recover_deleted/carve/partition/imaging, expected[], partition: true to ask for the start LBA too}, explanation |
 | scenarios | `s-` | rev (raise it when questions change: older results are kept apart), briefing, evidence[{id, kind: disk(lab)/pcap(generator)}], questions[{id, q, accept[] or options[{id, ko, en}] + answer, needs[evidence ids], explain}], excerpt (a name in observed.json), followup, report, simulated: true |
 | assessment | `a-` | type mcq(options, answer index) or explain(rubric: ["kw1|alt", …]), area, explain |
 | glossary | `g-` | term{ko,en}, def |

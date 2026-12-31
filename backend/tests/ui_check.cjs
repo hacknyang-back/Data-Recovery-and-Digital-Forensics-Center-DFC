@@ -385,6 +385,29 @@ const FLOWS = {
     check(p.at, (await p.getByText("04단원으로").count()) === 0, "a real case points to a lesson");
     await p.context().close();
   },
+  async "look together"(b) {
+    const p = await open(b);
+    await p.go("/edu/course/together");
+    await p.locator("main select").selectOption("u15");
+    await p.getByText("GET /upload/design.zip HTTP/1.1").waitFor();
+    check(p.at, (await p.locator("main form").count()) === 0, "questions in the class view");
+    await p.context().close();
+  },
+  /* Everything is handed in: the screen says which files are right and which are not the original. */
+  async "practice results"(b) {
+    const p = await open(b), main = p.locator("main");
+    await p.go("/edu/practice/p-deleted-overwrite");
+    await main.getByRole("button", { name: /실습 시작/ }).click();
+    await main.getByRole("link", { name: "삭제 파일 복구" }).first().click();
+    await main.getByRole("button", { name: "보이는 항목 모두 선택" }).click();
+    await main.getByRole("button", { name: /선택한 3개 복구/ }).click();
+    await main.getByText("완료", { exact: true }).first().waitFor();
+    await p.go("/edu/practice/p-deleted-overwrite", "practice results");
+    await main.getByRole("button", { name: /복구 작업 1개 제출/ }).click();
+    await main.getByText("맞은 파일 (원본과 해시가 같음) 1").waitFor();
+    await main.getByText("원본과 다른 파일 2").waitFor();
+    await p.context().close();
+  },
   async "course cannot be loaded"(b) {
     const p = await open(b);
     p.at = "course chunk missing"; p.expectError = true;
