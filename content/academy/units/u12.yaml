@@ -1,7 +1,7 @@
 id: u12
 rev: 1
 question: {ko: "파일이 있었다는 것과 실행됐다는 것은 어떻게 다른가?", en: "How does “the file was there” differ from “it was run”?"}
-task: {ko: "휴지통 기록과 NTFS의 두 가지 시각을 읽고, 각각 무엇을 말해 주는지 가립니다.", en: "Read a recycle bin record and the two sets of NTFS times, and sort out what each one tells."}
+task: {ko: "휴지통 기록과 NTFS의 두 가지 시각을 읽고, 각각으로 무엇을 알 수 있는지 가립니다.", en: "Read a recycle bin record and the two sets of NTFS times, and sort out what each one tells."}
 outcome: {ko: "Windows의 기록에서 ‘있었다’, ‘버렸다’, ‘실행했다’를 구분하고, 필요한 기록의 이름을 댈 수 있습니다.", en: "In Windows records you can tell “was there”, “was discarded” and “was run” apart, and name the record you would need."}
 why:
   ko: "11단원까지는 파일의 내용을 되찾았습니다. 이제 운영체제가 남긴 기록을 읽습니다. Windows는 하는 일마다 다른 곳에 다른 기록을 남깁니다. 한 기록이 말하는 것을 넘어서 읽지 않아야 합니다."
@@ -38,7 +38,7 @@ observe:
     en: "**$SI** ($STANDARD_INFORMATION) is the time shown in Explorer, and programs can change it. **$FN** ($FILE_NAME) is written together with the name of the file. INVOICE.PDF has {{u12.invoice.si}} in $SI and {{u12.invoice.fn}} in $FN: a creation time long before its name was written on this volume. That is **a lead to follow**, not proof of manipulation."
 - id: run
   type: more
-  title: {ko: "더 알아보기: 실행을 말해 주는 기록과, 이 표본에 없는 것", en: "More: records about running, and what this sample does not have"}
+  title: {ko: "더 알아보기: 실행을 알 수 있는 기록과, 이 표본에 없는 것", en: "More: records about running, and what this sample does not have"}
   body:
     ko: |
       프로그램의 실행은 다른 기록에서 찾습니다.
@@ -107,7 +107,7 @@ checks:
     - {id: k3, ko: "안 된다. zip은 실행할 수 없으니 아무 의미가 없는 기록이다", en: "No. A zip cannot be run, so the record means nothing"}
     - {id: k4, ko: "된다. 문서를 버린 시각과 가깝다", en: "Yes. It is close to the time when the document was discarded"}
     answer: k2
-    look: {ko: "‘더 알아보기: 실행을 말해 주는 기록’을 펴서 이 표본에 무엇이 없는지 확인하세요.", en: "Open “More: records about running” and check what this sample does not have."}
+    look: {ko: "‘더 알아보기: 실행을 알 수 있는 기록’을 펴서 이 표본에 무엇이 없는지 확인하세요.", en: "Open “More: records about running” and check what this sample does not have."}
     mark: {block: run}
     explain: {ko: "받은 것과 실행한 것은 다른 일이고 다른 곳에 남습니다. 시각이 가깝다는 것은 더 찾아볼 까닭이 될 뿐입니다.", en: "Downloading and running are different actions and are recorded in different places. Being close in time is only a reason to look further."}
   - id: b2

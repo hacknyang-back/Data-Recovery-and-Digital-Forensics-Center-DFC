@@ -16,7 +16,7 @@ observe:
 - id: frames
   type: table
   src: u15.rows
-  title: {ko: "캡처에서 말이 오간 프레임 (이 PC는 10.20.0.15)", en: "The frames of the capture that say something (this PC is 10.20.0.15)"}
+  title: {ko: "DNS와 HTTP의 요청·응답이 있는 프레임 (이 PC는 10.20.0.15)", en: "The frames with DNS and HTTP requests and responses (this PC is 10.20.0.15)"}
   does: {ko: "프레임마다 보낸 쪽과 본문의 크기를 함께 읽으세요. 자료는 **본문**에 담겨 움직입니다.", en: "For each frame read the sender together with the size of the body. Data travels in the **body**."}
   cols:
   - {key: n, ko: "프레임", en: "Frame", num: true}
@@ -29,7 +29,7 @@ observe:
   type: text
   body:
     ko: |
-      - **DNS**는 이름으로 주소를 묻는 말입니다. {{u15.dns.1.n}}번은 물었다는 기록이고, 접속했다는 기록은 아닙니다.
+      - **DNS**는 이름으로 주소를 묻는 요청입니다. {{u15.dns.1.n}}번은 물었다는 기록이고, 접속했다는 기록은 아닙니다.
       - **GET**은 ‘보내 달라’는 요청입니다. {{u15.ask.n}}번의 본문은 {{u15.ask.body}}바이트라 PC가 자료를 보내지 않았습니다. {{u15.reply.n}}번은 서버의 응답이고 본문이 {{u15.reply.body}}바이트입니다. zip은 **서버에서 PC로** 왔습니다. 주소의 upload는 경로의 이름일 뿐입니다.
     en: |
       - **DNS** asks for the address of a name. Frame {{u15.dns.1.n}} records the question, not a connection.
@@ -38,7 +38,7 @@ observe:
   type: table
   src: u15.pair
   title: {ko: "두 자료에서 꺼낸 내용", en: "The contents taken from both sources"}
-  does: {ko: "USB의 _ESIGN.PDF와 {{u15.reply.n}}번 프레임의 본문입니다. zip은 다른 파일을 담는 그릇이라, 안에 PDF가 들어 있는지도 봐야 합니다.", en: "_ESIGN.PDF from the stick and the body of frame {{u15.reply.n}}. A zip is a container for other files, so also check whether a PDF is inside."}
+  does: {ko: "USB의 _ESIGN.PDF와 {{u15.reply.n}}번 프레임의 본문입니다. zip은 여러 파일을 한 파일에 저장하는 형식이라, 안에 PDF가 저장돼 있는지도 봐야 합니다.", en: "_ESIGN.PDF from the stick and the body of frame {{u15.reply.n}}. A zip is a format that stores several files in one, so also check whether a PDF is stored inside."}
   cols:
   - {key: what, ko: "내용", en: "Content"}
   - {key: size, ko: "크기", en: "Size", num: true}
@@ -52,7 +52,7 @@ observe:
     ko: |
       **TLS(https)**로 암호화되면 요청의 주소와 본문을 읽을 수 없습니다. 접속을 시작할 때 보내는 서버 이름(SNI)은 보이는 경우가 많지만, 언제나 있는 것은 아닙니다. 이때 말할 수 있는 것은 ‘이 이름의 서버와, 이 시각에, 이만큼 주고받았다’까지입니다. 이 표본은 암호화되지 않은 HTTP입니다.
 
-      **메모리(RAM)**는 전원을 끄면 사라지는 자료입니다. 실행 중인 프로세스, 열린 연결, 풀린 암호 열쇠처럼 디스크에 남지 않는 것이 있습니다. 그래서 켜져 있는 PC를 만나면 끄기 전에 메모리를 먼저 얻을지 정합니다. 메모리 화면은 Volatility 3를 씁니다. 이 단원은 그것이 없어도 끝낼 수 있습니다.
+      **메모리(RAM)**는 전원을 끄면 사라지는 자료입니다. 실행 중인 프로세스, 열린 연결, 메모리에 올라온 암호 키처럼 디스크에 남지 않는 것이 있습니다. 그래서 켜져 있는 PC를 만나면 끄기 전에 메모리를 먼저 얻을지 정합니다. 메모리 화면은 Volatility 3를 씁니다. 이 단원은 그것이 없어도 끝낼 수 있습니다.
     en: |
       With **TLS (https)** the address of a request and the body cannot be read. The server name sent at the start (SNI) is often visible, but not always there. What you can say then is: with a server of this name, at this time, this much was exchanged. This sample is plain HTTP.
 
@@ -90,7 +90,7 @@ checks:
     - {id: k3, ko: "6번에서 PC가 문서 12바이트를 밖으로 보냈다", en: "In frame 6 the PC sent out 12 bytes of a document"}
     - {id: k4, ko: "6번에서 PC가 본문 12바이트를 받았다", en: "In frame 6 the PC received a body of 12 bytes"}
     answer: [k1, k4]
-    look: {ko: "표에서 6번 프레임의 ‘방향’을 읽고, DNS가 무엇을 하는 말인지 표 아래의 설명에서 확인하세요.", en: "Read the direction of frame 6 in the table, and check below it what DNS is for."}
+    look: {ko: "표에서 6번 프레임의 ‘방향’을 읽고, DNS가 무엇을 하는 요청인지 표 아래의 설명에서 확인하세요.", en: "Read the direction of frame 6 in the table, and check below it what DNS is for."}
     mark: {block: frames, field: 6}
     explain: {ko: "DNS는 이름을 물은 것이고, 접속은 그 뒤의 다른 프레임입니다. 6번은 회사 안 서버가 PC에 보낸 응답입니다.", en: "DNS only asks for the name; connecting happens in later frames. Frame 6 is a response from a server inside the company to the PC."}
 - id: b

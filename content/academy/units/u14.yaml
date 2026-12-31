@@ -129,7 +129,7 @@ checks:
     look: {ko: "‘더 알아보기: 시각의 기준이 다르다’의 마지막 줄에서 그 이름을 누가 적는지 보세요.", en: "See in the last line of “More: the clocks count from different days” who writes those names."}
     mark: {block: clocks}
     explain: {ko: "이름은 프로그램이 설정에서 가져와 적은 값입니다. 버릴 정보는 아니고, 계정이나 다른 기록과 맞춰 볼 단서로 적습니다.", en: "The program took the names from its settings. They are not worthless: note them as leads to compare with accounts and other records."}
-say: {ko: "브라우저 기록 한 줄을 골라, 그 줄이 말해 주는 행동을 정확한 낱말로 적어 보세요.", en: "Choose one row of the browser history and name exactly the action it shows."}
+say: {ko: "브라우저 기록 한 줄을 골라, 그 줄로 알 수 있는 행동을 정확한 낱말로 적어 보세요.", en: "Choose one row of the browser history and name exactly the action it shows."}
 bridge:
   learned: {ko: "연 것과 받은 것은 읽었고, 올린 것과 읽은 것, 사람은 확인하지 못했습니다.", en: "You read what was opened and received, but could not confirm uploading, reading or the person."}
   next: {ko: "방문 기록과 실제 통신은 어떤 관계일까요? 통신에서 방향을 읽어 봅니다.", en: "How does a visit relate to the real traffic? Next, read the direction in a capture."}
