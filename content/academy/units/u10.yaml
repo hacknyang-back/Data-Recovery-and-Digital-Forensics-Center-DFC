@@ -1,0 +1,125 @@
+id: u10
+rev: 1
+question: {ko: "파일이 열리면 원본과 같은가?", en: "If a file opens, is it the same as the original?"}
+task: {ko: "조각난 사진을 되살린 결과에서 시작과 끝 모양, 열림, 해시를 따로 확인합니다.", en: "For recovered pictures that were stored in pieces, check start and end, opening, and hash separately."}
+outcome: {ko: "‘모양이 맞다’, ‘열린다’, ‘원본과 같다’를 구분해 적을 수 있습니다.", en: "You can keep apart “it has the right shape”, “it opens” and “it equals the original”."}
+why:
+  ko: "09단원의 파일은 덮여서 달라졌습니다. 덮이지 않았어도 결과가 다를 수 있습니다. 파일이 여러 자리에 나뉘어 있으면(**조각화, fragmentation**), 삭제로 순서를 잃은 뒤에는 조각을 바르게 잇기 어렵기 때문입니다."
+  en: "The files in unit 09 changed because they were overwritten. A result can differ without that. When a file is stored in several places (**fragmentation**) and the deletion erased their order, the pieces are hard to join correctly."
+predict:
+  q: {ko: "꺼낸 JPEG가 FF D8로 시작하고 FF D9로 끝납니다. 원본과 같은 사진일까요?", en: "A JPEG that was taken out starts with FF D8 and ends with FF D9. Is it the original picture?"}
+  options:
+  - {id: p1, ko: "같다. 시작과 끝이 맞다", en: "Yes, start and end are right"}
+  - {id: p2, ko: "사이에 다른 것이 있을 수 있다", en: "Something else may lie in between"}
+  - {id: p3, ko: "사진이 아니다", en: "It is not a picture"}
+observe:
+- id: map
+  type: cells
+  src: u10.cells
+  title: {ko: "클러스터 2~63번: 세 파일의 조각", en: "Clusters 2 to 63: the pieces of three files"}
+  does: {ko: "지우기 전에 파일마다 받은 클러스터입니다. J가 어디에서 끊기고 다시 이어지는지 보세요.", en: "The clusters each file had before the deletion. See where the J stop and go on."}
+  legend:
+  - {s: jpg, mark: "J", tone: a, ko: "_RAG.JPG", en: "_RAG.JPG"}
+  - {s: png, mark: "P", tone: b, ko: "_HOLE.PNG", en: "_HOLE.PNG"}
+  - {s: pdf, mark: "D", tone: ok, ko: "_APER.PDF", en: "_APER.PDF"}
+  - {s: used, mark: "●", tone: meta, ko: "지우지 않은 파일", en: "existing file"}
+  - {s: empty, mark: "·", tone: none, ko: "빈 자리", en: "free"}
+- id: bytes
+  type: tabs
+  title: {ko: "카빙이 꺼낸 JPEG 한 개", en: "One JPEG taken out by carving"}
+  does: {ko: "카빙은 시작 모양부터 끝 모양까지 이어서 꺼냅니다. ②에 무엇이 있는지 보세요.", en: "Carving takes everything from the start mark to the end mark. See what is in ②."}
+  tabs:
+  - {src: u10.head, title: {ko: "① 시작", en: "① Start"}, note: {ko: "`FF D8 FF`. JPEG의 시작 모양(header)입니다. 클러스터 {{u10.by.frag.first}}번입니다.", en: "`FF D8 FF`, the start mark (header) of a JPEG, in cluster {{u10.by.frag.first}}."}}
+  - {src: u10.break, title: {ko: "② {{u10.by.frag.clusters}}개 가운데 {{u10.by.frag.cut}}개 뒤", en: "② After {{u10.by.frag.cut}} of {{u10.by.frag.clusters}}"}, note: {ko: "{{u10.by.frag.cut_last}}번 다음은 20번입니다. 그런데 여기에는 `89 50 4E 47`, **PNG의 시작**이 있습니다. 사진의 나머지는 {{u10.by.frag.next}}번부터 있습니다. 이어서 꺼내면 다른 파일이 사이에 섞입니다.", en: "After {{u10.by.frag.cut_last}} comes cluster 20. But here is `89 50 4E 47`, **the start of a PNG**. The rest of the photo goes on at {{u10.by.frag.next}}. Taking everything in a row mixes another file in."}}
+  - {src: u10.tail, title: {ko: "③ 끝", en: "③ End"}, note: {ko: "`FF D9`. JPEG의 끝 모양(footer)입니다. 꺼낸 크기는 {{u10.by.frag.carved_size|n}}바이트이고 원래 사진은 {{u10.by.frag.size|n}}바이트입니다.", en: "`FF D9`, the end mark (footer) of a JPEG. {{u10.by.frag.carved_size|n}} bytes were taken out; the photo had {{u10.by.frag.size|n}}."}}
+- id: checks
+  type: table
+  src: u10.rows
+  title: {ko: "네 파일을 네 가지로 확인하면", en: "Four files, four checks"}
+  does: {ko: "마지막 줄은 원본 사진에서 1비트만 바꾼 사본입니다. 앞의 세 칸과 마지막 칸을 견주세요.", en: "The last row is a copy of the original photo with one bit changed. Compare the first three checks with the last."}
+  cols:
+  - {key: name, ko: "파일", en: "File", mono: true}
+  - {key: parts, ko: "원래 클러스터", en: "Original clusters", mono: true}
+  - {key: head, ko: "시작 모양", en: "Start mark"}
+  - {key: foot, ko: "끝 모양", en: "End mark"}
+  - {key: opens, ko: "끝까지 풀림", en: "Decodes fully"}
+  - {key: result, ko: "해시", en: "Hash"}
+- id: twice
+  type: more
+  title: {ko: "더 알아보기: 같은 파일이 두 번 나오는 까닭", en: "More: why the same file can turn up twice"}
+  body:
+    ko: |
+      _APER.PDF는 삭제 파일 복구로도, 카빙으로도 나왔고 두 결과의 해시가 같습니다. 파일이 두 개 있었던 것이 아니라 **같은 자리({{u10.by.paper.at|n}}바이트)를 두 방법으로 찾은 것**입니다. 보고서에는 하나로 적고 두 방법을 함께 적습니다.
+
+      카빙한 결과에 이름을 붙일 때도 조심합니다. DFC는 위치로 이름을 만듭니다. 내용이 비슷하다고 목록에 있는 이름을 붙이지 않습니다.
+    en: |
+      _APER.PDF was found by Deleted Recovery and by carving, and both results have the same hash. There were not two files; **the same place (byte {{u10.by.paper.at|n}}) was found in two ways**. A report lists it once, with both methods.
+
+      Be careful when naming carved files too. DFC names them by position. Do not give them a name from the list only because the content looks right.
+tools:
+- {route: /pro/carving, ko: "파일 카빙", en: "File Carving", does: {ko: "찾은 파일을 미리보기와 함께 보여 줍니다. 결과 세 개 가운데 제대로 보이는 것이 있는지 보세요.", en: "Shows what it found with a preview. See whether any of the three results looks right."}}
+- {route: /pro/deleted, ko: "삭제 파일 복구", en: "Deleted Recovery", does: {ko: "같은 파일들을 디렉터리 항목으로 되살립니다. _RAG.JPG의 등급이 B인 까닭을 읽어 보세요.", en: "Recovers the same files through their directory entries. Read why _RAG.JPG is graded B."}}
+lab: lab-fat-fragment
+practice: {job: carve, ko: "훈련 이미지에서 카빙을 끝내면 직접 실습으로 기록됩니다.", en: "Finishing a carving job on the training image counts as hands-on practice."}
+compare:
+- {ko: "조각난 JPEG, PNG", en: "JPEG and PNG in pieces", seen: {ko: "시작과 끝 모양은 맞지만 끝까지 풀리지 않고, 원본과 해시가 다름", en: "Start and end are right, but they do not decode fully and the hashes differ"}, ok: false}
+- {ko: "이어진 PDF", en: "PDF in one piece", seen: {ko: "두 방법 모두 원본과 해시가 같음", en: "The hash equals the original with both methods"}, ok: true}
+- {ko: "1비트를 바꾼 사진", en: "Photo with one bit changed", seen: {ko: "끝까지 풀려 열리지만 원본과 해시가 다름", en: "Decodes fully and opens, but the hash differs"}, ok: false}
+mistake:
+  wrong: {ko: "“사진이 잘 보이니 원본을 되살린 것이다.”", en: "“The picture looks fine, so the original was recovered.”"}
+  right: {ko: "1비트가 바뀐 사진도 그대로 열립니다. 눈으로 보거나 여는 것으로는 원본과 같은지 알 수 없습니다. 원본의 해시가 있을 때만 같다고 말할 수 있습니다.", en: "A picture with a changed bit opens just the same. Looking at it or opening it does not tell whether it is the original. Only the hash of the original allows you to say so."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    q: {ko: "지도에서 _RAG.JPG(J)의 첫 조각이 끝나는 클러스터와, 다음 조각이 시작하는 클러스터를 읽으세요.", en: "In the map, read the cluster where the first piece of _RAG.JPG (J) ends and the one where the next piece starts."}
+    fields:
+    - {id: end, ko: "첫 조각의 끝 (클러스터 번호)", en: "End of the first piece (cluster)", unit: {ko: "", en: ""}, answer: "{{u10.by.frag.cut_last}}", traps: [{value: "{{u10.by.frag.last}}", say: {ko: "그 값은 파일의 마지막 클러스터입니다. J가 처음 끊기는 곳을 찾으세요.", en: "That is the last cluster of the file. Find where the J stop for the first time."}}, {value: "{{u10.by.frag.cut}}", say: {ko: "그 값은 첫 조각의 클러스터 수입니다. 끝나는 번호를 읽으세요.", en: "That is how many clusters the piece has. Read the number where it ends."}}]}
+    - {id: next, ko: "다음 조각의 시작 (클러스터 번호)", en: "Start of the next piece (cluster)", unit: {ko: "", en: ""}, answer: "{{u10.by.frag.next}}", traps: [{value: "{{u10.by.whole.first}}", say: {ko: "그 자리는 P, 곧 PNG의 조각입니다. J가 다시 나오는 번호를 찾으세요.", en: "That place is a P, a piece of the PNG. Find the number where the J come back."}}]}
+    look: {ko: "‘클러스터 2~63번’의 칸에서 J가 P로 바뀌는 곳과, 다시 J가 나오는 곳을 보세요.", en: "Under “Clusters 2 to 63” see where the J turn into P and where J comes back."}
+    mark: {block: map}
+    explain: {ko: "{{u10.by.frag.parts}}번의 세 조각입니다. {{u10.by.frag.cut_last}}번 뒤에 PNG가 끼어 있어 이어서 읽으면 섞입니다.", en: "Three pieces: {{u10.by.frag.parts}}. After {{u10.by.frag.cut_last}} the PNG lies in between, so reading in a row mixes them."}
+  - id: a2
+    type: numbers
+    q: {ko: "지도에서 _HOLE.PNG(P)의 첫 조각이 끝나는 클러스터와, 다음 조각이 시작하는 클러스터를 읽으세요.", en: "In the map, read the cluster where the first piece of _HOLE.PNG (P) ends and the one where the next piece starts."}
+    fields:
+    - {id: end, ko: "첫 조각의 끝 (클러스터 번호)", en: "End of the first piece (cluster)", unit: {ko: "", en: ""}, answer: "{{u10.by.whole.cut_last}}", traps: [{value: "{{u10.by.whole.last}}", say: {ko: "그 값은 파일의 마지막 클러스터입니다. P가 처음 끊기는 곳을 찾으세요.", en: "That is the last cluster of the file. Find where the P stop for the first time."}}]}
+    - {id: next, ko: "다음 조각의 시작 (클러스터 번호)", en: "Start of the next piece (cluster)", unit: {ko: "", en: ""}, answer: "{{u10.by.whole.next}}", traps: [{value: "{{u10.by.frag.next}}", say: {ko: "그 자리는 J, 곧 JPEG의 조각입니다. P가 다시 나오는 번호를 찾으세요.", en: "That place is a J, a piece of the JPEG. Find the number where the P come back."}}]}
+    look: {ko: "‘클러스터 2~63번’의 칸에서 P가 J로 바뀌는 곳과, 다시 P가 나오는 곳을 보세요.", en: "Under “Clusters 2 to 63” see where the P turn into J and where P comes back."}
+    mark: {block: map}
+    explain: {ko: "{{u10.by.whole.parts}}번의 세 조각입니다. {{u10.by.whole.cut_last}}번 뒤에 JPEG의 조각이 끼어 있습니다.", en: "Three pieces: {{u10.by.whole.parts}}. After {{u10.by.whole.cut_last}} a piece of the JPEG lies in between."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "꺼낸 사진이 시작과 끝 모양이 맞고, 프로그램에서 잘 열립니다. 원본의 해시는 없습니다. 말할 수 있는 것은 무엇인가요?", en: "A picture that was taken out has the right start and end and opens in a program. There is no hash of the original. What can you say?"}
+    options:
+    - {id: k1, ko: "원본과 같은 사진이다", en: "It is the same picture as the original"}
+    - {id: k2, ko: "조각나지 않은 파일이었다", en: "The file was not in pieces"}
+    - {id: k3, ko: "JPEG로 열린다. 원본과 같은지는 확인하지 못했다", en: "It opens as a JPEG. Whether it equals the original was not confirmed"}
+    - {id: k4, ko: "누군가 고친 사진이다", en: "Somebody altered the picture"}
+    answer: k3
+    look: {ko: "‘네 파일을 네 가지로 확인하면’의 마지막 줄을 보세요. 열리는 파일의 해시가 어떻게 됐나요?", en: "See the last row under “Four files, four checks”. What about the hash of a file that opens?"}
+    mark: {block: checks, field: FRAG-1BIT.JPG}
+    explain: {ko: "1비트가 바뀐 사본도 모양이 맞고 열렸습니다. 여는 것은 형식을 확인하는 일이고, 원본과 같은지는 다른 질문입니다.", en: "The copy with one bit changed also had the right shape and opened. Opening checks the format; being the original is another question."}
+  - id: b2
+    type: choice
+    q: {ko: "삭제 파일 복구에서 꺼낸 PDF와 카빙으로 꺼낸 PDF의 SHA-256이 같고 시작 위치도 같습니다. 어떻게 적어야 할까요?", en: "The PDF from Deleted Recovery and the one from carving have the same SHA-256 and the same start position. What do you write?"}
+    options:
+    - {id: k1, ko: "같은 문서가 디스크에 두 개 있었다", en: "The same document was on the disk twice"}
+    - {id: k2, ko: "한 자리의 파일을 두 방법으로 찾았다", en: "One file at one place was found in two ways"}
+    - {id: k3, ko: "둘 가운데 하나는 잘못된 결과다", en: "One of the two results is wrong"}
+    - {id: k4, ko: "누군가 문서를 복사했다", en: "Somebody copied the document"}
+    answer: k2
+    look: {ko: "‘더 알아보기: 같은 파일이 두 번 나오는 까닭’을 펴서 위치를 확인하세요.", en: "Open “More: why the same file can turn up twice” and check the position."}
+    mark: {block: twice}
+    explain: {ko: "위치가 같으니 디스크에 있던 것은 하나입니다. 해시가 같다는 것만으로 두 개였다고 세지 않습니다.", en: "The position is the same, so there was one on the disk. An equal hash alone does not make it two."}
+say: {ko: "‘모양이 맞다’, ‘열린다’, ‘원본과 같다’를 각각 무엇으로 확인하는지 적어 보세요.", en: "Write how you check each of these: the shape is right, it opens, it equals the original."}
+bridge:
+  learned: {ko: "모양, 열림, 원본과 같음이 서로 다른 확인이라는 것을 봤습니다.", en: "You saw that shape, opening and being the original are different checks."}
+  next: {ko: "디스크를 끝까지 읽지 못했다면 그 구간은 어떻게 알아볼까요?", en: "If a disk could not be read to the end, how do you recognise those areas?"}
+links: [c-carving, p-carving]
+sources:
+- {title: "W3C: Portable Network Graphics (PNG) Specification", url: "https://www.w3.org/TR/png/", says: {ko: "PNG의 시작 8바이트와 마지막 IEND", en: "The first eight bytes of a PNG and the last chunk IEND"}}
+- {title: "ITU-T T.81 (JPEG)", url: "https://www.w3.org/Graphics/JPEG/itu-t81.pdf", says: {ko: "JPEG의 시작 FF D8과 끝 FF D9", en: "Start FF D8 and end FF D9 of a JPEG"}}

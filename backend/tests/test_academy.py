@@ -292,16 +292,17 @@ def test_g08_a_locked_unit_shows_no_lesson_and_takes_no_answer():
 
 
 def test_no_answer_leaves_the_server_before_it_is_earned():
-    finish("u01", "u02", "u03")
     for uid in READY:
         x, seen = academy.course()[1][uid], unit(uid)
         open_checks = [q for q in seen["checks"] if not q["passed"]]
+        assert len(open_checks) == 2
         assert all("explain" not in q for q in open_checks)
         text = json.dumps(open_checks)
         assert not re.search(r'"(answer|traps|look|mark|wrong)"', text)
         for k in x["checks"]:
             hidden = [v for v in k["variants"] if v["id"] not in {q["id"] for q in seen["checks"]}]
             assert hidden and all(v["q"]["en"] not in json.dumps(seen, ensure_ascii=False) for v in hidden)
+        finish(uid)
 
 
 def test_g09_other_exercises_do_not_open_lessons():

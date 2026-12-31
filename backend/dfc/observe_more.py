@@ -407,7 +407,7 @@ def bad_sectors(td):  # 11
     used = max(x["image_offset"] + x["size"] for x in m["files"]) // S
     one = bad[2]
     return {"size": len(img), "copy_size": len(copy), "bad": bad, "places": len(bad), "sectors": sum(b["count"] for b in bad), "bytes": sum(b["bytes"] for b in bad), "status": res["status"], "same": _sha(copy) == _sha(img), "used_until": used, "map": [list(x) for x in _map(res, len(img))],
-            "zeros": _hexed(copy, one["at"], 32), "one": one, "free": _hexed(copy, (one["lba"] + one["count"] + 64) * S, 32), "free_lba": one["lba"] + one["count"] + 64}
+            "zeros": _hexed(copy, one["at"], 32), "one": one, "free": _hexed(copy, (one["lba"] + one["count"] + 64) * S, 32), "free_lba": one["lba"] + one["count"] + 64, "second": bad[1], "sum": " + ".join(str(b["count"]) for b in bad), "no_first": sum(b["count"] for b in bad[1:])}
 
 
 def _map(res, size):
