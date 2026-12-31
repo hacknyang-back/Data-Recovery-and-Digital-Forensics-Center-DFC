@@ -62,3 +62,13 @@ USB를 뽑는 경우를 시험용 디스크로 확인한 다음에 켠다. `ReOp
 - 시험 폴더 이름에는 한글과 공백을 넣는다. 공백 없는 폴더에서는 드러나지 않는 문제가 있었다.
 - 자동 시험용 복사본에 인터넷 표시(`Zone.Identifier`)를 붙이지 않는다. 실행할 때마다 사람이 눌러야 하는 경고가 뜬다.
 - 실제 드라이브로 시험하지 않는다. 실습 이미지는 `python -m dfc lab build`로 만든다.
+
+## 2027-01-01 · v0.7.0 Windows 시험 실패 인계
+
+[초안 PR #7](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/pull/7)의 `feature/loupe-academy`, `5e3351a` 기준이다. [Ubuntu 로컬 기록](../TEST_REPORT.md)은 653 통과·126 건너뜀이며 Windows 전용 85건을 제외했다. 같은 커밋의 [Linux Actions](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52988054525)는 성공했다.
+
+[Windows 2025 전체 시험 로그](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/actions/runs/52988054503/job/164063430054)에서 pytest 630 통과, 1 실패, 43 건너뜀, 경고 2건으로 종료 코드 1을 확인했다. 최초이자 유일한 실패는 `backend/tests/test_artifacts.py:21`의 `test_dataset_directory_is_isolated`다. 오류는 `AssertionError: assert WindowsPath(…) == WindowsPath(…)`이며 경로는 생략했다. 실제값에는 8.3 짧은 디렉터리명이, 기대값에는 긴 이름이 쓰였다.
+
+`backend/tests/conftest.py`는 `os.path.abspath`로 시험 자료 경로를 지정하고 `backend/dfc/datasets.py`의 `root()`는 이 문자열을 Path로 반환한다. 반면 `backend/dfc/config.py`의 DATA_DIR과 명시적 표본의 기대값에는 `resolve()`가 적용된다. 경로 정규화 방식이 달라 등식이 실패했다. 이 로그만으로 격리 이탈이나 실제 파일 접근을 판정할 수 없다.
+
+후속 작업은 시험 설정과 단언의 정규화 기준을 맞추는 것이다. 격리 Windows에서 짧은 이름·긴 이름과 명시적 합성 표본 경로를 각각 점검하고, 의도적으로 다른 폴더는 계속 거부되는지 확인한다. backend에서 `python -m pytest tests/test_artifacts.py::test_dataset_directory_is_isolated -q` 후 저장소 루트에서 `scripts/windows/test.ps1`을 실행한다. 이번에는 로그와 코드만 대조했다. 수정 및 Windows 재시험 전까지 발행을 보류한다.
