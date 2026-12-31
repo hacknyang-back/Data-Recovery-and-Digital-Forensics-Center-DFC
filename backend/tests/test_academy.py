@@ -1,5 +1,6 @@
 """The course: what it shows is what the samples hold, what opens and what counts, and that it locks nothing but lessons.
 The G numbers are those of the acceptance list the course was built to."""
+import copy
 import json
 import re
 import shutil
@@ -18,7 +19,7 @@ from dfc import academy, api, config, db, disk, edu, engines, jobs, labfactory, 
 
 c = TestClient(api.app, base_url="http://127.0.0.1")
 O = observe.load()
-READY = [u for u in ("u01", "u02", "u03", "u04") if u in academy.course()[1]]
+READY = sorted(academy.course()[1])  # the units that have a lesson: the first ones, without a gap
 
 
 @pytest.fixture(autouse=True)
@@ -171,7 +172,7 @@ def test_g01_a_new_learner_starts_with_one_thing():
     s = c.get("/api/academy").json()
     assert s["rank"]["ko"] == "이병" and s["stage"] == {"id": "s1", "title": {"ko": "입문", "en": "Introduction"}, "units": 3, "done": 0}
     assert s["now"]["id"] == "u01" and s["now"]["state"] == "open" and not s["badge"] and s["promoted"] is None
-    assert Counter(states().values()) == {"open": 1, "locked": 3, "soon": 14}
+    assert Counter(states().values()) == Counter(open=1, locked=len(READY) - 1, soon=18 - len(READY)) and READY == [f"u{n:02}" for n in range(1, len(READY) + 1)]
 
 
 def test_g02_looking_and_guessing_do_not_count():
@@ -245,12 +246,28 @@ def test_g05_the_last_check_of_the_stage_promotes_and_opens_one_unit():
     assert c.get("/api/academy").json()["promoted"] is None
 
 
+@pytest.mark.parametrize("last, rank, after", [("u08", "상병", "u09"), ("u15", "병장", "u16")])
+def test_g05_the_later_stages_promote_in_the_same_way(last, rank, after):
+    if last not in READY:
+        pytest.skip(f"{last} is not written yet")
+    before = [u for u in READY if u < last]
+    finish(*before)
+    old = c.get("/api/academy").json()["rank"]["ko"]
+    solve(last, "a")
+    assert c.get("/api/academy").json()["rank"]["ko"] == old != rank and states()[after] in ("locked", "soon")
+    r = solve(last, "b")
+    assert r["promoted"]["rank"]["ko"] == rank and r["promoted"]["next"]["id"] == after and states()[after] in ("open", "soon")
+
+
 def test_units_that_are_not_written_yet_never_finish_a_stage():
-    finish("u01", "u02", "u03", "u04")
+    finish(*READY)
     s = c.get("/api/academy").json()
-    assert s["rank"]["ko"] == "일병" and s["stage"]["done"] == 1
-    if "u05" not in READY and "u05" not in academy.course()[1]:
-        assert s["now"] is None and s["waiting"]["id"] == "u05" and unit("u05")["state"] == "soon"
+    stages = academy.course()[0]["stages"]
+    whole = [x for x in stages if all(u["id"] in READY for u in x["units"])]
+    assert s["rank"]["ko"] == ["이병", "일병", "상병", "병장", "병장"][len(whole)] and s["badge"] == (len(whole) == 4)
+    if len(READY) < 18:
+        after = f"u{len(READY) + 1:02}"
+        assert s["now"] is None and s["waiting"]["id"] == after and unit(after)["state"] == "soon"
 
 
 def test_g07_going_over_a_finished_unit_changes_nothing():
@@ -387,7 +404,7 @@ def test_opening_lessons_makes_no_case_and_no_job():
 def test_g14_a_unit_added_later_takes_no_rank_away(monkeypatch):
     finish("u01", "u02", "u03")
     c0, lessons = academy.course()
-    more = json.loads(json.dumps(c0))
+    more = copy.deepcopy(c0)
     more["stages"][0]["units"].insert(1, {**more["stages"][0]["units"][1], "id": "u99", "title": {"ko": "새 단원", "en": "New unit"}})
     for n, u in enumerate((u for s in more["stages"] for u in s["units"]), 1):
         u["no"] = n

@@ -145,7 +145,7 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
   const next = (n: number, label: string) => step === n && !all && <div style={{ marginTop: 14 }}><button className="btn" onClick={() => go(n + 1)}>{label}<Icon name="chev" /></button></div>;
   const picked = u.predict.options.find((o: any) => o.id === guess);
   const body = [
-    <div key={0} className="stack"><p style={{ margin: 0 }}>{tt(u.predict.q)}</p>
+    <div key={0} className="stack"><p style={{ margin: 0 }}><Inline src={tt(u.predict.q)} /></p>
       <div role="radiogroup" aria-label={t("내 예상", "What I expect")} className="opts">{u.predict.options.map((o: any) => <label key={o.id} className={`opt ${guess === o.id ? "on" : ""}`}><input type="radio" name="predict" checked={guess === o.id} disabled={!!u.place.predict} onChange={() => setGuess(o.id)} />{tt(o)}</label>)}</div>
       <p className="does">{t("맞히는 문제가 아닙니다. 보고 난 뒤 견주려고 적어 둡니다.", "This is not a test. It is kept so that you can compare later.")}</p>{next(0, picked ? t("눈으로 확인하기", "See it yourself") : t("모르겠어요, 확인하러 가기", "Not sure, let me look"))}</div>,
     <div key={1} className="stack">{u.observe.map((b: any) => <Block key={b.id} b={b} mark={mark?.block === b.id ? mark : null} />)}{next(1, t("직접 찾기", "Find it yourself"))}</div>,
@@ -167,7 +167,7 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
   return <Page title={tt(u.question)} desc={<><span className="chip">{no(u.unit.no)} {tt(u.unit.title)}</span> {finished && <span className="chip ok"><Icon name="check" />{t("완료", "done")}</span>} {u.practice?.done && <span className="chip real">{t("직접 실습 완료", "hands-on practice done")}</span>}</>}
     actions={<>{reach === 5 && <button className="btn ghost" aria-pressed={all} onClick={() => setAll(!all)}>{all ? t("하나씩 보기", "One at a time") : t("모두 펼치기", "Open all")}</button>}<a className="btn ghost" href="#/edu/course"><Icon name="back" />{t("오늘 할 것", "Today's step")}</a></>}>
     <div className="course stack" ref={box}>
-      <div className="panel pad intro"><p><b>{t("이번에 할 일", "To do")}</b> {tt(u.task)}</p><p><b>{t("끝나면", "Afterwards")}</b> {tt(u.outcome)}</p><p className="muted">{tt(u.why)}</p></div>
+      <div className="panel pad intro"><p><b>{t("이번에 할 일", "To do")}</b> {tt(u.task)}</p><p><b>{t("끝나면", "Afterwards")}</b> {tt(u.outcome)}</p><p className="muted"><Inline src={tt(u.why)} /></p></div>
       {STEPS.map((s, i) => { const open = all || i === step, can = i <= reach; return <section key={i} data-step={i} className={`panel step ${open ? "on" : ""}`}>
         <h2><button aria-expanded={open} disabled={!can || all} onClick={() => (open ? undefined : (setStep(i), setMark(null)))}><i>{i < reach || (i === 4 && finished) || (i === 5 && finished) ? "✓" : i + 1}</i>{t(...s)}{!can && <span className="sr">{t("앞을 마치면 열립니다", "opens after the step before")}</span>}</button></h2>
         {open && <div className="in-step">{body[i]}</div>}</section>; })}
@@ -219,7 +219,7 @@ function Check({ q, label, unit, draft, setDraft, show, onDone, reload }: { q: a
   </form>;
 }
 
-const Inline = ({ src }: { src: string }) => <>{src.split(/(`[^`]+`)/).map((x, i) => (x.startsWith("`") ? <code key={i}>{x.slice(1, -1)}</code> : x))}</>;
+const Inline = ({ src }: { src: string }) => <>{src.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((x, i) => (x.startsWith("`") ? <code key={i}>{x.slice(1, -1)}</code> : x.startsWith("**") ? <b key={i}>{x.slice(2, -2)}</b> : x))}</>;
 
 /* ============================================================== blocks a lesson is made of */
 function Block({ b, mark }: { b: any; mark: Mark }) {
@@ -229,7 +229,7 @@ function Block({ b, mark }: { b: any; mark: Mark }) {
   if (b.type === "more") return <details data-block={b.id} className={cls}><summary>{tt(b.title)}</summary><Md src={tt(b.body)} /></details>;
   if (b.type === "lines") return <div data-block={b.id} className={`stack ${cls}`} style={{ gap: 8 }}>{b.rows.map((r: any, i: number) => <div key={i} className="line"><span className={`chip ${i ? "real" : ""}`}>{tt(r.tag)}</span><span>{tt(r)}</span></div>)}</div>;
   const V = ({ hex: HexBlock, tabs: TabsBlock, copies: Copies, sums: Sums, address: Address, table: TableBlock, cells: Cells, map: MapBlock } as Record<string, any>)[b.type];
-  return <div data-block={b.id} className={cls}><Lens title={tt(b.title)} right={<span className="chip">{t("미리 확인한 예시", "checked beforehand")}</span>}>{b.does && <p className="does"><Inline src={tt(b.does)} /></p>}<V b={b} mark={mark} /></Lens>
+  return <div data-block={b.id} className={cls}><Lens title={tt(b.title)} right={!b.written && <span className="chip">{t("미리 확인한 예시", "checked beforehand")}</span>}>{b.does && <p className="does"><Inline src={tt(b.does)} /></p>}<V b={b} mark={mark} /></Lens>
     {b.note && <div className="note"><Md src={tt(b.note)} /></div>}</div>;
 }
 

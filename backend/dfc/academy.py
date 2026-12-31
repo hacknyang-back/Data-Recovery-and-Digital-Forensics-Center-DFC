@@ -162,7 +162,9 @@ def _variant(check, row):
 
 def _block(b):
     """A block of a lesson with the observed values it names, instead of their name."""
-    out = {k: v for k, v in b.items() if k != "src"}
+    out = {k: v for k, v in b.items() if k not in ("src", "rows") or b.get("type") == "lines"}
+    if b.get("type") == "table" and "rows" in b:  # a summary written by the author, not a reading
+        out.update(data=b["rows"], written=True)
     if "src" in b:
         out["data"] = observe.value(b["src"])
     if "tabs" in b:
@@ -224,7 +226,7 @@ def together(uid=None):
         raise Unknown(uid)
     x = lessons[uid]
     bare = lambda b: {k: v for k, v in b.items() if k not in ("note", "does")} | ({"tabs": [bare(t) for t in b["tabs"]]} if "tabs" in b else {})  # noqa: E731
-    return {"unit": _name(_unit(uid)), "question": x["question"], "blocks": [bare(_block(b)) for b in x["observe"] if b["type"] in DATA],
+    return {"unit": _name(_unit(uid)), "question": x["question"], "blocks": [bare(_block(b)) for b in x["observe"] if b["type"] in DATA and "rows" not in b],
             "tools": [{k: t[k] for k in ("route", "ko", "en")} for t in x.get("tools", [])]}
 
 
@@ -458,7 +460,8 @@ def problems():
                 if m["block"] not in seen_in:
                     say(at, f"the hint points at {m['block']}, which is not there")
                 elif "field" in m:
-                    d = observe.value(seen_in[m["block"]]["src"])
+                    where = seen_in[m["block"]]
+                    d = where["rows"] if "rows" in where else observe.value(where["src"])
                     if str(m["field"]) not in [str(f.get("id", f.get("n", f.get("name")))) for f in (d if isinstance(d, list) else d.get("fields", d.get("copies", [])))]:
                         say(at, f"the hint points at {m['field']}, which is not there")
     return out

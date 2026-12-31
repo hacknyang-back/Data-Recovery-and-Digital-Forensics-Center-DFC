@@ -93,8 +93,9 @@ def three_parts(td):  # 05
     return {"report": report, "budget": budget, "fat": _fat_piece(img, 2, 8), "first": first, "lba": f["data_lba"] + (first - 2) * f["spc"], "at": _cluster(f, first), "data": _hexed(img, _cluster(f, first), 48),
             "clusters": n, "last": first + n - 1, "room": room, "held": n * room, "slack": n * room - size, "end": _hexed(img, end // 16 * 16 - 16, 48), "end_at": end, "end_row": end // 16 * 16 - 16,
             "data_lba": f["data_lba"], "spc": f["spc"], "cells": cells, "before": f["data_lba"] + (first - 3) * f["spc"],
-            "gone": {"first": b, "lba": f["data_lba"] + (b - 2) * f["spc"], "at": _cluster(f, b), "data": _hexed(img, _cluster(f, b), 32), "fat": f"{_fat16(img, b, 1)[1][0]:04X}"},
-            "logo": {"entry": logo, "first": _val(logo, "first"), "lba": f["data_lba"] + (_val(logo, "first") - 2) * f["spc"], "at": _cluster(f, _val(logo, "first"))}}
+            "gone": {"first": b, "lba": f["data_lba"] + (b - 2) * f["spc"], "at": _cluster(f, b), "without_two": f["data_lba"] + b * f["spc"], "data": _hexed(img, _cluster(f, b), 32), "fat": f"{_fat16(img, b, 1)[1][0]:04X}"},
+            "logo": {"entry": logo, "first": _val(logo, "first"), "lba": f["data_lba"] + (_val(logo, "first") - 2) * f["spc"], "at": _cluster(f, _val(logo, "first")),
+                     "without_two": f["data_lba"] + _val(logo, "first") * f["spc"], "without_times": f["data_lba"] + _val(logo, "first") - 2}}
 
 
 def fat_deletion(td):  # 06
@@ -204,7 +205,7 @@ def _run_piece(img, nt, n):
     p["fields"] = [put("type", "속성 종류 (80 = $DATA)", "Attribute type (80 = $DATA)", d["off"], 4, "80"), put("out", "바깥 표시 (1 = 레코드 밖)", "Non-resident flag (1 = outside)", d["off"] + 8, 1, 1),
                    put("size", "파일 크기", "File size", d["off"] + 48, 8, d["size"]), put("head", "런 머리", "Run header", d["run_at"], 1, f"{head:02X}"),
                    put("count", "클러스터 수", "Cluster count", d["run_at"] + 1, a, count), put("lcn", "시작 클러스터 (LCN)", "Start cluster (LCN)", d["run_at"] + 1 + a, b, lcn)]
-    return {"piece": p, "lcn": lcn, "count": count, "size": d["size"], "at": PART + lcn * nt.cs, "start": _hexed(img, PART + lcn * nt.cs, 32), "in_part": lcn * nt.cs}
+    return {"piece": p, "lcn": lcn, "count": count, "size": d["size"], "at": PART + lcn * nt.cs, "start": _hexed(img, PART + lcn * nt.cs, 32), "in_part": lcn * nt.cs, "room": count * nt.cs, "swapped": int.from_bytes(lcn.to_bytes(b, "little"), "big")}
 
 
 def ntfs(td):  # 07
@@ -225,7 +226,10 @@ def ntfs(td):  # 07
     lost = next(f for f in m["files"] if f["name"] == "BUDGET.PDF")
     seen = [x["name"] for x in disk.deleted_with_recoverability(disk.open_image(Path(td) / "lab-ntfs-basic.img"), PART)]
     c = next(f for f in m["files"] if f["name"] == "CONTRACT.PDF")
-    return {"head": _piece(img, at, 48, REC), "inside": inside, "holiday": _run_piece(img, nt, row["HOLIDAY.JPG"]["record"]), "contract": _run_piece(img, nt, c["inode"]), "cs": nt.cs, "files": row, "listed": seen,
+    where = {"HOLIDAY.JPG": {"ko": "레코드 밖의 클러스터에 남음", "en": "Left in clusters outside the record"}, "NOTES.TXT": {"ko": "레코드 안에 남음", "en": "Left inside the record"},
+             "BUDGET.PDF": {"ko": "클러스터에 남음. 자리를 적은 레코드가 없음", "en": "Left in clusters; no record tells where"}}
+    table = [{"name": n, "record": row[n]["record"], "now": row[n]["now"], "listed": {"ko": "있음", "en": "yes"} if n in seen else {"ko": "없음", "en": "no"}, "content": where[n]} for n in where]
+    return {"head": _piece(img, at, 48, REC), "inside": inside, "holiday": _run_piece(img, nt, row["HOLIDAY.JPG"]["record"]), "contract": _run_piece(img, nt, c["inode"]), "cs": nt.cs, "files": {"photo": row["HOLIDAY.JPG"], "note": row["NOTES.TXT"], "lost": row["BUDGET.PDF"]}, "table": table, "listed": seen,
             "lost": {"at": lost["image_offset"], "start": _hexed(img, lost["image_offset"], 32), "whole": _sha(img[lost["image_offset"]:lost["image_offset"] + lost["size"]]) == lost["sha256"]},
             "record_at": at, "content_at": at + d["start"]}
 
@@ -328,7 +332,7 @@ def overwriting(td):  # 09
         for c in range(first, first + n):
             owner[c] = name
         got = _sha(disk.read_file(opened, PART, d["inode"]))
-        rows.append({"id": d["grade"].lower(), "name": name, "size": _val(e, "size"), "first": first, "last": first + n - 1, "clusters": n, "reused": len(reused), "left": n - len(reused), "sectors": d["blocks"], "reused_sectors": d["reallocated"],
+        rows.append({"id": d["grade"].lower(), "name": name, "size": _val(e, "size"), "first": first, "last": first + n - 1, "clusters": n, "reused": len(reused), "left": n - len(reused), "reused_less": len(reused) - 1, "less": n - 1, "sectors": d["blocks"], "reused_sectors": d["reallocated"],
                      "grade": d["grade"], "same": got == true[name[1:]], "result": {"ko": "원본과 같음", "en": "equal to the original"} if got == true[name[1:]] else {"ko": "원본과 다름", "en": "differs from the original"}})
     cells = [{"n": i + 2, "s": ("again" if i + 2 in owner else "used") if v else "left" if i + 2 in owner else "empty"} for i, v in enumerate(fat)]
     return {"note": note, "note_first": a, "note_last": z, "note_clusters": z - a + 1, "rows": rows, "by": {r["id"]: r for r in rows}, "cells": cells, "spc": f["spc"], "room": f["spc"] * S}

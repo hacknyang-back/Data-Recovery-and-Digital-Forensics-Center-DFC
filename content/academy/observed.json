@@ -1771,6 +1771,7 @@
    "first": 7,
    "lba": 2213,
    "at": 1133056,
+   "without_two": 2217,
    "data": {
     "offset": 1133056,
     "hex": "6461746120ed8c8cec9dbc20ec82adeca09c2066696c6520636c757374657220",
@@ -1877,7 +1878,9 @@
    },
    "first": 37,
    "lba": 2273,
-   "at": 1163776
+   "at": 1163776,
+   "without_two": 2277,
+   "without_times": 2238
   }
  },
  "u06": {
@@ -2742,7 +2745,9 @@
     "hex": "ffd8ffe000104a46494600010100000100010000ffdb00430005030404040305",
     "fields": []
    },
-   "in_part": 14688256
+   "in_part": 14688256,
+   "room": 40960,
+   "swapped": 526
   },
   "contract": {
    "piece": {
@@ -2820,26 +2825,69 @@
     "hex": "255044462d312e340a312030206f626a0a3c3c2f547970652f436174616c6f67",
     "fields": []
    },
-   "in_part": 14761984
+   "in_part": 14761984,
+   "room": 8192,
+   "swapped": 5134
   },
   "cs": 4096,
   "files": {
-   "HOLIDAY.JPG": {
+   "photo": {
     "record": 65,
     "flags": 0,
     "now": "HOLIDAY.JPG"
    },
-   "NOTES.TXT": {
+   "note": {
     "record": 66,
     "flags": 0,
     "now": "NOTES.TXT"
    },
-   "BUDGET.PDF": {
+   "lost": {
     "record": 64,
     "flags": 1,
     "now": "REPORT.TXT"
    }
   },
+  "table": [
+   {
+    "name": "HOLIDAY.JPG",
+    "record": 65,
+    "now": "HOLIDAY.JPG",
+    "listed": {
+     "ko": "있음",
+     "en": "yes"
+    },
+    "content": {
+     "ko": "레코드 밖의 클러스터에 남음",
+     "en": "Left in clusters outside the record"
+    }
+   },
+   {
+    "name": "NOTES.TXT",
+    "record": 66,
+    "now": "NOTES.TXT",
+    "listed": {
+     "ko": "있음",
+     "en": "yes"
+    },
+    "content": {
+     "ko": "레코드 안에 남음",
+     "en": "Left inside the record"
+    }
+   },
+   {
+    "name": "BUDGET.PDF",
+    "record": 64,
+    "now": "REPORT.TXT",
+    "listed": {
+     "ko": "없음",
+     "en": "no"
+    },
+    "content": {
+     "ko": "클러스터에 남음. 자리를 적은 레코드가 없음",
+     "en": "Left in clusters; no record tells where"
+    }
+   }
+  ],
   "listed": [
    "HOLIDAY.JPG",
    "NOTES.TXT"
@@ -3322,6 +3370,8 @@
     "clusters": 6,
     "reused": 6,
     "left": 0,
+    "reused_less": 5,
+    "less": 5,
     "sectors": 11,
     "reused_sectors": 11,
     "grade": "C",
@@ -3340,6 +3390,8 @@
     "clusters": 38,
     "reused": 14,
     "left": 24,
+    "reused_less": 13,
+    "less": 37,
     "sectors": 76,
     "reused_sectors": 28,
     "grade": "B",
@@ -3358,6 +3410,8 @@
     "clusters": 4,
     "reused": 0,
     "left": 4,
+    "reused_less": -1,
+    "less": 3,
     "sectors": 8,
     "reused_sectors": 0,
     "grade": "A",
@@ -3378,6 +3432,8 @@
     "clusters": 6,
     "reused": 6,
     "left": 0,
+    "reused_less": 5,
+    "less": 5,
     "sectors": 11,
     "reused_sectors": 11,
     "grade": "C",
@@ -3396,6 +3452,8 @@
     "clusters": 38,
     "reused": 14,
     "left": 24,
+    "reused_less": 13,
+    "less": 37,
     "sectors": 76,
     "reused_sectors": 28,
     "grade": "B",
@@ -3414,6 +3472,8 @@
     "clusters": 4,
     "reused": 0,
     "left": 4,
+    "reused_less": -1,
+    "less": 3,
     "sectors": 8,
     "reused_sectors": 0,
     "grade": "A",
