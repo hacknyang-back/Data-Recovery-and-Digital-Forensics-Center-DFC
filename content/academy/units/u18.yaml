@@ -109,7 +109,7 @@ checks:
       look: {ko: "PC가 보낸 프레임에서 본문의 크기를 읽으세요. ‘두 자료에서 읽은 것’의 둘째 줄입니다.", en: "Read the size of the body in the frame that the PC sent: the second row."}
     look: {ko: "맞힌 것은 그대로 두고, 표시된 쪽만 다시 고르세요.", en: "What is right stays. Choose again only where it is marked."}
     mark: {block: facts, field: ask}
-    explain: {ko: "순서는 두 시각을 견줘야 하고, 보내지 않았다는 것은 PC가 보낸 프레임의 본문으로 말합니다. ‘이 캡처에서’라는 범위를 빼지 않습니다.", en: "An order needs two times; that nothing was sent is shown by the body of the frames sent by the PC. Do not leave out the limit “in this capture”."}
+    explain: {ko: "순서는 두 시각을 견줘야 하고(두 시계가 맞다면 수정이 먼저입니다), 보내지 않았다는 것은 PC가 보낸 프레임의 본문으로 말합니다. ‘이 캡처에서’라는 범위를 빼지 않습니다.", en: "An order needs two times (if both clocks were right, the modification came first); that nothing was sent is shown by the body of the frames sent by the PC. Do not leave out the limit “in this capture”."}
 - id: b
   variants:
   - id: b1
@@ -145,7 +145,7 @@ checks:
       ko: "유보할 결론"
       en: "What stays open"
       options:
-      - {id: k1, ko: "문서의 내용이 통신보다 먼저 쓰였다", en: "The content was written before the traffic"}
+      - {id: k1, ko: "두 시계가 맞다면, 문서의 내용이 통신보다 먼저 쓰였다", en: "If both clocks were right, the content was written before the traffic"}
       - {id: k2, ko: "연구원이 문서를 지웠다", en: "The researcher deleted the document"}
       - {id: k3, ko: "통신의 zip 안에 이 PDF가 없다", en: "This PDF is not inside the zip of the traffic"}
       answer: k2

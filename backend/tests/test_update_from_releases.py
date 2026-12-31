@@ -83,7 +83,7 @@ def test_a_case_of_an_old_release_opens_and_its_copies_go_on(old):
 STUDY = """
 import json, sys
 from fastapi.testclient import TestClient
-from dfc import api, config, db
+from dfc import api, config, db, jobs
 c = TestClient(api.app, base_url="http://127.0.0.1")
 if sys.argv[1] == "study":
     st = c.post("/api/edu/practice/p-partition/start").json()
@@ -91,6 +91,8 @@ if sys.argv[1] == "study":
     c.post("/api/edu/scenario/s-insider-leak/start")
     c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {"q2": {"answer": "files.exfil-drop.example", "evidence": ["ev-pcap"]}}})
     c.post("/api/edu/assessment/grade", json={"answers": {}})
+    for r in db.q("SELECT id FROM jobs"):  # the hashes of the new evidence
+        jobs.wait(r["id"])
 rows = [list(r.values()) for t in ("cases", "evidence", "jobs", "progress") for r in db.q(f"SELECT * FROM {t} ORDER BY id")]
 print(json.dumps({"version": config.VERSION, "rows": rows, "progress": c.get("/api/edu/progress").json(), "course": c.get("/api/academy").json()}))
 """

@@ -15,7 +15,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from dfc import academy, api, config, db, disk, edu, engines, jobs, labfactory, network, observe
+from dfc import academy, api, config, db, disk, edu, engines, jobs, labfactory, network, observe, services
 
 c = TestClient(api.app, base_url="http://127.0.0.1")
 O = observe.load()
@@ -96,6 +96,19 @@ def test_the_bytes_a_lesson_writes_out_are_in_the_samples():
             assert b.lower().replace(" ", "") in seen, (uid, b)
 
 
+@pytest.mark.skipif(not engines.which("mkfs.ext4"), reason="needs mkfs.ext4")
+def test_an_old_ext4_sample_is_neither_used_nor_touched():
+    """0.6.0 on Windows may have left an ext4 sample with other numbers, and it may be the evidence of a case."""
+    old = config.DATA_DIR / "labs" / "lab-ext4-basic.img"
+    had = old.read_bytes() if old.exists() else None
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"an old sample")
+    new = services.lab_image("lab-ext4-basic")
+    assert new != old and new.stat().st_size > 1 << 20 and services.lab_manifest("lab-ext4-basic")["image_size"] == new.stat().st_size
+    assert old.read_bytes() == b"an old sample"
+    old.write_bytes(had) if had else old.unlink()
+
+
 def test_ext4_samples_do_not_depend_on_the_version_of_the_tool():
     """e2fsprogs 1.47 adds features by default that move inodes and blocks; the lessons name those numbers."""
     from dfc.labfactory import multifs
@@ -154,7 +167,7 @@ def test_the_file_systems_agree_with_the_sleuth_kit(tmp_path):
     gone = {d["name"]: d for d in disk.deleted_with_recoverability(disk.open_image(tmp_path / "lab-ntfs-basic.img"), 1048576)}
     assert set(gone) == {r["name"] for r in v("u07.table") if r["listed"]["en"] == "yes"} and "BUDGET.PDF" not in gone
     assert gone["HOLIDAY.JPG"]["inode"] == v("u07.files.photo.record") and gone["NOTES.TXT"]["blocks"] == 0
-    img = disk.open_image(tmp_path / "lab-ext4-basic.img")
+    img = disk.open_image(tmp_path / "lab-ext4-basic-v2.img")
     truth = built["lab-ext4-basic"][1]
     for f in truth["files"]:
         if f["deleted"]:
@@ -380,6 +393,17 @@ def test_g06_what_was_handed_in_is_not_changed_by_the_draft_and_a_review_is_no_g
     assert r["texts"]["saw"] == "초안을 고침" and r["refs"] == [] and r["handed"] == sent["handed"] and r["sent"] == sent["sent"] and r["reviewed"]
     assert not hand_in(refs=[])["ok"] and c.get("/api/academy/report").json()["handed"] == sent["handed"]
     assert hand_in(saw="다시 냄")["ok"] and c.get("/api/academy/report").json()["reviewed"] is None  # nobody has read the new one
+
+
+def test_two_windows_do_not_erase_what_the_other_one_wrote():
+    """A window sends only the fields that were changed in it."""
+    finish(*[u for u in READY if u < "u17"])
+    c.post("/api/academy/report", json={"saw": "첫 창에서 씀"})
+    c.post("/api/academy/report", json={"question": "둘째 창에서 씀"})
+    assert {k: v for k, v in c.get("/api/academy/report").json()["texts"].items() if v} == {"saw": "첫 창에서 씀", "question": "둘째 창에서 씀"}
+    place = lambda **b: c.post("/api/academy/units/u17/place", json=b).json()
+    place(step=4, draft={"a1": {"usb": "k2"}}), place(step=2, draft={"b1": "k4"})
+    assert unit("u17")["place"] == {"step": 4, "draft": {"a1": {"usb": "k2"}, "b1": "k4"}}
 
 
 def test_g06_the_first_guess_is_shown_beside_the_answer_of_today():

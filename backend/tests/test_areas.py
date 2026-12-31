@@ -427,6 +427,13 @@ def test_the_windows_investigation_can_be_solved_from_the_screens():
     _solve("s-windows-traces", {"q1": bin_["original_path"], "q2": ["근거가 없다"], "q3": ["저장한 기록"], "q4": ["만든 이는 Lee"], "q5": ["확인되지 않는다"]})
 
 
+def test_the_text_after_an_investigation_is_kept_once():
+    st = c.post("/api/edu/scenario/s-windows-traces/start").json()
+    for _ in "123":
+        c.post("/api/edu/scenario/s-windows-traces/grade", json={"answers": {}, "followup": "Prefetch", "case_id": st["case_id"]})
+    assert [n["body"] for n in c.get(f"/api/cases/{st['case_id']}").json()["notes"]] == ["Prefetch"]
+
+
 def test_the_linux_investigation_can_be_solved_from_the_screens():
     r = _analysed("s-linux-server")[1]["linux"]
     zero = next(a["user"] for a in r["accounts"] if str(a["uid"]) == "0" and a["user"] != "root")

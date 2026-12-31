@@ -439,15 +439,15 @@ def _build_lab(params, ctx):
 
 def lab_image(recipe_id):
     """Path of a lab image, building it on first use (deterministic, so caching is safe)."""
-    p = config.DATA_DIR / "labs" / f"{recipe_id}.img"
+    recipe = labfactory.load_recipe(recipe_id)
+    p = config.DATA_DIR / "labs" / labfactory.image_name(recipe)
     if not p.exists():
-        labfactory.build(labfactory.load_recipe(recipe_id))
+        labfactory.build(recipe)
     return p
 
 
 def lab_manifest(recipe_id):
-    lab_image(recipe_id)
-    return json.loads((config.DATA_DIR / "labs" / f"{recipe_id}.manifest.json").read_text(encoding="utf-8"))
+    return json.loads(lab_image(recipe_id).with_suffix(".manifest.json").read_text(encoding="utf-8"))
 
 
 def disk_free():

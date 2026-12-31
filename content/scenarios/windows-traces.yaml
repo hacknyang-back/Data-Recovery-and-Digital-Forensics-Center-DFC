@@ -74,7 +74,7 @@ questions:
   answer: q5-3
   needs: [ev-win]
   where: {ko: "Windows 화면의 ‘시각 조작’에서 두 값을 봅니다. 화면의 ‘의심’은 단서라는 뜻입니다.", en: "See both values under “Timestomping” on the Windows screen. “Suspect” on that screen means a lead."}
-  explain: {ko: "복사나 압축 풀기, 일부러 바꾸기가 모두 이런 모습을 남길 수 있습니다. 두 값을 적고, 까닭은 따로 확인할 일로 남깁니다.", en: "Copying, unpacking or deliberate changes can all leave this picture. Note both values and leave the reason as something to be checked."}
+  explain: {ko: "파일의 옛 시각을 그대로 옮겨 적는 복사나 압축 풀기 프로그램이 있고, 시각을 일부러 바꾸는 프로그램도 있습니다. 두 값만으로는 가릴 수 없습니다. 두 값을 적고, 까닭은 따로 확인할 일로 남깁니다.", en: "Some programs carry the old times over when they copy or unpack, others change a time on purpose. These two values alone do not tell which. Note both values and leave the reason as something to be checked."}
 followup:
   q: {ko: "‘지우개 프로그램으로 흔적을 지웠다’는 의혹을 확인하려면 어떤 자료가 필요한가? 까닭과 함께 한 가지를 적는다. (채점하지 않음)", en: "What would you need to check the suspicion that traces were wiped with a tool? Name one thing and say why. (not graded)"}
 report:

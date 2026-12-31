@@ -661,7 +661,8 @@ def scenario_start(sid: str):
 @app.post("/api/edu/scenario/{sid}/grade")
 def scenario_grade(sid: str, body: dict = Body(...)):
     text = str(body.get("followup") or "").strip()[:5000]
-    if text and body.get("case_id"):  # not graded: kept in the training case as the learner's own note
+    if text and body.get("case_id") and not db.one("SELECT id FROM notes WHERE case_id=? AND ref=? AND body=?", (int(body["case_id"]), sid, text)):
+        # not graded: kept once in the training case as the learner's own note
         add_note(int(body["case_id"]), {"body": text, "kind": "explanation", "ref": sid})
     return edu.grade_investigation(sid, body["answers"])
 

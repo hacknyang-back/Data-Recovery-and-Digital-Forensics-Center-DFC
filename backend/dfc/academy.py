@@ -456,13 +456,15 @@ def save_place(uid, body):
     x = _open(uid)
     old = _place(uid)
     if isinstance(body.get("step"), int):
-        old["step"] = max(0, min(body["step"], 9))
+        old["step"] = max(old.get("step", 0), min(body["step"], 9))  # an older window does not lead back
     if "predict" not in old and body.get("predict") in {o["id"] for o in x["predict"]["options"]}:
         old["predict"] = body["predict"]  # the first one stays: the last unit shows it again
     if isinstance(body.get("say"), str):
         old["say"] = body["say"][:2000]
-    if isinstance(body.get("draft"), dict) and len(json.dumps(body["draft"])) < 4000:
-        old["draft"] = body["draft"]
+    if isinstance(body.get("draft"), dict):
+        draft = {**old.get("draft", {}), **body["draft"]}
+        if len(json.dumps(draft)) < 4000:
+            old["draft"] = draft
     db.ex("INSERT INTO academy_place(who, course, unit, data, ts) VALUES(?,?,?,?,?) ON CONFLICT(who, course, unit) DO UPDATE SET data=excluded.data, ts=excluded.ts",
           (WHO, course()[0]["id"], uid, json.dumps(old, ensure_ascii=False), time.time()))
     return old

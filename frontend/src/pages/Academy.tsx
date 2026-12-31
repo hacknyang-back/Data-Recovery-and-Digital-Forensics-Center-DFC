@@ -139,9 +139,10 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
   const box = useRef<HTMLDivElement>(null), first = useRef(true);
   const place = { step: reach, predict: guess, say, draft };
   // what was typed is kept a moment after the last key, and once more when the screen is left
-  const latest = useRef(place), dirty = useRef(false); latest.current = place;
-  const save = () => { if (!dirty.current) return; dirty.current = false; api(`/api/academy/units/${u.unit.id}/place`, { body: latest.current }).then(() => setErr(""), (e) => { dirty.current = true; setErr(e.message); }); };
-  useEffect(() => { if (first.current) { first.current = false; return; } dirty.current = true; left.set(u.unit.id, place); const x = setTimeout(save, 500); return () => clearTimeout(x); }, [reach, guess, say, draft]);
+  const latest = useRef<Record<string, any>>(place), kept = useRef<Record<string, any>>(place); latest.current = place;
+  // only what was changed here: another window may have written the rest in the meantime
+  const save = () => { const body = Object.fromEntries(Object.entries(latest.current).filter(([k, v]) => v !== kept.current[k])); if (!Object.keys(body).length) return; const before = kept.current; kept.current = latest.current; api(`/api/academy/units/${u.unit.id}/place`, { body }).then(() => setErr(""), (e) => { kept.current = before; setErr(e.message); }); };
+  useEffect(() => { if (first.current) { first.current = false; return; } left.set(u.unit.id, place); const x = setTimeout(save, 500); return () => clearTimeout(x); }, [reach, guess, say, draft]);
   useEffect(() => save, []);
   // finishing changes the last step after it was opened: bring what is new there into sight
   useEffect(() => { if (promo || (finished && !first.current && step === 5)) box.current?.querySelector(".onward")?.scrollIntoView({ block: "center" }); }, [promo, finished]);
@@ -160,9 +161,9 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
       {picked && <p style={{ margin: "0 0 8px" }}><span className="chip">{u.first ? t("지금의 답", "Answer today") : t("내 예상", "I expected")}</span> {tt(picked)}</p>}
       <table className="tbl"><thead><tr><th>{t("무엇을", "What")}</th><th>{t("표본에서 읽은 것", "Read in the sample")}</th></tr></thead><tbody>{u.compare.map((r: any, i: number) => <tr key={i}><td>{tt(r)}</td><td><Icon name={r.ok ? "check" : "x"} size={14} className={r.ok ? "ok" : "no"} /> {tt(r.seen)}</td></tr>)}</tbody></table></div>
       <div data-block="mistake" className={`mistake ${mark?.block === "mistake" ? "marked" : ""}`}><b>{t("흔한 실수", "A common mistake")}</b><p><Inline src={tt(u.mistake.wrong)} /></p><p><Inline src={tt(u.mistake.right)} /></p></div>{next(3, t("해 보기", "Try it"))}</div>,
-    <div key={4} className="stack">{u.checks.map((q: any, i: number) => <Check key={q.check + q.id} q={q} label={"ABC"[i]} unit={u.unit.id} draft={draft[q.id]} setDraft={(v) => setDraft((d) => ({ ...d, [q.id]: v }))} show={show} onDone={(r) => { if (r.promoted) setPromo(r.promoted); reload(); if (r.finished) go(5); }} reload={reload} />)}
+    <div key={4} className="stack">{u.checks.map((q: any, i: number) => <Check key={q.check + q.id} q={q} label={"ABC"[i]} unit={u.unit.id} drafts={draft} keep={(k, v) => setDraft((d) => ({ ...d, [k]: v }))} show={show} onDone={(r) => { if (r.promoted) setPromo(r.promoted); reload(); if (r.finished) go(5); }} reload={reload} />)}
       {u.report === "submit" && <ReportForm send onDone={(r) => { if (r.promoted) setPromo(r.promoted); reload(); if (r.finished) go(5); }} />}</div>,
-    <div key={5} className="stack">{u.report === "draft" && <ReportForm />}<label className="stack" style={{ gap: 6 }}><span>{tt(u.say)}</span><textarea className="in" rows={2} value={say} onChange={(e) => setSay(e.target.value)} /></label>
+    <div key={5} className="stack">{u.report === "draft" && <ReportForm />}<label className="stack" style={{ gap: 6 }}><span>{tt(u.say)}</span><textarea className="in" rows={2} maxLength={2000} value={say} onChange={(e) => setSay(e.target.value)} /></label>
       <p className="does">{t("채점하지 않습니다. 이 기기에 저장됩니다.", "Not graded. Kept on this device.")}</p>
       {finished ? <div className="onward"><p style={{ margin: 0 }}><Icon name="check" size={16} className="ok" /> {tt(u.bridge.learned)} <b>{tt(u.bridge.next)}</b></p>
         {!u.next && <div className="row"><a className="btn" href="#/edu/course/report"><Icon name="report" />{t("내 조사 보고서 보기", "See my report")}</a></div>}
@@ -205,23 +206,25 @@ function Tools({ u, reload, after }: { u: any; reload: () => void; after: React.
 /** The learner's own report: kept while it is written (unit 17), handed in once with unit 18. */
 function ReportForm({ send, onDone }: { send?: boolean; onDone?: (r: any) => void }) {
   const { t, tt } = useT();
-  const { data, error } = useApi<any>("/api/academy/report");
+  const { data, error, reload } = useApi<any>("/api/academy/report");
   const [x, setX] = useState<any>(null), [r, setR] = useState<any>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const now = useRef<any>(null), dirty = useRef(false);
-  useEffect(() => { if (data && !x) { const v = { ...data.texts, refs: data.refs }; now.current = v; setX(v); } }, [data]);
-  const save = () => { if (!dirty.current) return; dirty.current = false; api("/api/academy/report", { body: now.current }).then(() => setErr(""), (e) => { dirty.current = true; setErr(e.message); }); };
-  useEffect(() => { if (!x || !dirty.current) return; const w = setTimeout(save, 600); return () => clearTimeout(w); }, [x]);
+  const now = useRef<any>(null), changed = useRef(new Set<string>());  // the fields changed in this window and not saved yet
+  useEffect(() => { if (data && !changed.current.size) { const v = { ...data.texts, refs: data.refs }; now.current = v; setX(v); } }, [data]);
+  const post = async (all: boolean) => { const keys = [...changed.current]; changed.current.clear(); try { return await api("/api/academy/report", { body: all ? { ...now.current, send: true } : Object.fromEntries(keys.map((k) => [k, now.current[k]])) }); } catch (e) { keys.forEach((k) => changed.current.add(k)); throw e; } };
+  const save = () => { if (changed.current.size) post(false).then(() => setErr(""), (e) => setErr(e.message)); };
+  useEffect(() => { const again = () => { if (!changed.current.size) reload(); }; window.addEventListener("focus", again); return () => window.removeEventListener("focus", again); }, [reload]);  // another window may have gone on writing
+  useEffect(() => { if (!x || !changed.current.size) return; const w = setTimeout(save, 600); return () => clearTimeout(w); }, [x]);
   useEffect(() => save, []);
   if (error) return <p className="err">{error}</p>;
   if (!x) return null;
-  const set = (k: string, v: any) => { const n = { ...now.current, [k]: v }; now.current = n; dirty.current = true; setX(n); setR(null); };
-  const hand = async () => { setBusy(true); setErr(""); try { const a = await api("/api/academy/report", { body: { ...now.current, send: true } }); dirty.current = false; setR(a); if (a.ok) onDone?.(a); } catch (e: any) { setErr(e.message); } setBusy(false); };
+  const set = (k: string, v: any) => { const n = { ...now.current, [k]: v }; now.current = n; changed.current.add(k); setX(n); setR(null); };
+  const hand = async () => { setBusy(true); setErr(""); try { const a = await post(true); setR(a); if (a.ok) { reload(); onDone?.(a); } } catch (e: any) { setErr(e.message); } setBusy(false); };
   const say = (k: string) => r?.parts?.[k] && <span className="small err">{tt(r.parts[k])}</span>;
   return <section className="panel pad stack report-form"><h3>{t("내 보고서", "My report")} {data.sent && <span className="chip ok"><Icon name="check" />{t("제출함", "handed in")}</span>}</h3>
     <p className="does">{send ? t("근거를 고르고 빈 칸을 채워 제출합니다. 근거가 이 사건의 것인지, 꼭 필요한 칸을 적었는지만 자동으로 봅니다. 글이 맞는지는 사람이 읽어야 합니다.", "Choose the evidence, fill in the fields and hand it in. Only two things are checked: that the evidence belongs to this case and that the necessary fields are filled in. Whether the text is right has to be read by a person.")
       : t("반납된 USB 사건의 초안을 적습니다. 여기서 끝내지 않아도 됩니다. 18단원에서 이어서 고치고 제출합니다. 이 기기에 저장됩니다.", "Draft the report on the returned stick. It need not be finished here: you go on in unit 18 and hand it in there. It is kept on this device.")}</p>
     <fieldset className="pairing"><legend>{t("근거: 증거와 위치", "Evidence and place")}</legend><div className="opts">{data.evidence.map((e: any) => { const on = x.refs.includes(e.id); return <label key={e.id} className={`opt ${on ? "on" : ""}`}><input type="checkbox" checked={on} onChange={() => set("refs", on ? x.refs.filter((i: string) => i !== e.id) : [...x.refs, e.id])} />{tt(e)}</label>; })}</div>{["usb", "net", "foreign"].map((k) => r?.parts?.[k] && <p key={k} className="small err" style={{ margin: "6px 0 0" }}>{tt(r.parts[k])}</p>)}</fieldset>
-    <div className="pairs">{data.fields.map((f: any) => <label key={f.id} className="stack" style={{ gap: 4 }}><span><b>{tt(f)}</b> <span className="small muted">{tt(f.hint)}</span></span><textarea className="in" rows={f.rows ?? 1} value={x[f.id]} aria-invalid={r?.parts?.[f.id] ? true : undefined} onChange={(e) => set(f.id, e.target.value)} />{say(f.id)}</label>)}</div>
+    <div className="pairs">{data.fields.map((f: any) => <label key={f.id} className="stack" style={{ gap: 4 }}><span><b>{tt(f)}</b> <span className="small muted">{tt(f.hint)}</span></span><textarea className="in" rows={f.rows ?? 1} maxLength={3000} value={x[f.id]} aria-invalid={r?.parts?.[f.id] ? true : undefined} onChange={(e) => set(f.id, e.target.value)} />{say(f.id)}</label>)}</div>
     {send && <div className="row"><button type="button" className="btn" disabled={busy} onClick={hand}>{data.sent ? t("고친 것 다시 제출", "Hand in again") : t("보고서 제출", "Hand in the report")}</button>{r?.ok && <span><Icon name="check" size={15} className="ok" /> {t("제출했습니다.", "Handed in.")}</span>}</div>}
     {err && <p className="err small" role="alert">{t("저장하지 못했습니다. 적은 것은 화면에 그대로 있습니다.", "Could not be saved. What you wrote is still on the screen.")} {err}</p>}</section>;
 }
@@ -247,16 +250,18 @@ function ReportPage() {
 }
 
 /* ============================================================== questions */
-function Check({ q: given, label, unit, draft, setDraft, show, onDone, reload }: { q: any; label: string; unit: string; draft: any; setDraft: (v: any) => void; show: (m: Mark) => void; onDone: (r: any) => void; reload: () => void }) {
+function Check({ q: given, label, unit, drafts, keep, show, onDone, reload }: { q: any; label: string; unit: string; drafts: Record<string, any>; keep: (k: string, v: any) => void; show: (m: Mark) => void; onDone: (r: any) => void; reload: () => void }) {
   const { t, tt } = useT();
   const [chosen, setChosen] = useState<any>(null), q = chosen ? { ...given, ...chosen } : given;
+  const pick = `pick:${given.check}`, draft = drafts[q.id], setDraft = (v: any) => keep(q.id, v);
   const [r, setR] = useState<any>(null), [shown, setShown] = useState<any>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const post = async (what: string, body: any) => { setBusy(true); setErr(""); try { return await api(`/api/academy/units/${unit}/${what}`, { body: { check: q.check, variant: q.id, ...body } }); } catch (e: any) { setErr(e.message); reload(); } finally { setBusy(false); } };
   const set = (v: any) => { setDraft(v); setR(null); };
-  const choose = async (id: string) => { if (id === q.id) return; setR(null); setErr(""); setDraft(undefined); try { setChosen(await api(`/api/academy/units/${unit}/question?check=${q.check}&variant=${id}`)); } catch (e: any) { setErr(e.message); } };
+  const choose = async (id: string) => { if (id === q.id) return; setR(null); setErr(""); keep(pick, id); try { setChosen(await api(`/api/academy/units/${unit}/question?check=${q.check}&variant=${id}`)); } catch (e: any) { setErr(e.message); } };
+  useEffect(() => { if (given.choices?.some((x: any) => x.id === drafts[pick])) choose(drafts[pick]); }, []);  // the sample chosen before the page was read again
   const ready = q.type === "choice" ? !!draft : q.type === "multi" ? draft?.length > 0 : q.type === "pair" ? q.fields.every((f: any) => draft?.[f.id]) : q.fields.every((f: any) => draft?.[f.id]?.trim());
   const good = q.passed && !(r && !r.ok);
-  return <form className={`panel pad stack check ${good ? "good" : r && !r.ok ? "bad" : ""}`} onSubmit={async (e) => { e.preventDefault(); const x = await post("check", { answer: draft }); if (x) { setR(x); if (x.ok) onDone(x); } }}>
+  return <form className={`panel pad stack check ${good ? "good" : r && !r.ok ? "bad" : ""}`} onSubmit={async (e) => { e.preventDefault(); const x = await post("check", { answer: draft }); if (x) { setR(x); if (x.ok) { setChosen(null); onDone(x); } } }}>
     <p style={{ margin: 0 }}><b>{label}.</b> <Inline src={tt(q.q)} /> {good && <span className="chip ok"><Icon name="check" />{t("해결", "solved")}</span>}</p>
     {q.again && !shown && <p className="small muted" style={{ margin: 0 }}>{t("답을 본 문제 대신 푸는 다른 문제입니다. 이 문제는 답을 보여 주지 않습니다. 틀리면 다시 볼 자리를 알려 줍니다.", "Another question instead of the one whose answer you saw. Its answer is not shown; after a wrong answer you are told where to look.")}</p>}
     {q.choices?.length > 1 && <div className="fields" role="radiogroup" aria-label={t("표본 고르기", "Choose the sample")}>{q.choices.map((x: any) => <button type="button" key={x.id} role="radio" aria-checked={x.id === q.id} className={`chip ${x.id === q.id ? "amber on" : "outline"}`} onClick={() => choose(x.id)}>{tt(x.name)}</button>)}<span className="does" style={{ margin: 0 }}>{t("둘 가운데 하나만 풀면 됩니다.", "One of the two is enough.")}</span></div>}

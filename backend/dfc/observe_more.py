@@ -308,7 +308,7 @@ def ext4(td):  # 08
         o = f[name]["image_offset"]
         gone[name.split(".")[0]] = {"inode": f[name]["inode"], "at": o, "size": f[name]["size"], "start": _hexed(img, o, 32), "whole": _sha(img[o:o + f[name]["size"]]) == f[name]["sha256"], "piece": x.inode_piece(f[name]["inode"])}
     carved = {h["sha256"]: h["type"] for h in carve.carve(lambda o, n: img[o:o + n], len(img))}
-    d = {i["name"]: i for i in disk.deleted_with_recoverability(disk.open_image(Path(td) / "lab-ext4-basic.img"), PART)}
+    d = {i["name"]: i for i in disk.deleted_with_recoverability(disk.open_image(Path(td) / "lab-ext4-basic-v2.img"), PART)}
     return {"entry": entry, "ino": ino, "inode": x.inode_piece(ino), "block": block, "bs": x.bs, "at": PART + block * x.bs, "data": _hexed(img, PART + block * x.bs, 32), "gone": gone,
             "chart": {"ino": chart, "block": x.extents(chart)[0][0], "at": PART + x.extents(chart)[0][0] * x.bs}, "carved": sorted(n for n in ("photo.jpg", "design.pdf") if f[n]["sha256"] in carved),
             "grades": {k.split(".")[0]: v["grade"] for k, v in d.items()}, "deletion_time": {k: _val(v["piece"], "dtime") for k, v in gone.items()}}
@@ -545,7 +545,7 @@ def timeline(web, windows, frames, usb_entry):  # 16
     first, last = at(made) - 14 * 3600, at(made) + 12 * 3600
     assert last < ask["ts"], "the lesson says that the order holds in every zone"
     return {"pc": pc, "case": case, "photo_hour": here % 86400 // 3600, "photo_utc": utc(here), "photo_added": (photo // 3600 + 9) % 24, "photo_plain": photo % 86400 // 3600, "minutes": (at(visit["utc"]) - here) // 60, "visit": visit["utc"],
-            "usb_hour": sent % 86400 // 3600, "usb_utc": utc(sent), "usb_added": (at(made) // 3600 + 9) % 24, "usb_plain": at(made) % 86400 // 3600, "hours": int(ask["ts"] - sent) // 3600, "hours_plain": int(ask["ts"] - at(made)) // 3600, "made": made, "ask": utc(ask["ts"]), "first": utc(first), "last": utc(last), "photo": web["photo"]["taken"]}
+            "usb_hour": sent % 86400 // 3600, "usb_utc": utc(sent), "usb_added": (at(made) // 3600 + 9) % 24, "usb_plain": at(made) % 86400 // 3600, "hours": int(ask["ts"] - sent) // 3600, "hours_plain": int(ask["ts"] - at(made)) // 3600, "hours_cut": int(ask["ts"]) // 3600 - sent // 3600, "made": made, "ask": utc(ask["ts"]), "first": utc(first), "last": utc(last), "photo": web["photo"]["taken"]}
 
 
 def final(td):  # 18

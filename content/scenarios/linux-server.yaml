@@ -30,7 +30,7 @@ questions:
   accept: ["{{u13.ok_ip}}"]
   needs: [ev-srv]
   where: {ko: "Linux 화면에서 분석을 실행하고 ‘인증’을 봅니다.", en: "Run the analysis on the Linux screen and see “Auth”."}
-  explain: {ko: "auth.log에서 {{u13.failed}}번 틀린 뒤 {{u13.ok_ip}}에서 성공했습니다. 주소는 컴퓨터를 가리키고, 사람을 가리키지 않습니다.", en: "In auth.log {{u13.failed}} failures were followed by a success from {{u13.ok_ip}}. An address points at a computer, not at a person."}
+  explain: {ko: "auth.log에서 {{u13.failed}}번 틀린 뒤 {{u13.ok_ip}}에서 성공했습니다. 주소는 접속이 어디에서 왔는지까지이고, 사람을 알려 주지 않습니다. 여러 사람이 한 주소를 쓰거나 다른 컴퓨터를 거칠 수 있습니다.", en: "In auth.log {{u13.failed}} failures were followed by a success from {{u13.ok_ip}}. An address tells where the connection came from, not who it was. Several people may share one, or come through another computer."}
 - id: q2
   q: {ko: "root 말고 UID가 0인 계정은?", en: "Which account other than root has UID 0?"}
   options:
