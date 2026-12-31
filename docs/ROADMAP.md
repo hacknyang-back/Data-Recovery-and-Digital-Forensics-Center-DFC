@@ -1,6 +1,6 @@
 # 로드맵
 
-v0.6.0(2026-12-27) 기준입니다. 순서는 위험이 큰 것부터 정했고 **확정된 일정은 아닙니다.** 지금 되는 것은 [프로젝트 현황](PROJECT_STATUS.md)에, 지금까지 한 일은 [개발 기록](DEVLOG.md)에 있습니다.
+v0.7.0(2026-12-31) 기준입니다. 순서는 위험이 큰 것부터 정했고 **확정된 일정은 아닙니다.** 지금 되는 것은 [프로젝트 현황](PROJECT_STATUS.md)에, 지금까지 한 일은 [개발 기록](DEVLOG.md)에 있습니다.
 
 ## 0. 끝난 것
 
@@ -13,10 +13,11 @@ v0.6.0(2026-12-27) 기준입니다. 순서는 위험이 큰 것부터 정했고 
 | [v0.5.1](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.1) | 루페의 그림을 홈페이지 카드의 고양이로 | [CHANGELOG](../CHANGELOG.md) |
 | [v0.5.2](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.5.2) | 점검 뒤에 남겨 둔 약점, Windows의 자동 시험 | [보안 기록](SECURITY_LESSONS.md#v052-적어-두었던-약점) |
 | [v0.6.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0) | 파티션 찾기와 카빙을 다시 만들어 더 빠르고 정확하게, 화면 메모리 줄이기 | [재고, 고치고, 겨룬 이야기](PERFORMANCE_v0.6.0.md) |
+| [v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0) | 18단원 과정 ‘루페 아카데미’, 조사 사건 셋, 강사용 자료, 틀린 교육 내용 고치기 | [가르치는 글도 틀린다](LESSONS_v0.7.0.md), [과정의 설계표](ACADEMY_MATRIX.md) |
 
 ## 1. 그다음: 실제 장비에서 확인
 
-v0.6.0도 이미지 파일과 루프 장치로만 시험했습니다. **실제 물리 디스크로는 한 번도 시험하지 못했습니다.** 복제와 원본 보호는 이 도구에서 가장 중요한 부분이므로 새 기능보다 먼저 확인합니다.
+v0.7.0도 이미지 파일과 루프 장치로만 시험했습니다. **실제 물리 디스크로는 한 번도 시험하지 못했습니다.** 복제와 원본 보호는 이 도구에서 가장 중요한 부분이므로 새 기능보다 먼저 확인합니다.
 
 | 확인할 것 | 왜 | 필요한 것 |
 | --- | --- | --- |
@@ -47,8 +48,12 @@ v0.3.2에 남아 있던 긴 한글 파일 이름, 내용이 모두 0인 파일�
 
 ## 3. 배움
 
-- 개념: NTFS의 MFT와 두 가지 시각(`$SI`, `$FN`), ext4 extent, EVTX 로그온, 저널, 메모리
-- 실습과 시나리오: Linux 서버와 Windows 사용자 실습 이미지로 하는 조사
+**먼저 할 것: 처음 배우는 학생이 과정을 하는 것을 옆에서 봅니다.** v0.7.0은 만든 쪽(AI)이 끝까지 풀어 본 것이 전부입니다. 어디에서 막히고, 얼마나 걸리고, 무엇을 잘못 이해하는지는 아직 모릅니다. [관찰 기록지](academy/OBSERVATION.md)에 적을 자리를 만들어 뒀습니다. 나온 것을 고친 다음에 단원을 늘립니다.
+
+- 17단원과 18단원은 보고서를 쓰는 칸 때문에 다른 단원보다 깁니다. 학생이 힘들어하면 나눕니다.
+- 개념 글: EVTX 로그온, 저널, 메모리. NTFS와 ext4의 구조는 07과 08단원에 있습니다.
+- 메모리 표본: 공개 표본이 커서 과정에는 기록을 읽는 것만 넣었습니다. 작은 표본을 만들 수 있으면 실습으로 바꿉니다.
+- Windows 표본에 휴지통의 `$R` 파일 넣기. 지금은 `$I`만 있습니다.
 - Visual Lab: NTFS MFT, ext4 아이노드, GPT, 카빙, 짧은 읽기와 페이지 캐시([결함 해설](LESSONS_v0.3.2.md)의 B1과 B10)
 - [보안 기록](SECURITY_LESSONS.md)의 실습 넓히기: 접근 시각, 읽기 전용 마운트, 압축 폭탄을 직접 만든 파일로 해 보기
 - 학생이 결함 해설을 읽고 막힌 곳을 모아 글 고치기
