@@ -635,7 +635,10 @@ def practice_start(tid: str):
 
 @app.post("/api/edu/practice/{tid}/grade")
 def practice_grade(tid: str, body: dict = Body(...)):
-    return edu.grade_practice(tid, body)
+    try:
+        return edu.grade_practice(tid, body)
+    except ValueError as x:
+        raise HTTPException(400, str(x))
 
 
 @app.post("/api/edu/practice/{tid}/explain")
@@ -700,6 +703,11 @@ def academy_summary():
 @app.get("/api/academy/map")
 def academy_map():
     return _course(academy.overview)
+
+
+@app.get("/api/academy/together")
+def academy_together(unit: str | None = None):
+    return _course(academy.together, unit)
 
 
 @app.post("/api/academy/seen")

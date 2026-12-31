@@ -3,7 +3,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from dfc import api, edu, engines, jobs
+from dfc import api, db, edu, engines, jobs
 
 c = TestClient(api.app, base_url="http://127.0.0.1")
 
@@ -192,3 +192,77 @@ def test_recovery_preview_is_sandboxed(tmp_path, monkeypatch):
     assert response.headers["content-security-policy"] == "sandbox; default-src 'none'"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["cache-control"] == "no-store"
+
+def _task(tid, *kinds):
+    """Start a task, do its work with the real engines, and hand the jobs in."""
+    st = c.post(f"/api/edu/practice/{tid}/start").json()
+    eid, cid = st["evidence_id"], st["case_id"]
+    ids = []
+    for kind in kinds:
+        p = {"evidence_id": eid}
+        if kind == "recover_deleted":
+            off = next(f["offset"] for f in c.get(f"/api/evidence/{eid}/fs").json()["filesystems"] if f["fs"])
+            p.update(offset=off, inodes=[d["inode"] for d in c.get(f"/api/evidence/{eid}/deleted?offset={off}").json() if d["inode"] and d["size"]])
+        ids.append(_wait(c.post("/api/jobs", json={"kind": kind, "case_id": cid, "params": p}).json()["id"])["id"])
+    return st, ids
+
+
+def test_a_result_is_sorted_into_right_and_different_files():
+    """Handing in everything still gives the full score (the policy is kept), but the learner sees which files are not the original."""
+    st, ids = _task("p-deleted-overwrite", "recover_deleted")
+    g = c.post("/api/edu/practice/p-deleted-overwrite/grade", json={"job_ids": ids}).json()
+    assert g["score"] == 1.0 and g["files"]["targets"] == 1 and g["files"]["handed_in"] == 3
+    assert [f["original"] for f in g["files"]["same"]] == ["/MEMO.TXT"] and {f["name"] for f in g["files"]["different"]} == {"_ECRET.PDF", "_RIP1.JPG"}
+    assert all(f["why"]["ko"] and f["why"]["en"] for k in ("same", "different") for f in g["files"][k])
+
+
+def test_long_names_and_the_partition():
+    st, ids = _task("p-long-names", "recover_deleted")
+    grade = lambda **b: c.post("/api/edu/practice/p-long-names/grade", json=b).json()
+    assert grade(job_ids=ids, start_lba=2048)["score"] == 1.0
+    r = grade(job_ids=ids, start_lba=1)  # the protective MBR
+    assert round(r["score"], 2) == 0.67 and "보호 MBR" in r["missed"][0]["why"]["ko"]
+    assert {f["original"] for f in r["files"]["same"]} == {"/DCIM/family picnic 2024.jpg", "/tax return 2024.pdf"} and not r["files"]["different"]
+
+
+def test_files_left_in_the_mft():
+    st, ids = _task("p-mft-record", "recover_deleted", "carve")
+    grade = lambda ids: c.post("/api/edu/practice/p-mft-record/grade", json={"job_ids": ids}).json()
+    r = grade(ids[:1])
+    assert r["score"] == 1.0 and {f["path"]: f["expected"] for f in r["found"]} == {"/HOLIDAY.JPG": "recoverable", "/NOTES.TXT": "resident"}
+    r = grade(ids)  # carving adds the document whose record was used again, and files that were never deleted
+    assert "/BUDGET.PDF" in {f["original"] for f in r["files"]["same"]} and {f["original"] for f in r["files"]["live"]} == {"/DIAGRAM.PNG", "/CONTRACT.PDF"}
+    assert grade(ids[1:])["score"] == 0.5  # the note has no signature: carving alone does not find it
+
+
+def test_data_found_without_a_name():
+    st, ids = _task("p-nameless", "carve")
+    r = c.post("/api/edu/practice/p-nameless/grade", json={"job_ids": ids}).json()
+    assert r["score"] == 1.0 and len(r["files"]["same"]) == 2 and [f["original"] for f in r["files"]["live"]] == ["/home/alice/chart.png"]
+    assert not any("photo" in f["name"] or "design" in f["name"] for f in r["files"]["same"])  # a carved file has no name of its own
+
+
+def test_only_finished_work_of_the_same_task_is_graded():
+    st, ids = _task("p-nameless", "carve")
+    r = c.post("/api/edu/practice/p-carving/grade", json={"job_ids": ids})
+    assert r.status_code == 400 and "p-nameless" in r.json()["detail"]
+    db.ex("UPDATE jobs SET status='failed' WHERE id=?", (ids[0],))
+    before = db.one("SELECT COUNT(*) n FROM progress WHERE item='p-nameless'")["n"]
+    assert c.post("/api/edu/practice/p-nameless/grade", json={"job_ids": ids}).json()["score"] == 0
+    assert db.one("SELECT COUNT(*) n FROM progress WHERE item='p-nameless'")["n"] == before + 1
+
+
+def test_every_task_has_something_to_find_and_every_kind_of_file_is_explained():
+    from dfc import services
+    kinds = set()
+    for t in edu.by_kind("practice"):
+        files = services.lab_manifest(t["lab"])["files"]
+        kinds |= {f["expected"] for f in files}
+        if t["grading"]["type"] in ("recover_deleted", "carve"):
+            assert [f for f in files if f["deleted"] and f["expected"] in t["grading"]["expected"]], t["id"]
+        assert t["submit"] and set(t["submit"]) <= {"jobs", "lba", "imaging"} and t["tools"]
+        shown = edu.public(t)
+        assert shown["tools"] == t["tools"] and "grading" not in shown
+    assert len(edu.by_kind("practice")) == 8
+    for k in kinds | {"resident", "metadata_reused", "carve_only", "lost_fragmented", "empty"}:
+        assert edu.WHY[k]["ko"] and edu.WHY[k]["en"], k

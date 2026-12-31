@@ -316,7 +316,7 @@ def test_the_tools_do_not_know_the_course():
         if p.name not in ("academy.py", "api.py", "__main__.py"):
             assert not re.search(r"^\s*(from|import) .*\bacademy\b", p.read_text(encoding="utf-8"), re.M), p.name
     text = (config.ROOT / "backend/dfc/api.py").read_text(encoding="utf-8")
-    assert set(re.findall(r"academy\.(\w+)", text)) == {"Unknown", "Refused", "summary", "overview", "seen", "view", "submit", "reveal", "save_place", "start_lab"}
+    assert set(re.findall(r"academy\.(\w+)", text)) == {"Unknown", "Refused", "summary", "overview", "together", "seen", "view", "submit", "reveal", "save_place", "start_lab"}
 
 
 def test_g11_two_windows_at_once_count_once():

@@ -3,7 +3,7 @@ import { Cat } from "../brand/Cat";
 import { Icon } from "../brand/Icons";
 import { api, fmtBytes, Md, useApi, useSt, useT } from "../lib";
 import { Empty, hrefOf, Lens, Page, Panel, Sources } from "../ui";
-import { HexView } from "../viz";
+import { HexView, SectorMap } from "../viz";
 
 const no = (n: number) => String(n).padStart(2, "0");
 const at = (u: any) => `#/edu/course/${u.id}`;
@@ -11,12 +11,13 @@ const at = (u: any) => `#/edu/course/${u.id}`;
 /* The course decides on the server what is open and what counts (backend/dfc/academy.py). These screens show it. */
 export function AcademyPage({ id }: { id?: string }) {
   if (id === "map") return <CourseMap />;
+  if (id === "together") return <Together />;
   return id ? <Unit key={id} id={id} /> : <Home />;
 }
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
   const { t } = useT();
-  return <Page id="course"><Panel><Empty mood="lost" title={t("과정을 불러오지 못했습니다", "The course could not be loaded")} action={<div className="row"><button className="btn" onClick={retry}><Icon name="refresh" />{t("다시 시도", "Try again")}</button>
+  return <Page title={t("루페 아카데미", "Loupe Academy")}><Panel><Empty mood="lost" title={t("과정을 불러오지 못했습니다", "The course could not be loaded")} action={<div className="row"><button className="btn" onClick={retry}><Icon name="refresh" />{t("다시 시도", "Try again")}</button>
     <a className="btn ghost" href="#/edu/practice">{t("자유 실습", "Free practice")}</a><a className="btn ghost" href="#/">{t("분석 도구", "Analysis tools")}</a></div>}>{error}</Empty></Panel></Page>;
 }
 
@@ -44,9 +45,9 @@ function Home() {
   const { t, tt } = useT();
   const { data: s, error, reload } = useApi<any>("/api/academy");
   if (error) return <Failed error={error} retry={reload} />;
-  if (!s) return <Page id="course"><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
+  if (!s) return <Page title={t("루페 아카데미", "Loupe Academy")}><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
   const n = s.now, progress = `${s.stage.done}/${s.stage.units}`;
-  return <Page id="course" title={tt(s.title)}>
+  return <Page title={tt(s.title)}>
     <div className="course stack">
       {s.promoted && <Promotion p={s.promoted} />}
       <section className="panel pad stack">
@@ -54,6 +55,7 @@ function Home() {
           <div style={{ flex: 1, minWidth: 0 }}><b>{tt(s.rank)} · {s.finished ? t("수료", "completed") : tt(s.stage.title)}</b>
             {!s.finished && <><div className="muted small" style={{ margin: "2px 0 6px" }}>{t(`이번 단계 ${progress}`, `This stage ${progress}`)}</div><Bar done={s.stage.done} of={s.stage.units} label={t("이번 단계의 진도", "Progress in this stage")} /></>}</div></div>
         {s.before && !s.finished && <p style={{ margin: 0 }} className="muted">{tt(s.before.bridge.learned)} {n && tt(s.before.bridge.next)}</p>}
+        {s.before?.rest && n?.state === "open" && <p className="rest"><Icon name="pause" size={16} /> {tt(s.before.rest)}</p>}
         {n && <><h2 className="ask">{tt(n.question)}</h2>
           <div><a className="btn big" href={at(n)}><Icon name="play" />{n.state === "doing" ? t("이어서 확인하기", "Continue") : n.no === 1 ? t("첫 조사 시작", "Start the first investigation") : t(`${no(n.no)} ${tt(n.title)} 시작`, `Start ${no(n.no)} ${tt(n.title)}`)}</a>
             <p className="does">{n.state === "doing" ? t(`${no(n.no)} ${tt(n.title)}의 ‘${t(...STEPS[Math.min(n.step, 5)])}’부터 이어서 엽니다.`, `Opens ${no(n.no)} ${tt(n.title)} at “${t(...STEPS[Math.min(n.step, 5)])}”.`) : tt(n.goal)}</p></div></>}
@@ -61,7 +63,7 @@ function Home() {
         {s.finished && <div><a className="btn big" href="#/edu/course/u18"><Icon name="report" />{t("종합 조사 복습", "Go over the full investigation")}</a></div>}
       </section>
       <nav className="row" aria-label={t("다른 길", "Other ways")}><a className="btn ghost" href="#/edu/course/map"><Icon name="map" />{t("내 과정 보기", "My course")}</a>
-        <a className="btn ghost" href="#/edu/practice"><Icon name="practice" />{t("자유 실습", "Free practice")}</a><a className="btn ghost" href="#/"><Icon name="bench" />{t("분석 도구", "Analysis tools")}</a></nav>
+        <a className="btn ghost" href="#/edu/practice"><Icon name="practice" />{t("자유 실습", "Free practice")}</a><a className="btn ghost" href="#/"><Icon name="bench" />{t("분석 도구", "Analysis tools")}</a><a className="btn ghost" href="#/edu/course/together"><Icon name="eye" />{t("함께 보기", "Look together")}</a></nav>
       <p className="muted small" style={{ margin: 0 }}>{t("기록은 이 기기에 하나만 저장됩니다. 여러 사람이 함께 쓰는 PC에서는 사람마다 나뉘지 않습니다.", "One record is kept on this device. On a shared PC it is not separate for each person.")}</p>
     </div>
   </Page>;
@@ -83,18 +85,18 @@ function CourseMap() {
   const { data: m, error, reload } = useApi<any>("/api/academy/map");
   const [plain, setPlain] = useState(localStorage.getItem("dfc.academy.plain") === "1");
   if (error) return <Failed error={error} retry={reload} />;
-  if (!m) return <Page id="course"><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
+  if (!m) return <Page title={t("내 과정", "My course")}><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
   const now = m.stages.find((s: any) => s.state === "open")?.id;
-  return <Page id="course" title={t("내 과정", "My course")} desc={t(`${m.total}단원 가운데 ${m.done}단원을 마쳤습니다.`, `${m.done} of ${m.total} units finished.`)}
+  return <Page title={t("내 과정", "My course")} desc={t(`${m.total}단원 가운데 ${m.done}단원을 마쳤습니다.`, `${m.done} of ${m.total} units finished.`)}
     actions={<><button className="btn ghost" aria-pressed={plain} onClick={() => { localStorage.setItem("dfc.academy.plain", plain ? "0" : "1"); setPlain(!plain); }}>{plain ? t("계급 장식 보기", "Show rank caps") : t("계급 장식 숨기기", "Hide rank caps")}</button>
       <a className="btn ghost" href="#/edu/course"><Icon name="back" />{t("오늘 할 것", "Today's step")}</a></>}>
     <div className="course stack">{m.stages.map((s: any) => <details key={s.id} className="panel stage" open={s.id === now}>
       <summary><RankCat key={String(plain)} rank={s.rank} size={40} /><span style={{ flex: 1, minWidth: 0 }}><b>{tt(s.title)} · {tt(s.rank)}</b><br /><span className="small">{tt(s.can)}</span>
         {s.after && <><br /><span className="small muted">{t(`앞 단계의 마지막 단원(${no(s.after.no)} ${tt(s.after.title)}) 뒤에 열립니다.`, `Opens after ${no(s.after.no)} ${tt(s.after.title)}.`)}</span></>}</span>
         <span className={`chip ${s.state === "done" ? "ok" : s.state === "open" ? "amber" : "outline"}`}>{s.state === "locked" && <Icon name="lock" />}{s.done}/{s.units.length}</span></summary>
-      <ul>{s.units.map((u: any) => { const [ko, en, tone] = STATE[u.state], can = ["done", "doing", "open"].includes(u.state);
+      {s.parts.map((g: any) => <div key={g.part}>{s.parts.length > 1 && <h3>{tt(g.title)}</h3>}<ul>{s.units.filter((u: any) => u.part === g.part).map((u: any) => { const [ko, en, tone] = STATE[u.state], can = ["done", "doing", "open"].includes(u.state);
         const text = <><span className="mono">{no(u.no)}</span><span style={{ flex: 1, minWidth: 0 }}><b>{tt(u.title)}</b><br /><span className="small muted">{tt(u.goal)}</span></span>{u.practice && <span className="chip real">{t("직접 실습", "hands-on")}</span>}<span className={`chip ${tone}`}>{t(ko, en)}</span></>;
-        return <li key={u.id}>{can ? <a href={at(u)}>{text}</a> : <span className="off">{text}</span>}</li>; })}</ul>
+        return <li key={u.id}>{can ? <a href={at(u)}>{text}</a> : <span className="off">{text}</span>}</li>; })}</ul></div>)}
     </details>)}</div>
   </Page>;
 }
@@ -107,10 +109,10 @@ function Unit({ id }: { id: string }) {
   const { t, tt } = useT();
   const { data: u, error, reload } = useApi<any>(`/api/academy/units/${id}`);
   if (error) return <Failed error={error} retry={reload} />;
-  if (!u) return <Page id="course" title={t("단원", "Unit")}><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
+  if (!u) return <Page title={t("단원", "Unit")}><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
   if (u.question) return <Lesson key={id} u={u} reload={reload} />;
   const soon = u.state === "soon", go = u.now ?? u.after;
-  return <Page id="course" title={`${no(u.unit.no)} ${tt(u.unit.title)}`}><Panel><Empty mood="idle" title={soon ? t("아직 준비 중인 단원입니다", "This unit is still being prepared") : t("아직 열리지 않은 단원입니다", "This unit is not open yet")}
+  return <Page title={`${no(u.unit.no)} ${tt(u.unit.title)}`}><Panel><Empty mood="idle" title={soon ? t("아직 준비 중인 단원입니다", "This unit is still being prepared") : t("아직 열리지 않은 단원입니다", "This unit is not open yet")}
     action={<div className="row" style={{ justifyContent: "center" }}><a className="btn" href={u.now ? at(u.now) : "#/edu/course/map"}><Icon name="play" />{u.now ? t(`${no(u.now.no)} ${tt(u.now.title)} 열기`, `Go to ${no(u.now.no)} ${tt(u.now.title)}`) : t("내 과정 보기", "My course")}</a></div>}>
     {soon ? t("다른 단원과 도구는 그대로 쓸 수 있습니다.", "The other units and all tools can be used.") : go && t(`바로 앞 단원(${no(u.after.no)} ${tt(u.after.title)})의 두 문제를 풀면 열립니다. 분석 도구와 자유 실습은 지금도 쓸 수 있습니다.`, `Opens after the checks of ${no(u.after.no)} ${tt(u.after.title)}. The analysis tools and free practice are open now.`)}</Empty></Panel></Page>;
 }
@@ -157,7 +159,8 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
       <p className="does">{t("채점하지 않습니다. 이 기기에 저장됩니다.", "Not graded. Kept on this device.")}</p>
       {finished ? <div className="onward"><p style={{ margin: 0 }}><Icon name="check" size={16} className="ok" /> {tt(u.bridge.learned)} <b>{tt(u.bridge.next)}</b></p>
         {promo ? <Promotion p={promo} /> : u.next && (["locked", "soon"].includes(u.next.state) ? <p className="muted" style={{ margin: 0 }}>{t(`다음 단원(${no(u.next.no)} ${tt(u.next.title)})은 준비 중입니다.`, `The next unit, ${no(u.next.no)} ${tt(u.next.title)}, is being prepared.`)}</p>
-          : <div><a className="btn" href={at(u.next)}><Icon name="play" />{no(u.next.no)} {tt(u.next.title)}</a></div>)}</div>
+          : <div><a className="btn" href={at(u.next)}><Icon name="play" />{no(u.next.no)} {tt(u.next.title)}</a></div>)}
+        {u.rest && <p className="rest"><Icon name="pause" size={16} /> {tt(u.rest)}</p>}</div>
         : <p className="muted" style={{ margin: 0 }}>{t("‘해 보기’의 두 문제를 풀면 다음 단원이 열립니다.", "Solve both questions under “Try it” to open the next unit.")}</p>}
       <div className="row small">{u.links.map((l: any) => <a key={l.id} href={hrefOf(l)}>{tt(l.title)}</a>)}</div><Sources items={u.sources} /></div>,
   ];
@@ -225,7 +228,7 @@ function Block({ b, mark }: { b: any; mark: Mark }) {
   if (b.type === "text") return <div data-block={b.id} className={cls}><Md src={tt(b.body)} /></div>;
   if (b.type === "more") return <details data-block={b.id} className={cls}><summary>{tt(b.title)}</summary><Md src={tt(b.body)} /></details>;
   if (b.type === "lines") return <div data-block={b.id} className={`stack ${cls}`} style={{ gap: 8 }}>{b.rows.map((r: any, i: number) => <div key={i} className="line"><span className={`chip ${i ? "real" : ""}`}>{tt(r.tag)}</span><span>{tt(r)}</span></div>)}</div>;
-  const V = ({ hex: HexBlock, tabs: TabsBlock, copies: Copies, sums: Sums, address: Address } as Record<string, any>)[b.type];
+  const V = ({ hex: HexBlock, tabs: TabsBlock, copies: Copies, sums: Sums, address: Address, table: TableBlock, cells: Cells, map: MapBlock } as Record<string, any>)[b.type];
   return <div data-block={b.id} className={cls}><Lens title={tt(b.title)} right={<span className="chip">{t("미리 확인한 예시", "checked beforehand")}</span>}>{b.does && <p className="does"><Inline src={tt(b.does)} /></p>}<V b={b} mark={mark} /></Lens>
     {b.note && <div className="note"><Md src={tt(b.note)} /></div>}</div>;
 }
@@ -238,16 +241,60 @@ function HexBlock({ b, mark }: { b: any; mark: Mark }) {
   const [sel, setSel] = useState<any>(find(mark?.field ?? b.focus)), [hover, setHover] = useState<any>(null);
   useEffect(() => { if (mark?.field) setSel(find(mark.field)); }, [mark?.field]);
   const on = hover ?? sel;
-  return <><HexView hex={b.data.hex} offset={b.data.offset} fields={fields} hover={on} setHover={setHover} />
+  return <><HexView hex={b.data.hex} offset={b.data.offset} fields={fields} hover={on} setHover={setHover} changed={b.data.changed && new Set<number>(b.data.changed)} />
+    {b.data.changed && <p className="read small">{t("빨간 칸이 바뀐 바이트입니다.", "The red bytes are the ones that changed.")} {b.data.changed.length}{t("개", "")}</p>}
     {fields.length > 0 && <><div className="fields" role="group" aria-label={t("칸", "Fields")}>{fields.map((f) => <button type="button" key={f.id} className={`chip ${on === f ? "on" : ""}`} aria-pressed={sel === f} onClick={() => setSel(f)}>{tt(f.name)}</button>)}</div>
       <p className="read" aria-live="polite">{on ? <><b>{tt(on.name)}</b> <span className="mono">{on.value === "" ? "—" : typeof on.value === "number" ? on.value.toLocaleString("en-US") : on.value}</span> <span className="muted">{t(`${on.offset.toLocaleString("en-US")}번째 바이트부터 ${on.size}바이트`, `${on.size} bytes from byte ${on.offset.toLocaleString("en-US")}`)}</span></> : <span className="muted">{t("칸을 하나 눌러 보세요.", "Press a field.")}</span>}</p></>}</>;
 }
 
+const VIEW: Record<string, any> = {};
 function TabsBlock({ b }: { b: any }) {
   const { tt } = useT();
-  const [i, setI] = useState(0);
+  const [i, setI] = useState(0), V = VIEW[b.tabs[i].type ?? "hex"];
   return <><div className="fields" role="tablist">{b.tabs.map((x: any, k: number) => <button type="button" role="tab" key={k} aria-selected={i === k} className={`chip ${i === k ? "on" : ""}`} onClick={() => setI(k)}>{tt(x.title)}</button>)}</div>
-    <HexBlock key={i} b={b.tabs[i]} mark={null} /><div className="note"><Md src={tt(b.tabs[i].note)} /></div></>;
+    <div key={i} className="tabbed"><V b={b.tabs[i]} mark={null} />{b.tabs[i].note && <div className="note"><Md src={tt(b.tabs[i].note)} /></div>}</div></>;
+}
+
+/** Rows that were read, one under the other. Which columns are shown is said in the lesson. */
+function TableBlock({ b, mark }: { b: any; mark: Mark }) {
+  const { tt } = useT();
+  const cell = (v: any) => (v == null || v === "" ? "—" : typeof v === "number" ? v.toLocaleString("en-US") : tt(v));
+  return <div className="scroll"><table className="tbl lined"><thead><tr>{b.cols.map((c: any) => <th key={c.key} className={c.num ? "num" : ""}>{tt(c)}</th>)}</tr></thead>
+    <tbody>{b.data.map((r: any, i: number) => <tr key={i} className={mark?.field != null && String(r.id ?? r.n ?? r.name) === String(mark.field) ? "sel" : ""}>{b.cols.map((c: any) => <td key={c.key} className={`${c.mono ? "mono" : ""} ${c.num ? "num" : ""}`}>{cell(r[c.key])}</td>)}</tr>)}</tbody></table></div>;
+}
+
+/** Clusters in the order of the disk. A letter says what the colour says; the same is written below as ranges. */
+function Cells({ b }: { b: any }) {
+  const { t, tt } = useT();
+  const kind = Object.fromEntries(b.legend.map((x: any) => [x.s, x]));
+  const runs: any[] = [];
+  for (const c of b.data) { const r = runs[runs.length - 1]; if (r?.s === c.s) r.to = c.n; else runs.push({ s: c.s, from: c.n, to: c.n }); }
+  return <><div className="cells" aria-hidden="true">{b.data.map((c: any) => <span key={c.n} className={`c-${kind[c.s].tone}`} title={`${c.n} ${tt(kind[c.s])}`}><b>{c.n}</b><i>{kind[c.s].mark}</i></span>)}</div>
+    <div className="row small" style={{ marginTop: 8, gap: 14 }}>{b.legend.map((x: any) => <span key={x.s} className="key"><span className={`cell c-${x.tone}`}><i>{x.mark}</i></span>{tt(x)}</span>)}</div>
+    <p className="read small">{runs.map((r) => `${r.from}${r.to > r.from ? `–${r.to}` : ""} ${tt(kind[r.s])}`).join(" · ")} <span className="muted">({t("클러스터 번호", "cluster numbers")})</span></p></>;
+}
+
+function MapBlock({ b }: { b: any }) {
+  return <SectorMap map={b.data} size={b.data[b.data.length - 1][1]} />;
+}
+Object.assign(VIEW, { hex: HexBlock, table: TableBlock, cells: Cells, map: MapBlock });
+
+/* ============================================================== looking together */
+/** For a class: what was read in the samples, for every unit, whatever the learner's own progress. No lesson, no questions, nothing counts. */
+function Together() {
+  const { t, tt } = useT();
+  const [id, setId] = useState<string | null>(null);
+  const { data: list, error, reload } = useApi<any>("/api/academy/together");
+  const { data: x } = useApi<any>(id ? `/api/academy/together?unit=${id}` : null);
+  if (error) return <Failed error={error} retry={reload} />;
+  const show = x?.unit.id === id ? x : null;
+  return <Page title={t("함께 보기", "Look together")} desc={t("수업에서 같은 화면을 함께 볼 때 씁니다. 표본에서 읽은 값만 있고, 설명과 문제는 각 단원에 있습니다. 진도는 바뀌지 않습니다.", "For looking at the same thing in class. Only the values read from the samples are here; explanations and questions are in the units. Your progress does not change.")}
+    actions={<a className="btn ghost" href="#/edu/course"><Icon name="back" />{t("오늘 할 것", "Today's step")}</a>}>
+    <div className="course stack"><label className="row"><span>{t("단원", "Unit")}</span><select className="in" style={{ flex: 1, minWidth: 0 }} value={id ?? ""} onChange={(e) => setId(e.target.value || null)}><option value="">{t("고르세요", "Choose one")}</option>
+      {(list?.units ?? []).map((u: any) => <option key={u.id} value={u.id}>{no(u.no)} {tt(u.title)}</option>)}</select></label>
+      {show && <><h2 className="ask">{tt(show.question)}</h2>{show.blocks.map((b: any) => <Block key={id + b.id} b={b} mark={null} />)}
+        <p className="small muted" style={{ margin: 0 }}>{t("도구에서 직접 보려면 자유 실습으로 사건을 만든 뒤 여세요", "To look with the tools, make a case in free practice first")}: {show.tools.map((x: any) => tt(x)).join(", ")}. <a href="#/edu/practice">{t("자유 실습", "Free practice")}</a></p></>}</div>
+  </Page>;
 }
 
 /** Three copies of one file next to the hash that was written down when it was received. */

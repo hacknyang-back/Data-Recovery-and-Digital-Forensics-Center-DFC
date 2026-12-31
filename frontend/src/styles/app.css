@@ -385,6 +385,15 @@ details > summary { cursor: pointer; color: var(--text-3); font-size: 12.5px; }
 .fields { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .lens .fields .chip.on { background: var(--amber); color: #1B1405; box-shadow: none; }
 .course .read { margin: 8px 0 0; min-height: 1.5em; overflow-wrap: anywhere; }
+.tabbed { margin-top: 12px; }
+.rest { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--amber-soft); } .rest svg { vertical-align: -3px; color: var(--accent-ink); }
+.stage h3 { margin: 6px 16px 2px; font-size: 12.5px; color: var(--text-3); }
+.lens .tbl.lined { font-size: 12.5px; } .lens .tbl.lined th { background: var(--lens-bg); color: var(--lens-text-2); border-color: var(--lens-line); padding: 5px 8px; } .lens .tbl.lined td { border-color: var(--lens-line); padding: 5px 8px; overflow-wrap: anywhere; }
+.lens .tbl.lined .mono { font-size: 11.5px; } .lens .tbl.lined tbody tr:hover td { background: var(--lens-bg-2); } .lens .tbl.lined tr.sel td { background: rgba(242, 178, 51, .25) !important; }
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 3px; }
+.cells > span, .key .cell { display: grid; justify-items: center; padding: 2px 0; border-radius: 4px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.3; } .cells b { font-weight: 500; } .cells i, .key i { font-style: normal; font-weight: 700; min-height: 1.3em; }
+.key { display: inline-flex; gap: 6px; align-items: center; } .key .cell { width: 22px; padding: 1px 0; }
+.c-meta { background: #2B3B4D; color: #DCE4EC; } .c-ok { background: #17452D; color: #A7EBC3; } .c-bad { background: #5B2327; color: #FFC4C4; } .c-none { background: #16202B; color: #8B9BAB; } .c-a { background: #4A3A12; color: #FFDF96; } .c-b { background: #22395F; color: #BDD4FF; } .c-c { background: #3B2A5C; color: #DCCBFF; }
 .sum { margin: 6px 0 0; display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--lens-line); border-radius: var(--r-s); } .sum .mono { overflow-wrap: anywhere; word-break: break-all; }
 .sum .same { color: var(--lumen); } .sum .diff { color: #FF8A8A; }
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 4px; }

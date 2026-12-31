@@ -98,11 +98,17 @@ def _frames(pcap):
         head = (ip[0] & 15) * 4
         row = {"n": len(out) + 1, "ts": round(sec + usec / 1e6, 2), "src": ".".join(map(str, ip[12:16])), "dst": ".".join(map(str, ip[16:20])), "proto": {6: "TCP", 17: "UDP"}[ip[9]]}
         data = ip[head + (ip[head + 12] >> 4) * 4:struct.unpack_from("!H", ip, 2)[0]] if ip[9] == 6 else b""
+        if ip[9] == 17 and ip[head + 2:head + 4] == b"\0\x35":  # a question to a name server
+            q, name = ip[head + 20:], []
+            while q[0]:
+                name.append(q[1:1 + q[0]].decode())
+                q = q[1 + q[0]:]
+            row["query"] = "DNS " + ".".join(name)
         if data:
             lines, _, body = data.partition(b"\r\n\r\n")
             first, *rest = lines.decode("latin-1").split("\r\n")
             headers = dict(x.split(": ", 1) for x in rest)
-            row.update(http="response" if first.startswith("HTTP/") else "request", line=first, host=headers.get("Host"), body=len(body), body_hex=body[:16].hex(" ").upper())
+            row.update(http="response" if first.startswith("HTTP/") else "request", line=first, host=headers.get("Host"), agent=headers.get("User-Agent", ""), body=len(body), body_at=pos - len(body), body_hex=body[:16].hex(" ").upper())
         out.append(row)
     return out
 
@@ -125,14 +131,16 @@ def _copies(data, names, where):
 
 def observe():
     """Build the samples in a folder of their own and read them. Nothing of the user's data folder is touched."""
-    from . import carve, disk
+    from . import carve, disk, observe_more
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         img = {}
         for lab in ("lab-insider-usb", "lab-fat-basic", "lab-fat32-lfn", "lab-fat-partition"):
             path, _ = labfactory.build(labfactory.load_recipe(lab), td)
             img[lab] = path.read_bytes()
         PCAPS["insider-leak"](Path(td) / "leak.pcap")
-        frames = _frames((Path(td) / "leak.pcap").read_bytes())
+        pcap = (Path(td) / "leak.pcap").read_bytes()
+        frames = _frames(pcap)
+        more = observe_more.observe(td, frames, pcap)
         lost = img["lab-fat-partition"]
         found = carve.scan_partitions(lambda o, n: lost[o:o + n], len(lost))
         opened = disk.open_image(Path(td) / "lab-fat-partition.img")
@@ -177,6 +185,7 @@ def observe():
                 "end_swapped": int.from_bytes(gpt[2 * S + 40:2 * S + 48], "big"),
                 "wiped": _piece(lost, 446, 16, MBR_ENTRY), "found": [{k: c[k] for k in ("fs", "start_lba", "offset", "sectors", "entries")} for c in found],
                 "found_boot": _piece(lost, found[0]["offset"], 64, FAT_BOOT)},
+        **more,
     }
 
 

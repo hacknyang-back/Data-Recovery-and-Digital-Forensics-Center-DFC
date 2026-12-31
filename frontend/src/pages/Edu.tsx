@@ -329,7 +329,7 @@ export function PracticePage({ id }: { id?: string }) {
   const imgJob = (myCase?.jobs ?? []).find((j: any) => j.kind === "image" && j.status === "done");
   const grade = async (body: any) => { setErr(""); try { setRes(await api(`/api/edu/practice/${id}/grade`, { body })); } catch (e: any) { setErr(e.message); } };
   const phase = ex ? 4 : res ? 3 : myCase ? 1 : 0;
-  const tools = item.lab === "lab-fat-partition" ? ["partition", "hex"] : item.lab === "lab-fat-badsectors" ? ["imaging"] : item.grading?.type === "carve" || item.lab === "lab-fat-fragment" ? ["deleted", "carving", "hex"] : ["deleted", "disk", "hex"];
+  const tools: string[] = item.tools, both = item.submit.length > 1;
   const TOOL: Record<string, [string, string, string]> = { deleted: ["삭제 파일 복구", "Deleted Recovery", "undelete"], disk: ["디스크 탐색기", "Disk Explorer", "disk"], hex: ["Hex 뷰어", "Hex viewer", "hex"],
     carving: ["파일 카빙", "File Carving", "carve"], partition: ["파티션 복구", "Partition Recovery", "partition"], imaging: ["디스크 이미징", "Disk Imaging", "imaging"] };
   return (
@@ -356,9 +356,9 @@ export function PracticePage({ id }: { id?: string }) {
             </div>
           </Panel>
           <Panel title={t("3. 결과 검증 (자동 채점)", "3. Verify the result (auto-graded)")} icon="check">
-            {item.lab === "lab-fat-partition" ? <form className="row" onSubmit={(e) => { e.preventDefault(); grade({ start_lba: Number(lba) }); }}>
-              <input className="in mono" aria-label={t("시작 LBA", "start LBA")} placeholder={t("찾은 시작 LBA", "Start LBA you found")} value={lba} onChange={(e) => setLba(e.target.value)} /><button className="btn"><Icon name="check" />{t("채점", "Grade")}</button></form>
-              : item.lab === "lab-fat-badsectors" ? <button className="btn" disabled={!imgJob} onClick={() => grade({ bad_sectors: imgJob.result.bad_sectors })}><Icon name="check" />{t("최근 이미징 결과로 채점", "Grade the latest imaging run")}</button>
+            {item.submit.includes("lba") ? <form className="row" onSubmit={(e) => { e.preventDefault(); grade({ start_lba: Number(lba), ...(both && { job_ids: recJobs.map((j: any) => j.id) }) }); }}>
+              <input className="in mono" aria-label={t("시작 LBA", "start LBA")} placeholder={t("찾은 시작 LBA", "Start LBA you found")} value={lba} onChange={(e) => setLba(e.target.value)} /><button className="btn" disabled={both && !recJobs.length}><Icon name="check" />{both ? t(`LBA와 복구 작업 ${recJobs.length}개 제출`, `Submit the LBA and ${recJobs.length} recovery jobs`) : t("채점", "Grade")}</button></form>
+              : item.submit.includes("imaging") ? <button className="btn" disabled={!imgJob} onClick={() => grade({ bad_sectors: imgJob.result.bad_sectors })}><Icon name="check" />{t("최근 이미징 결과로 채점", "Grade the latest imaging run")}</button>
                 : <button className="btn" disabled={!recJobs.length} onClick={() => grade({ job_ids: recJobs.map((j: any) => j.id) })}><Icon name="check" />{t(`복구 작업 ${recJobs.length}개 제출`, `Submit ${recJobs.length} recovery jobs`)}</button>}
             {err && <p className="err">{err}</p>}
             {res && <div style={{ marginTop: 12 }} className="stack">
@@ -366,6 +366,7 @@ export function PracticePage({ id }: { id?: string }) {
                 <span className="muted small">{t("정답 매니페스트(원본 해시)와 비교", "compared against the answer manifest (original hashes)")}</span></div>
               {res.found.map((f: any, k: number) => <div key={k} className="row small"><span className="chip ok">{t("찾음", "found")}</span><span className="mono">{f.path}</span></div>)}
               {res.missed.map((f: any, k: number) => <div key={k} className="row small"><span className="chip bad">{t("놓침", "missed")}</span><span className="mono">{f.path}</span><span className="muted">{tt(f.why)}</span></div>)}
+              {res.files && <Results f={res.files} />}
               {res.notes.map((n: any, k: number) => <p key={k} className="muted small" style={{ margin: 0 }}>{tt(n)}</p>)}
             </div>}
           </Panel>
@@ -390,6 +391,15 @@ export function PracticePage({ id }: { id?: string }) {
       </div>
     </Page>
   );
+}
+
+/** What was handed in, sorted by whether it equals an original. The score only counts what was found; this says what the rest is. */
+function Results({ f }: { f: any }) {
+  const { t, tt } = useT();
+  const groups: [string, string, string, any[]][] = [["ok", t("맞은 파일 (원본과 해시가 같음)", "Right files (hash equals the original)"), "check", f.same], ["warn", t("원본과 다른 파일", "Files that differ from every original"), "alert", f.different], ["", t("지우지 않은 파일", "Files that were never deleted"), "file", f.live]];
+  return <div className="stack" style={{ gap: 8 }}><b className="small">{t(`제출한 파일 ${f.handed_in}개 · 찾아야 할 파일 ${f.targets}개`, `${f.handed_in} files handed in · ${f.targets} to be found`)}</b>
+    {groups.filter((g) => g[3].length).map(([tone, name, icon, list]) => <div key={name} className="panel pad" style={{ padding: "8px 12px" }}><span className={`chip ${tone}`}><Icon name={icon} />{name} {list.length}</span>
+      <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{list.map((x: any, i: number) => <li key={i} className="small"><span className="mono">{x.name}</span>{x.original && x.original.split("/").pop() !== x.name && <span className="mono muted"> = {x.original}</span>}{(i === 0 || tt(x.why) !== tt(list[i - 1].why)) && <><br /><span className="muted">{tt(x.why)}</span></>}</li>)}</ul></div>)}</div>;
 }
 
 /* ============================================================== Investigation Lab */

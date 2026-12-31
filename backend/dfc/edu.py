@@ -49,35 +49,59 @@ def broken_links():
 
 
 # ---------------- grading ----------------
-def _submitted_hashes(sub):
-    hashes = set(sub.get("sha256", []))
+def _submitted(task_id, sub):
+    """The files a learner hands in: those of finished jobs in a training case of this task, and hashes given directly."""
+    files = [{"name": h[:12], "sha256": h} for h in sub.get("sha256", [])]
     for jid in sub.get("job_ids", []):
         j = jobs.get(jid)
-        for f in (j or {}).get("result", {}).get("files", []) if j and j["result"] else []:
-            hashes.add(f["sha256"])
-    return hashes
+        if not j or j["status"] != "done":  # a job that failed or was stopped has nothing to show
+            continue
+        case = db.one("SELECT description FROM cases WHERE id=?", (j["case_id"],)) if j["case_id"] else None
+        try:
+            other = json.loads(case["description"]).get("practice") if case else None
+        except (ValueError, AttributeError):  # cases of 0.6.0 and older hold plain text
+            other = None
+        if other and other != task_id:
+            raise ValueError(f"다른 실습의 결과입니다 / this is the result of another task: {other}")
+        files += [{"name": (f.get("path") or f.get("out") or "").replace("\\", "/").rsplit("/", 1)[-1], "sha256": f["sha256"], "how": j["kind"], "offset": f.get("offset")} for f in (j["result"] or {}).get("files", [])]
+    return files
 
 
 def grade_practice(task_id, sub):
     t = content()[task_id]
     m = services.lab_manifest(t["lab"])
     g = t["grading"]
-    found, missed, notes = [], [], []
+    found, missed, notes, sorted_files = [], [], [], {}
     if g["type"] in ("recover_deleted", "carve"):
         targets = [f for f in m["files"] if f["deleted"] and f["expected"] in g.get("expected", ["recoverable"])]
-        hashes = _submitted_hashes(sub)
-        known = {f["sha256"] for f in m["files"]}
+        if not targets:  # nothing to find would be a full score for nothing
+            raise ValueError(f"정답이 되는 파일이 없는 실습입니다 / no file of this image counts for the task: {task_id}")
+        files = _submitted(task_id, sub)
+        hashes = {f["sha256"] for f in files}
+        known = {f["sha256"]: f for f in m["files"]}
         for f in targets:
             (found if f["sha256"] in hashes else missed).append(
                 {"path": f["path"], "expected": f["expected"], "why": WHY.get(f["expected"], "")})
         bonus = [f["path"] for f in m["files"] if f["deleted"] and f not in targets and f["sha256"] in hashes]
-        wrong = len(hashes - known)
+        wrong = len(hashes - known.keys())
         if wrong:
             notes.append({"ko": f"정답 매니페스트와 해시가 다른 결과 {wrong}개: 덮어쓰기·조각화로 내용이 섞인 복구물",
                           "en": f"{wrong} outputs whose hash matches no original (mixed or damaged by overwriting/fragmentation)"})
-        score = len(found) / len(targets) if targets else 0
+        score = len(found) / len(targets)
         if bonus:
             notes.append({"ko": f"보너스: 어려운 대상도 복구함 {bonus}", "en": f"Bonus: also recovered hard targets {bonus}"})
+        # every file handed in, once: the same content found in two ways is one file
+        once = {f["sha256"]: f for f in files}.values()
+        show = lambda f: {"name": f["name"], "original": known[f["sha256"]]["path"], "why": WHY.get(known[f["sha256"]]["expected"], "")} if f["sha256"] in known else {"name": f["name"], "why": DIFFERENT}  # noqa: E731
+        sorted_files = {"same": [show(f) for f in once if f["sha256"] in known and known[f["sha256"]]["deleted"]],
+                        "live": [show(f) for f in once if f["sha256"] in known and not known[f["sha256"]]["deleted"]],
+                        "different": [show(f) for f in once if f["sha256"] not in known], "handed_in": len(once), "targets": len(targets)}
+        if g.get("partition"):
+            truth = m["partition_lba"]
+            ok = str(sub.get("start_lba", "")).strip() == str(truth)
+            (found if ok else missed).append({"path": "partition start LBA", "expected": str(truth), "why": {
+                "ko": "GPT의 첫 항목에서 ‘시작 LBA’를 읽는다. 보호 MBR의 1은 GPT 헤더의 자리다", "en": "Read “Start LBA” in the first GPT entry. The 1 in the protective MBR is the place of the GPT header"}})
+            score = len(found) / (len(targets) + 1)
     elif g["type"] == "partition":
         truth = m["partition_damage"]["true_start_lba"]
         ok = int(sub.get("start_lba", -1)) == truth
@@ -96,10 +120,20 @@ def grade_practice(task_id, sub):
                   for a, n in sorted(truth - got)]
     else:
         raise ValueError(g["type"])
-    return record(task_id, "practice", score, {"found": found, "missed": missed, "notes": notes})
+    return record(task_id, "practice", score, {"found": found, "missed": missed, "notes": notes, **({"files": sorted_files} if sorted_files else {})})
 
 
-WHY = {"recoverable": {"ko": "메타데이터와 데이터가 모두 남아 있어 완전 복구 가능",
+DIFFERENT = {"ko": "어느 원본과도 해시가 다르다. 다시 쓰였거나 조각나서 다른 내용이 섞였다. 이런 파일은 틀린 것이 아니라, 원본이라고 말할 수 없는 결과다",
+             "en": "Its hash equals no original: overwritten, or in pieces with other content in between. It is not a mistake, but it cannot be called the original"}
+WHY = {"allocated": {"ko": "지워지지 않은 파일이다. 카빙은 지운 파일과 있는 파일을 가리지 않고 찾는다", "en": "This file was never deleted. Carving finds deleted and existing files alike"},
+       "resident": {"ko": "내용이 MFT 레코드 안에 있다. 레코드가 다시 쓰이지 않아 내용도 함께 남았다", "en": "The content is inside the MFT record. The record was not used again, so the content stayed with it"},
+       "metadata_reused": {"ko": "MFT 레코드를 다른 파일이 다시 써서 삭제 목록에 나오지 않는다. 내용은 디스크에 남아 카빙으로만 찾는다",
+                           "en": "Another file uses its MFT record, so it is not in the list of deleted files. The content is still on the disk and only carving finds it"},
+       "carve_only": {"ko": "inode에 위치가 남지 않아 이름으로는 되살릴 수 없다. 내용은 이어진 채 남아 카빙으로 찾는다. 원래 이름과 경로는 내용에 없다",
+                      "en": "The inode no longer holds the location, so the name does not lead there. The content is still in one piece and carving finds it. Its name and path are not in the content"},
+       "lost_fragmented": {"ko": "위치가 남지 않았고 내용도 조각나 있어, 이 방법들로는 원본과 같게 되살리지 못한다", "en": "The location is gone and the content is in pieces, so these methods do not bring back the original"},
+       "empty": {"ko": "내용이 없는 파일이다. 되살릴 바이트가 없다", "en": "An empty file: there are no bytes to recover"},
+       "recoverable": {"ko": "메타데이터와 데이터가 모두 남아 있어 완전 복구 가능",
                        "en": "Metadata and data both survive, so it is fully recoverable"},
        "fragmented": {"ko": "FAT 체인이 지워져 연속 할당 가정이 깨짐 → 조각 순서를 알아야 함",
                       "en": "The FAT chain is gone, so the contiguity assumption fails → the fragment order is needed"},

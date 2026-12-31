@@ -16,6 +16,7 @@ from . import config, db, edu, jobs, labfactory, observe, services
 DIR = config.CONTENT_DIR / "academy"
 WHO = "local"  # one learner per installation; the column is there for programs that know their users
 OPTION = ("id", "ko", "en")
+DATA = ("hex", "tabs", "copies", "address", "table", "cells", "map")  # blocks that only show what was read
 
 
 class Refused(Exception):
@@ -103,7 +104,7 @@ def summary():
     before = next((u for u in reversed(finished) if u["id"] in lessons and (not now or u["no"] < now["no"])), None)
     out = {"title": c["title"], "rank": rank, "badge": n == len(c["stages"]), "finished": n == len(c["stages"]),
            "stage": {"id": stage["id"], "title": stage["title"], "units": len(stage["units"]), "done": sum(u["id"] in done for u in stage["units"])},
-           "now": None, "waiting": None, "before": {**_name(before), "bridge": lessons[before["id"]]["bridge"]} if before else None, "promoted": _news()}
+           "now": None, "waiting": None, "before": {**_name(before), "bridge": lessons[before["id"]]["bridge"], "rest": before.get("rest")} if before else None, "promoted": _news()}
     if now:
         out["now"] = {**_name(now), "goal": now["goal"], "question": lessons[now["id"]]["question"], "state": _state(now["id"], done, begun), "step": _place(now["id"]).get("step", 0)}
     elif not out["finished"]:
@@ -136,10 +137,11 @@ def overview():
     done, begun = _done(), _begun()
     out = []
     for i, s in enumerate(c["stages"]):
-        units = [{**_name(u), "goal": u["goal"], "state": _state(u["id"], done, begun), "practice": _practised(u["id"])} for u in s["units"]]
+        units = [{**_name(u), "part": u["part"], "goal": u["goal"], "state": _state(u["id"], done, begun), "practice": _practised(u["id"])} for u in s["units"]]
         opened = i == 0 or _stage_done(c["stages"][i - 1], done)
         out.append({"id": s["id"], "title": s["title"], "can": s["can"], "rank": c["ranks"][i], "state": "done" if _stage_done(s, done) else "open" if opened else "locked",
-                    "after": None if opened else _name(c["stages"][i - 1]["units"][-1]), "units": units, "done": sum(u["state"] == "done" for u in units)})
+                    "after": None if opened else _name(c["stages"][i - 1]["units"][-1]), "units": units, "done": sum(u["state"] == "done" for u in units),
+                    "parts": [{"part": p, "title": c["parts"][p]} for p in dict.fromkeys(u["part"] for u in s["units"])]})
     return {"title": c["title"], "stages": out, "now": _name(_current(done)), "total": sum(len(s["units"]) for s in out), "done": sum(s["done"] for s in out)}
 
 
@@ -207,8 +209,23 @@ def view(uid):
                checks=[_question(c, _rows(uid).get(c["id"])) for c in x["checks"]],
                links=[{"id": i, "kind": known[i]["kind"], "title": known[i].get("title")} for i in x.get("links", [])],
                practice={**x["practice"], "done": _practised(uid)} if "practice" in x else None, case=_case(uid),
-               next={**_name(follow), "state": _state(follow["id"], done)} if follow else None)
+               next={**_name(follow), "state": _state(follow["id"], done)} if follow else None, rest=u.get("rest"))
     return out
+
+
+# ---------------- looking together in class ----------------
+def together(uid=None):
+    """For a class whose learners are at different units: what was read in the samples and the tools to look with, for every unit. The
+    lesson, its questions and its hints stay where they are, and nothing here counts."""
+    c, lessons = course()
+    if uid is None:
+        return {"units": [{**_name(u), "question": lessons[u["id"]]["question"]} for u in _units() if u["id"] in lessons]}
+    if uid not in lessons:
+        raise Unknown(uid)
+    x = lessons[uid]
+    bare = lambda b: {k: v for k, v in b.items() if k not in ("note", "does")} | ({"tabs": [bare(t) for t in b["tabs"]]} if "tabs" in b else {})  # noqa: E731
+    return {"unit": _name(_unit(uid)), "question": x["question"], "blocks": [bare(_block(b)) for b in x["observe"] if b["type"] in DATA],
+            "tools": [{k: t[k] for k in ("route", "ko", "en")} for t in x.get("tools", [])]}
 
 
 def _open(uid):
@@ -442,6 +459,6 @@ def problems():
                     say(at, f"the hint points at {m['block']}, which is not there")
                 elif "field" in m:
                     d = observe.value(seen_in[m["block"]]["src"])
-                    if m["field"] not in [f["id"] for f in d.get("fields", d.get("copies", []))]:
+                    if str(m["field"]) not in [str(f.get("id", f.get("n", f.get("name")))) for f in (d if isinstance(d, list) else d.get("fields", d.get("copies", [])))]:
                         say(at, f"the hint points at {m['field']}, which is not there")
     return out
