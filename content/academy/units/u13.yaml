@@ -1,0 +1,133 @@
+id: u13
+rev: 1
+question: {ko: "로그인과 권한 변경에 대해 무엇을 말할 수 있는가?", en: "What can be said about logins and changes of privileges?"}
+task: {ko: "서버의 인증 로그, 계정 파일, 서비스 설정을 시간순으로 견줍니다.", en: "Compare the authentication log, the account file and a service of a server in the order of time."}
+outcome: {ko: "‘로그인 성공’, ‘권한이 높은 계정’, ‘설정’, ‘실행’을 서로 다른 사실로 적을 수 있습니다.", en: "You can state “login succeeded”, “privileged account”, “configured” and “was run” as different facts."}
+why:
+  ko: "Windows의 기록에 이어 Linux의 기록을 읽습니다. Linux는 많은 것을 글자로 적어 읽기는 쉽습니다. 그만큼 이야기를 만들어 붙이기도 쉬워서, 줄마다 무엇을 적은 것인지 확인해야 합니다."
+  en: "After the records of Windows, read those of Linux. Much of it is plain text and easy to read. That also makes it easy to add a story, so check line by line what is actually written."
+predict:
+  q: {ko: "로그에 ‘Accepted password for deploy’가 있습니다. deploy 계정의 주인이 로그인했을까요?", en: "The log says “Accepted password for deploy”. Did the owner of the account deploy log in?"}
+  options:
+  - {id: p1, ko: "그렇다. 비밀번호를 아는 사람은 주인뿐이다", en: "Yes, only the owner knows the password"}
+  - {id: p2, ko: "아니다. 침입자다", en: "No, it was an intruder"}
+  - {id: p3, ko: "비밀번호가 맞았다는 것만 안다", en: "We only know that the password was right"}
+observe:
+- id: files
+  type: tabs
+  title: {ko: "서버 web01에서 읽은 네 파일", en: "Four files read on the server web01"}
+  does: {ko: "①에서 줄 번호를 따라 읽고, 거기 나온 이름을 ②와 ③에서 찾아보세요.", en: "Follow the line numbers in ①, then find the names from it in ② and ③."}
+  tabs:
+  - type: table
+    src: u13.log
+    title: {ko: "① auth.log", en: "① auth.log"}
+    cols: &text
+    - {key: n, ko: "줄", en: "Line", num: true}
+    - {key: text, ko: "적힌 글자", en: "Text", mono: true}
+    note: {ko: "1~6줄은 실패, 7줄은 성공입니다. 9~10줄에서 sudo로 `sysupd` 계정을 만들었고, 11줄에서 서비스를 켜 두도록 설정했습니다.", en: "Lines 1 to 6 are failures, line 7 is a success. In lines 9 and 10 the account `sysupd` was made with sudo, and line 11 set a service to start by itself."}
+  - type: table
+    src: u13.users
+    title: {ko: "② /etc/passwd", en: "② /etc/passwd"}
+    cols:
+    - {key: name, ko: "계정", en: "Account", mono: true}
+    - {key: uid, ko: "UID", en: "UID", mono: true}
+    - {key: home, ko: "홈 폴더", en: "Home", mono: true}
+    - {key: shell, ko: "셸", en: "Shell", mono: true}
+    note: {ko: "Linux는 이름이 아니라 **UID**로 권한을 정합니다. UID 0이 관리자(root)입니다. `sysupd`도 UID 0이라 root와 같은 권한을 갖습니다.", en: "Linux decides privileges by the **UID**, not by the name. UID 0 is the administrator (root). `sysupd` also has UID 0, so it has the same privileges as root."}
+  - type: table
+    src: u13.service
+    title: {ko: "③ sysupdate.service", en: "③ sysupdate.service"}
+    cols: *text
+    note: {ko: "부팅할 때 `/tmp/.x/miner.sh`를 실행하라는 **설정**입니다. 실행했다는 기록이 아닙니다. 게다가 그 파일은 이 디스크에서 지워져 있습니다.", en: "A **setting** to run `/tmp/.x/miner.sh` at boot. It does not record that it was run, and that file has been deleted on this disk."}
+  - type: table
+    src: u13.history
+    title: {ko: "④ .bash_history", en: "④ .bash_history"}
+    cols: *text
+    note: {ko: "deploy 계정의 셸에 입력된 명령입니다. **시각이 없고**, 고치거나 지울 수 있는 글자 파일입니다. 명령을 입력했다는 것과 그 명령이 성공했다는 것도 다릅니다.", en: "Commands typed in the shell of the account deploy. They have **no times**, and the file is plain text that can be edited or deleted. That a command was typed does not mean that it succeeded."}
+- id: year
+  type: text
+  body:
+    ko: "**연도는 추정입니다.** 로그의 시각에는 연도와 시간대가 없습니다. 로그 파일이 마지막으로 바뀐 때가 {{u13.log_mtime}} (UTC)이므로 2025년으로 봅니다. DFC도 같은 방법으로 추정하고, 추정이라고 표시합니다. 서버의 시간대는 따로 확인해야 합니다."
+    en: "**The year is an estimate.** The times in the log have neither year nor time zone. The log file last changed at {{u13.log_mtime}} (UTC), so 2025 is assumed. DFC estimates in the same way and says so. The time zone of the server has to be checked separately."
+- id: gaps
+  type: more
+  title: {ko: "더 알아보기: 기록이 없다는 것", en: "More: when there is no record"}
+  body:
+    ko: |
+      - 로그에 없는 일은 ‘일어나지 않았다’가 아니라 ‘이 로그에서 확인되지 않는다’입니다. 로그는 돌려쓰며 지워지고, 권한이 높은 사람은 고칠 수도 있습니다.
+      - 이 표본에는 접속을 끊은 줄이 없습니다. 언제 나갔는지는 모릅니다.
+      - 같은 IP 주소에서 온 접속이라도 한 사람이라고 말할 수 없습니다. 여러 사람이 한 주소를 함께 쓰거나, 다른 컴퓨터를 거쳐 올 수 있습니다.
+      - systemd 저널이 있으면 같은 시각의 기록을 견줄 수 있습니다. 이 표본에는 없습니다.
+    en: |
+      - What is not in the log did not necessarily not happen; it is “not confirmed by this log”. Logs are rotated and deleted, and somebody with high privileges can edit them.
+      - This sample has no line about the end of the session. When it ended is unknown.
+      - Connections from one IP address are not necessarily one person. Several people can share an address, or come through another computer.
+      - If there is a systemd journal, compare the same moments there. This sample has none.
+tools:
+- {route: /pro/linux, ko: "Linux 포렌식", en: "Linux", does: {ko: "‘Linux 아티팩트 분석’을 누르면 네 파일을 함께 읽습니다. ‘계정’에서 UID 0이 몇 개인지, ‘지속성’에서 의심으로 표시된 까닭을 보세요.", en: "“Analyze Linux artifacts” reads the four files together. Under “Accounts” count the UID 0; under “Persistence” see why an entry is marked as suspicious."}}
+lab: lab-linux-server
+practice: {job: artifacts, ko: "훈련 이미지에서 분석을 끝내면 직접 실습으로 기록됩니다.", en: "Finishing the analysis of the training image counts as hands-on practice."}
+compare:
+- {ko: "로그인", en: "Login", seen: {ko: "{{u13.ok_time}}에 deploy의 비밀번호가 맞음. 주소 {{u13.ok_ip}}", en: "At {{u13.ok_time}} the password of deploy was accepted, from {{u13.ok_ip}}"}, ok: true}
+- {ko: "권한이 높은 계정", en: "Privileged account", seen: {ko: "sysupd가 UID 0으로 만들어짐. 로그와 계정 파일이 서로 맞음", en: "sysupd was made with UID 0; log and account file agree"}, ok: true}
+- {ko: "miner.sh의 실행", en: "Running of miner.sh", seen: {ko: "확인되지 않음. 설정과 받은 명령만 있음", en: "Not confirmed: there is only a setting and a download command"}, ok: false}
+mistake:
+  wrong: {ko: "“서비스 파일에 miner.sh가 있으니 채굴 프로그램이 돌았다.”", en: "“miner.sh is in the service file, so the miner was running.”"}
+  right: {ko: "서비스 파일은 무엇을 실행할지 적은 설정이고, `enable`은 부팅 때 시작하게 해 두는 명령입니다. `enable`만으로는 지금 시작하지 않습니다. 돌았는지는 저널, 프로세스 기록, 메모리에서 찾아야 합니다.", en: "The service file is a setting that says what to run, and `enable` arranges for it to start at boot. `enable` alone does not start it now. Whether it ran has to be looked for in the journal, process records or memory."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    q: {ko: "auth.log에서 비밀번호가 틀린 줄은 몇 개이고, 마지막으로 틀린 뒤 몇 초 만에 성공했나요?", en: "In auth.log, how many lines report a wrong password, and how many seconds after the last one did a login succeed?"}
+    fields:
+    - {id: failed, ko: "틀린 줄", en: "Lines with a wrong password", unit: {ko: "개", en: "lines"}, answer: "{{u13.failed}}", traps: [{value: "{{u13.failed_deploy}}", say: {ko: "그 값은 deploy만 센 것입니다. 없는 계정 admin으로 틀린 줄도 세세요.", en: "That counts only deploy. Count the lines for the unknown user admin too."}}]}
+    - {id: gap, ko: "성공까지", en: "Until the success", unit: {ko: "초", en: "seconds"}, answer: "{{u13.gap}}", traps: [{value: "{{u13.from_first}}", say: {ko: "그 값은 첫 줄부터 센 것입니다. 마지막으로 틀린 줄({{u13.last_failed}})부터 세세요.", en: "That counts from the first line. Count from the last wrong one ({{u13.last_failed}})."}}]}
+    look: {ko: "‘① auth.log’에서 Failed password가 있는 마지막 줄과 Accepted password가 있는 줄의 시각을 빼세요.", en: "In “① auth.log” subtract the time of the last line with Failed password from that with Accepted password."}
+    mark: {block: files}
+    explain: {ko: "1~6줄이 실패입니다. {{u13.last_failed}}에서 {{u13.ok_time}}까지 {{u13.gap}}초입니다. 틀리다가 맞은 것까지가 기록이고, 비밀번호를 어떻게 알았는지는 적혀 있지 않습니다.", en: "Lines 1 to 6 failed. From {{u13.last_failed}} to {{u13.ok_time}} it is {{u13.gap}} seconds. The log says that it failed and then succeeded, not how the password became known."}
+  - id: a2
+    type: numbers
+    q: {ko: "로그인에 성공한 뒤 새 계정이 만들어지기까지, 그리고 서비스를 켜 두기까지 각각 몇 초가 걸렸나요?", en: "After the successful login, how many seconds until the new account was made, and how many until the service was enabled?"}
+    fields:
+    - {id: user, ko: "새 계정까지", en: "Until the new account", unit: {ko: "초", en: "seconds"}, answer: "{{u13.to_new_user}}", traps: [{value: "{{u13.gap}}", say: {ko: "그 값은 실패에서 성공까지입니다. 성공한 줄(7줄)부터 세세요.", en: "That is from the failure to the success. Count from the success (line 7)."}}]}
+    - {id: enable, ko: "서비스 설정까지", en: "Until the service was enabled", unit: {ko: "초", en: "seconds"}, answer: "{{u13.to_enable}}", traps: [{value: "{{u13.new_to_enable}}", say: {ko: "그 값은 계정을 만든 때부터 센 것입니다. 성공한 줄(7줄)부터 세세요.", en: "That counts from the new account. Count from the success (line 7)."}}]}
+    look: {ko: "‘① auth.log’의 7줄, 10줄, 11줄의 시각을 읽으세요.", en: "Read the times of lines 7, 10 and 11 in “① auth.log”."}
+    mark: {block: files}
+    explain: {ko: "7줄에서 10줄까지 {{u13.to_new_user}}초, 11줄까지 {{u13.to_enable}}초입니다. 가까운 시각이라 이어진 일로 볼 만하지만, 한 사람이 했다는 기록은 아닙니다.", en: "From line 7 it is {{u13.to_new_user}} seconds to line 10 and {{u13.to_enable}} to line 11. Being so close they may belong together, but no record says that one person did it all."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "7줄은 deploy로 로그인에 성공한 기록입니다. 여기서 말할 수 있는 것은 무엇인가요?", en: "Line 7 records a successful login as deploy. What does it tell?"}
+    options:
+    - {id: k1, ko: "deploy 계정의 주인이 접속했다", en: "The owner of the account deploy connected"}
+    - {id: k2, ko: "{{u13.ok_ip}}을 쓰는 회사 직원이 침입했다", en: "An employee using {{u13.ok_ip}} broke in"}
+    - {id: k3, ko: "{{u13.ok_ip}}에서 온 접속에서 deploy의 비밀번호가 맞았다. 누가 입력했는지는 모른다", en: "A connection from {{u13.ok_ip}} gave the right password for deploy. Who typed it is unknown"}
+    - {id: k4, ko: "서버가 이미 해킹돼 있었다", en: "The server had already been hacked"}
+    answer: k3
+    look: {ko: "7줄에 적힌 낱말을 하나씩 보세요. 계정 이름, 주소, 포트 말고 사람을 가리키는 것이 있나요?", en: "Go through the words of line 7. Is there anything besides account, address and port that points at a person?"}
+    mark: {block: files}
+    explain: {ko: "로그는 계정과 주소를 적습니다. 계정은 사람이 아닙니다. 여러 번 틀린 뒤 맞았다는 앞줄과 함께 적되, 사람은 다른 자료로 확인합니다.", en: "The log notes account and address, and an account is not a person. State it together with the failures before it, and confirm the person with other evidence."}
+  - id: b2
+    type: choice
+    q: {ko: "sysupdate.service에 ExecStart=/tmp/.x/miner.sh가 있고, 로그에는 systemctl enable 명령이 있습니다. miner.sh가 실행됐다고 적어도 될까요?", en: "sysupdate.service says ExecStart=/tmp/.x/miner.sh and the log has a systemctl enable command. May you write that miner.sh was run?"}
+    options:
+    - {id: k1, ko: "된다. ExecStart는 실행했다는 뜻이다", en: "Yes. ExecStart means that it was run"}
+    - {id: k2, ko: "된다. root 권한으로 설정했다", en: "Yes. It was set up with root privileges"}
+    - {id: k3, ko: "안 된다. 파일이 지워졌으니 실행된 적이 없다", en: "No. The file is deleted, so it never ran"}
+    - {id: k4, ko: "안 된다. 부팅 때 실행하도록 설정한 것까지 확인했다. 실행은 확인하지 못했다", en: "No. What is confirmed is the setting to run it at boot. That it ran is not"}
+    answer: k4
+    look: {ko: "‘흔한 실수’에서 enable이 하는 일을 다시 읽어 보세요.", en: "Read again under “A common mistake” what enable does."}
+    mark: {block: mistake}
+    explain: {ko: "설정과 실행은 다른 사실입니다. 지워졌다는 것도 실행하지 않았다는 근거가 되지 않습니다. 확인한 것과 확인하지 못한 것을 나눠 적습니다.", en: "A setting and running are different facts. Nor does its deletion show that it never ran. Keep apart what is confirmed and what is not."}
+say: {ko: "로그에서 읽은 사실 하나와, 그 로그로는 알 수 없는 것 하나를 줄 번호와 함께 적어 보세요.", en: "Write one fact read in the log and one thing the log does not tell, with line numbers."}
+bridge:
+  learned: {ko: "로그인 성공, 계정, 설정은 읽었고, 사람과 실행은 확인하지 못했습니다.", en: "You read the login, the account and the setting, but could not confirm the person or the running."}
+  next: {ko: "브라우저와 사진, 문서는 사람의 행동을 더 잘 알려 줄까요?", en: "Do browsers, photos and documents tell more about what people did?"}
+links: [f10-linux, c-timestamps]
+sources:
+- {title: "RFC 3164: The BSD Syslog Protocol", url: "https://www.rfc-editor.org/rfc/rfc3164", says: {ko: "시각이 ‘Mmm dd hh:mm:ss’ 형식의 지역 시각이라 연도가 없다(지금은 RFC 5424로 바뀜)", en: "The time is local time as “Mmm dd hh:mm:ss”, without a year (now replaced by RFC 5424)"}}
+- {title: "useradd(8)", url: "https://man7.org/linux/man-pages/man8/useradd.8.html", says: {ko: "-o는 이미 있는 UID로 계정을 만들게 한다", en: "-o allows an account with an already existing UID"}}
+- {title: "passwd(5)", url: "https://man7.org/linux/man-pages/man5/passwd.5.html", says: {ko: "칸의 순서와, UID 0이 관리자라는 것", en: "The order of the fields, and that UID 0 is the superuser"}}
+- {title: "systemctl(1)", url: "https://man7.org/linux/man-pages/man1/systemctl.1.html", says: {ko: "켜 두는 것(enable)과 시작하는 것(start)은 서로 다르다", en: "Enabling and starting are independent of each other"}}
