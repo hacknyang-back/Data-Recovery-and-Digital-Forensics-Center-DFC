@@ -222,5 +222,10 @@ def build():
     return FILE
 
 
+def _any_mtools(x):
+    """mtools writes its own version into the boot sector it makes ("MTOO4032"). Those four digits differ between systems; nothing else may."""
+    return json.loads(re.sub(r"4d544f4f(3[0-9]){4}", "4d544f4f" + "30" * 4, re.sub(r"MTOO\d{4}", "MTOO0000", json.dumps(x))))
+
+
 def check():
-    return differences(load(), observe())
+    return differences(_any_mtools(load()), _any_mtools(observe()))

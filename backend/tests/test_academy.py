@@ -78,6 +78,11 @@ def test_a_changed_value_is_noticed():
     other = json.loads(json.dumps(O))
     other["u04"]["entry"]["fields"][2]["value"] = 1
     assert observe.differences(O, other) == ["u04.entry.fields[2].value: 2048 != 1"]
+    # mtools signs with its version, 4032 here and 4043 on Ubuntu 24.04: only those digits may differ
+    signed = json.loads(json.dumps(O).replace("MTOO4032", "MTOO4043").replace("4d544f4f34303332", "4d544f4f34303433"))
+    assert signed != O and not observe.differences(*map(observe._any_mtools, (O, signed)))
+    signed["u03"]["gpt_boot"]["hex"] = signed["u03"]["gpt_boot"]["hex"].replace("4d544f4f", "4d544f50")
+    assert observe.differences(*map(observe._any_mtools, (O, signed)))
 
 
 def test_the_values_agree_with_the_engines(tmp_path):
@@ -202,9 +207,28 @@ def test_g04_after_the_answer_was_shown_another_question_counts():
     q = unit("u01")["checks"][0]
     assert q["id"] != first["id"] and q["again"] and q["q"] != first["q"] and q["material"]["data"] and not q["passed"]
     assert solve("u01", "a")["ok"] and unit("u01")["checks"][0]["id"] == q["id"]
+    # the last question keeps its answer, so the first one never comes back
+    r = c.post("/api/academy/units/u01/reveal", json={"check": "a", "variant": q["id"]})
+    assert r.status_code == 200 and unit("u01")["checks"][0]["passed"]  # solved already: looking changes nothing
     # pressed twice: the second one is about a question that is gone
     v = unit("u01")["checks"][1]["id"]
     assert [c.post("/api/academy/units/u01/reveal", json={"check": "b", "variant": v}).status_code for _ in "12"] == [200, 409]
+
+
+def test_g04_no_question_counts_whose_answer_was_seen():
+    for uid, x in academy.course()[1].items():
+        for k in x["checks"]:
+            for v in k["variants"][:-1]:
+                q = next(q for q in unit(uid)["checks"] if q["check"] == k["id"])
+                assert q["id"] == v["id"] and not q["last"]
+                assert c.post(f"/api/academy/units/{uid}/reveal", json={"check": k["id"], "variant": v["id"]}).status_code == 200
+            last = k["variants"][-1]["id"]
+            assert c.post(f"/api/academy/units/{uid}/reveal", json={"check": k["id"], "variant": last}).status_code == 409
+            q = next(q for q in unit(uid)["checks"] if q["check"] == k["id"])
+            assert q["id"] == last and q["last"]
+            for v in k["variants"][:-1]:
+                send(uid, k["id"], right(uid, v["id"]), v["id"], status=409)
+            assert solve(uid, k["id"])["ok"]
 
 
 def test_g05_the_last_check_of_the_stage_promotes_and_opens_one_unit():

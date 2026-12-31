@@ -195,19 +195,19 @@ function Check({ q, label, unit, draft, setDraft, show, onDone, reload }: { q: a
   const good = q.passed && !(r && !r.ok);
   return <form className={`panel pad stack check ${good ? "good" : r && !r.ok ? "bad" : ""}`} onSubmit={async (e) => { e.preventDefault(); const x = await post("check", { answer: draft }); if (x) { setR(x); if (x.ok) onDone(x); } }}>
     <p style={{ margin: 0 }}><b>{label}.</b> <Inline src={tt(q.q)} /> {good && <span className="chip ok"><Icon name="check" />{t("해결", "solved")}</span>}</p>
-    {q.again && !shown && <p className="small muted" style={{ margin: 0 }}>{t("답을 본 문제 대신, 다른 자료로 한 번 더 확인합니다.", "Instead of the question whose answer you saw, this one uses other evidence.")}</p>}
+    {q.again && !shown && <p className="small muted" style={{ margin: 0 }}>{t("답을 본 문제 대신 푸는 다른 문제입니다. 이 문제는 답을 보여 주지 않습니다. 틀리면 다시 볼 자리를 알려 줍니다.", "Another question instead of the one whose answer you saw. Its answer is not shown; after a wrong answer you are told where to look.")}</p>}
     {q.material && <Block b={{ type: q.material.as ?? "hex", ...q.material, id: q.material.block }} mark={r?.mark?.block === q.material.block ? r.mark : null} />}
     {q.options && <div role={q.type === "multi" ? "group" : "radiogroup"} aria-label={label} className="opts">{q.options.map((o: any) => { const on = q.type === "multi" ? !!draft?.includes(o.id) : draft === o.id;
       return <label key={o.id} className={`opt ${on ? "on" : ""}`}><input type={q.type === "multi" ? "checkbox" : "radio"} name={q.id} checked={on} onChange={() => set(q.type !== "multi" ? o.id : on ? draft.filter((x: string) => x !== o.id) : [...(draft ?? []), o.id])} />{tt(o)}</label>; })}</div>}
     {q.fields && <><div className="nums">{q.fields.map((f: any) => { const p = r?.parts?.[f.id]; return <label key={f.id}><span>{tt(f)}</span><span className="row" style={{ flexWrap: "nowrap" }}><input className="in mono" inputMode="text" autoComplete="off" value={draft?.[f.id] ?? ""} aria-invalid={p ? !p.ok : undefined} onChange={(e) => set({ ...draft, [f.id]: e.target.value })} />{tt(f.unit)}{p?.ok && <Icon name="check" size={16} className="ok" />}</span>
       {p?.say && <span className="small err"><Inline src={tt(p.say)} /></span>}</label>; })}</div><p className="does">{t("십진수(1048576, 1,048,576)나 16진수(0x100000)로 적습니다.", "Decimal (1048576, 1,048,576) or hexadecimal (0x100000).")}</p></>}
     <div className="row"><button className="btn" disabled={!ready || busy}>{t("확인하기", "Check")}</button>
-      {r && !r.ok && !q.passed && <button type="button" className="btn ghost" disabled={busy} title={t("답을 보면 다른 자료의 문제로 바뀝니다", "After that the question changes to one with other evidence")} onClick={async () => { const x = await post("reveal", {}); if (x) setShown(x); }}>{t("답 보기", "Show the answer")}</button>}</div>
+      {r && !r.ok && !q.passed && !q.last && <button type="button" className="btn ghost" disabled={busy} title={t("답을 보면 다른 문제로 바뀝니다", "After that you get another question")} onClick={async () => { const x = await post("reveal", {}); if (x) setShown(x); }}>{t("답 보기", "Show the answer")}</button>}</div>
     <div aria-live="polite" className="stack" style={{ gap: 8 }}>
       {r && !r.ok && !shown && <p style={{ margin: 0 }}><Icon name="search" size={15} /> <Inline src={tt(r.look)} /> {r.mark && r.mark.block !== q.material?.block && <button type="button" className="btn ghost small" onClick={() => show(r.mark)}>{t("그 자리 보기", "Show me the place")}</button>}</p>}
       {(good || r?.ok) && (r?.explain ?? q.explain) && <p style={{ margin: 0 }}><Icon name="check" size={15} className="ok" /> <Inline src={tt(r?.explain ?? q.explain)} /></p>}
       {shown && <div><p style={{ margin: "0 0 6px" }}><b>{t("답", "Answer")}</b>: {shown.answer.map(tt).join(" / ")}</p><p style={{ margin: "0 0 8px" }}><Inline src={tt(shown.explain)} /></p>
-        <button type="button" className="btn" onClick={reload}>{t("다른 자료로 다시 확인", "Check again with other evidence")}</button></div>}
+        <button type="button" className="btn" onClick={reload}>{t("다른 문제로 다시 확인", "Check again with another question")}</button></div>}
       {err && <p className="err" role="alert" style={{ margin: 0 }}>{err}</p>}</div>
   </form>;
 }

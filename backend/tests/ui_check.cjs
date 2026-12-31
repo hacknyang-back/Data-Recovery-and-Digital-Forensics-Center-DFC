@@ -349,8 +349,11 @@ const FLOWS = {
     // the answer of B is shown: another question has to be solved
     await answer(1, "USB를 반납한 사람");
     await press("답 보기");
-    await press("다른 자료로 다시 확인");
+    await press("다른 문제로 다시 확인");
     await main.getByText("이 항목으로 사진을 지운 시각을").waitFor();
+    await answer(1, "이 항목에는 시각이 하나도 없다");
+    await main.getByText("시각을 적은 칸을 모두 찾아").waitFor();
+    check("course: last question", (await main.getByRole("button", { name: "답 보기" }).count()) === 0, "offers its answer");
     await answer(1, "삭제 시각 칸은 없다");
     await step(5).waitFor();
     await main.getByRole("link", { name: /02 사본과/ }).click();

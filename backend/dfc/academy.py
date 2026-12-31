@@ -149,12 +149,13 @@ def _rows(uid):
 
 
 def _variant(check, row):
-    """The question to answer now. Once its answer was shown, the other one has to be solved."""
+    """The question to answer now. Once its answer was shown, the next one has to be solved; the last one never shows its answer, so
+    no question counts whose answer the learner has seen."""
     if row and row["passed"]:
         v = next((v for v in check["variants"] if v["id"] == row["variant"]), None)
         if v:
             return v
-    return check["variants"][(row["reveals"] if row else 0) % len(check["variants"])]
+    return check["variants"][min(row["reveals"] if row else 0, len(check["variants"]) - 1)]
 
 
 def _block(b):
@@ -171,7 +172,7 @@ def _question(check, row):
     """What the browser may know of a question: neither the answer nor the hints that would give it away."""
     v = _variant(check, row)
     out = {"check": check["id"], "id": v["id"], "type": v["type"], "q": v["q"], "passed": bool(row and row["passed"]), "attempts": row["attempts"] if row else 0,
-           "again": bool(row and row["reveals"] and not row["passed"])}
+           "again": bool(row and row["reveals"] and not row["passed"]), "last": v is check["variants"][-1]}
     if "material" in v:
         out["material"] = _block(v["material"])
     if "options" in v:
@@ -293,7 +294,7 @@ def submit(uid, item, variant, answer):
 
 
 def reveal(uid, item, variant):
-    """Show the answer. The question that was given away no longer counts; the next one uses other evidence."""
+    """Show the answer. The question that was given away no longer counts; the next one asks for something else."""
     check = _check_of(uid, item)
     v = next((v for v in check["variants"] if v["id"] == variant), None)
     if not v:
@@ -304,6 +305,8 @@ def reveal(uid, item, variant):
         if not (row and row["passed"]) and uid not in _done():
             if v is not _variant(check, row):
                 raise Refused(STALE)
+            if v is check["variants"][-1]:
+                raise Refused("이 문제의 답은 보여 주지 않습니다. 도움말의 자리를 다시 보세요 / the answer of this question is not shown, look at the place of the hint again")
             _touch(c, uid, item, reveals=(row["reveals"] if row else 0) + 1)
     names = {o["id"]: {"ko": o["ko"], "en": o["en"]} for o in v.get("options", [])}
     right = [names[i] for i in ([v["answer"]] if v["type"] == "choice" else v["answer"])] if names else \
