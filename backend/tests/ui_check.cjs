@@ -1,5 +1,5 @@
 // Drives the built screens in Chromium. Called by test_ui.py: node ui_check.cjs <url> <setup.json>. Prints one JSON object.
-const { chromium } = require("playwright");
+const engine = require("playwright")[process.env.DFC_TEST_BROWSER || "chromium"];
 const [url, setupFile] = process.argv.slice(2);
 const S = JSON.parse(require("fs").readFileSync(setupFile, "utf8"));
 const out = { problems: [], pages: 0, facts: {} };
@@ -476,7 +476,7 @@ const FLOWS = {
 };
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   const only = process.env.DFC_UI_ONLY;  // name of one flow, while working on it
   const jobs = only ? [] : [["classic", "light", "ko"], ["classic", "dark", "en"], ["ember", "light", "en"], ["ember", "dark", "ko"], ["arena", "light", "ko"], ["arena", "dark", "en"], ["dense", "light", "en"], ["dense", "dark", "ko"]].map((m) => () => sweep(browser, m));
   for (const [name, f] of Object.entries(FLOWS)) if (!only || name === only) jobs.push(() => f(browser).catch((e) => bad(name, String(e.message).split("\n").slice(0, 3).join(" "))));

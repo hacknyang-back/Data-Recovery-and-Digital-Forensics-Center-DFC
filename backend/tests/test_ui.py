@@ -28,9 +28,12 @@ def node_env():
 def server(tmp_path_factory):
     if not NODE or not (config.ROOT / "frontend" / "dist" / "index.html").exists():
         pytest.skip("needs Node.js and frontend/dist")
-    if subprocess.run([NODE, "-e", "const p=require('playwright').chromium.executablePath(); process.exit(require('fs').existsSync(p)?0:1)"],
+    browser = os.environ.get("DFC_TEST_BROWSER", "chromium")
+    if browser not in ("chromium", "firefox", "webkit"):
+        pytest.fail(f"unknown DFC_TEST_BROWSER: {browser}")
+    if subprocess.run([NODE, "-e", f"const p=require('playwright').{browser}.executablePath(); process.exit(require('fs').existsSync(p)?0:1)"],
                       env=node_env(), capture_output=True).returncode:
-        pytest.skip("needs Playwright with Chromium")
+        pytest.skip(f"needs Playwright with {browser}")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

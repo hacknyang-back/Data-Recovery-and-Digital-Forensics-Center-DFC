@@ -1,6 +1,6 @@
 // A first visit, then a review with every step open. Input positions come from test_ui.py.
 const assert = require("node:assert/strict");
-const { chromium } = require("playwright");
+const engine = require("playwright")[process.env.DFC_TEST_BROWSER || "chromium"];
 const [start, lang] = process.argv.slice(2);
 const units = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const ko = lang === "ko";
@@ -32,6 +32,54 @@ async function review(page, id) {
   await page.setViewportSize(desktop);
 }
 
+// Optional hands-on run in addition to the ordinary example-only completion path.
+async function practice(page, uid, tools) {
+  const create = tools.getByRole("button", { name: ko ? "훈련 사건 만들기" : "Make a training case" });
+  if (!await create.count()) return;
+  await create.click();
+  const link = tools.locator('a[href^="#/pro/"]').first();
+  await link.waitFor({ timeout: 60000 });
+  const api = async (route, data) => {
+    const r = await page.request.fetch(new URL("/api/" + route, page.url()).href, {
+      method: data ? "POST" : "GET", data, failOnStatusCode: true
+    });
+    try { return await r.json(); } finally { await r.dispose(); }
+  };
+  const u = await api("academy/units/" + uid);
+  const { case_id, evidence_id } = u.case;
+  const training = await api("cases/" + case_id);
+  assert.equal(training.kind, "training");
+  await link.click();
+  const back = page.locator('a.chip[href="#/edu/course/' + uid + '"]').first();
+  await back.waitFor();
+  await page.locator("main h1, main h2").first().waitFor();
+  const done = async id => {
+    for (let n = 0; n < 600; n++) {
+      const job = await api("jobs/" + id);
+      if (!["running", "queued"].includes(job.status)) {
+        assert.equal(job.status, "done", uid + " " + job.message);
+        return job.result;
+      }
+      await page.waitForTimeout(150);
+    }
+    throw Error(uid + " timeout");
+  };
+  for (const job of training.jobs) await done(job.id);
+  if (u.practice) {
+    const kind = u.practice.job;
+    const params = { evidence_id };
+    if (kind === "recover_deleted") params.offset = 1048576;
+    const id = (await api("jobs", {kind, case_id, params})).id;
+    const result = await done(id);
+    if (kind === "hash_evidence") assert.equal(result.verify, true);
+    if (kind === "recover_deleted" || kind === "carve") assert(result.files.length);
+    assert.equal((await api("academy/units/" + uid)).practice.done, true);
+  }
+  await back.click();
+  await page.locator('[data-step="2"].on').waitFor();
+  console.log(lang, uid, "training", u.practice?.job || "view");
+}
+
 async function walk(browser) {
   const page = await browser.newPage({ viewport: desktop, locale: lang, reducedMotion: "reduce" });
   page.setDefaultTimeout(10000);
@@ -55,6 +103,7 @@ async function walk(browser) {
     await step(0).locator("input").first().check();
     if (uid === "u01") await step(0).locator("input:checked:disabled").waitFor();
     for (let n = 0; n < 4; n++) {
+      if (n === 2 && process.env.DFC_TEST_PRACTICE === "1") await practice(page, uid, step(n));
       await step(n).locator(".in-step .btn").last().click();
       await step(n + 1).waitFor();
     }
@@ -101,10 +150,12 @@ async function walk(browser) {
     await page.locator(".onward a.btn").click();
   }
   await page.locator(".paper").getByText(observation, { exact: true }).waitFor();
+  await page.reload();
+  await page.locator(".paper").getByText(observation, { exact: true }).waitFor();
   assert.deepEqual(errors, []);
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   try { await walk(browser); } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

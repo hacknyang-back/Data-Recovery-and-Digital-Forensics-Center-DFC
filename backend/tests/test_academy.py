@@ -406,6 +406,33 @@ def test_two_windows_do_not_erase_what_the_other_one_wrote():
     assert unit("u17")["place"] == {"step": 4, "draft": {"a1": {"usb": "k2"}, "b1": "k4"}}
 
 
+@pytest.mark.parametrize("uid,raw", [("u01", "{"), ("u01", "[]"), ("u01", '{"draft":42}'),
+                                      ("report", '{"sent":1}'), ("report", '{"refs":[{}]}')])
+def test_damaged_saved_work_stays_untouched(uid, raw):
+    if uid == "report":
+        finish(*[u for u in READY if u < "u17"])
+    db.ex("INSERT INTO academy_place(who,course,unit,data,ts) VALUES(?,?,?,?,0)",
+          (academy.WHO, academy.course()[0]["id"], uid, raw))
+    path = "/api/academy/report" if uid == "report" else "/api/academy/units/u01/place"
+    response = c.post(path, json={"say": "new", "saw": "new"})
+    assert response.status_code == 409 and "left unchanged" in response.text
+    assert db.one("SELECT data FROM academy_place WHERE unit=?", (uid,))["data"] == raw
+    assert c.get("/api/cases").status_code == 200
+
+
+def test_different_fields_from_simultaneous_tabs_are_merged():
+    from concurrent.futures import ThreadPoolExecutor
+    ready = threading.Barrier(6)
+
+    def save(i):
+        ready.wait(timeout=10)
+        academy.save_place("u01", {"draft": {str(i): str(i)}})
+
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(save, range(6)))
+    assert unit("u01")["place"]["draft"] == {str(i): str(i) for i in range(6)}
+
+
 def test_g06_the_first_guess_is_shown_beside_the_answer_of_today():
     c.post("/api/academy/units/u01/place", json={"predict": "p3"})
     finish(*[u for u in READY if u < "u18"])

@@ -386,8 +386,7 @@ NEEDED = ("saw", "unknown")
 
 
 def _report():
-    r = db.one("SELECT data FROM academy_place WHERE who=? AND course=? AND unit='report'", (WHO, course()[0]["id"]))
-    return json.loads(r["data"]) if r else {}
+    return _place("report")
 
 
 def _keep_report(c, data):
@@ -448,12 +447,38 @@ def review(on):
 # ---------------- where the learner was ----------------
 def _place(uid):
     r = db.one("SELECT data FROM academy_place WHERE who=? AND course=? AND unit=?", (WHO, course()[0]["id"], uid))
-    return json.loads(r["data"]) if r else {}
+    if not r:
+        return {}
+    try:
+        value = json.loads(r["data"])
+        if not isinstance(value, dict):
+            raise ValueError
+        if uid == "report":
+            for part in (value, value.get("handed", {"refs": []})):
+                if (not isinstance(part, dict) or any(not isinstance(part.get(k, ""), str) for k in TEXTS)
+                        or not isinstance(part.get("refs", []), list) or not all(isinstance(i, str) for i in part.get("refs", []))):
+                    raise ValueError
+            if bool(value.get("sent")) != ("handed" in value) or ("handed" in value and "refs" not in value["handed"]):
+                raise ValueError
+        elif (type(value.get("step", 0)) is not int or not 0 <= value.get("step", 0) <= 9
+              or not isinstance(value.get("draft", {}), dict)
+              or any(not isinstance(value.get(k, ""), str) for k in ("say", "predict"))):
+            raise ValueError
+        return value
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise Refused(f"{uid} 저장 기록을 읽을 수 없어 그대로 보존했습니다 / saved record unreadable, left unchanged") from exc
 
 
 def save_place(uid, body):
     """The step, what was expected before looking, the learner's own sentence and answers not yet sent. Nothing here counts as progress."""
     x = _open(uid)
+    # Read and merge inside the same write transaction. Concurrent tabs can change different fields.
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        return _merge_place(c, uid, x, body)
+
+
+def _merge_place(c, uid, x, body):
     old = _place(uid)
     if isinstance(body.get("step"), int):
         old["step"] = max(old.get("step", 0), min(body["step"], 9))  # an older window does not lead back
@@ -465,7 +490,7 @@ def save_place(uid, body):
         draft = {**old.get("draft", {}), **body["draft"]}
         if len(json.dumps(draft)) < 4000:
             old["draft"] = draft
-    db.ex("INSERT INTO academy_place(who, course, unit, data, ts) VALUES(?,?,?,?,?) ON CONFLICT(who, course, unit) DO UPDATE SET data=excluded.data, ts=excluded.ts",
+    c.execute("INSERT INTO academy_place(who, course, unit, data, ts) VALUES(?,?,?,?,?) ON CONFLICT(who, course, unit) DO UPDATE SET data=excluded.data, ts=excluded.ts",
           (WHO, course()[0]["id"], uid, json.dumps(old, ensure_ascii=False), time.time()))
     return old
 
