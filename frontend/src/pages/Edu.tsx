@@ -268,7 +268,7 @@ function FoundFiles({ pscan, opening, cand, pick, setPick, found, inside }: any)
 /** The imaging wizard's last step: is the copy the same as the original, and if not, exactly why. */
 function VerifyCopy({ j }: { j: any }) {
   const { t } = useT();
-  const { ev } = useCase();
+  const { ev } = useCase("context");
   if (!j) return <p className="muted">{t("먼저 '복제본 만들기'를 실행하세요.", "Make the copy first.")}</p>;
   const r = j.result, same = !!ev?.sha256 && r.sha256 === ev.sha256;
   return <div className="stack">

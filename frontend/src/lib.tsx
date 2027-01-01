@@ -185,9 +185,9 @@ export function useSubmit(ofEvidence = true) {
 }
 
 /** Current case + evidence objects (shared by every pro screen and the top-bar switcher). */
-export function useCase() {
+export function useCase(scope: "context" | "workspace" | "full" = "full") {
   const st = useSt();
-  const c = useApi<any>(st.caseId ? `/api/cases/${st.caseId}` : null, [st.caseId, st.bump]);
+  const c = useApi<any>(st.caseId ? `/api/cases/${st.caseId}${scope === "full" ? "" : "/" + scope}` : null, [st.caseId, st.bump]);
   const ev = c.data?.evidence?.find((e: any) => e.id === st.evId) ?? null;
   // pending: a case is chosen but has not arrived yet, which is not the same as "no case chosen"
   return { c: c.data, ev, reload: c.reload, loading: c.loading, pending: !!st.caseId && !c.data && !c.error };

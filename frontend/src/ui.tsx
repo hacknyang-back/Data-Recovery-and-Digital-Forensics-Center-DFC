@@ -68,7 +68,7 @@ export function Empty({ mood = "think", title, children, action }: { mood?: Mood
 export function NeedEvidence({ accepts }: { accepts?: string[] }) {
   const { t } = useT();
   const st = useSt();
-  const { c, ev, pending } = useCase();
+  const { c, ev, pending } = useCase("context");
   const ok = (c?.evidence ?? []).filter((e: any) => !accepts || accepts.includes(e.kind));
   const fits = !!ev && (!accepts || accepts.includes(ev.kind));
   // nothing usable in this case: look for matching evidence in the other cases
@@ -76,7 +76,7 @@ export function NeedEvidence({ accepts }: { accepts?: string[] }) {
   useEffect(() => {
     if (fits || !c || ok.length || !accepts) { setElsewhere([]); return; }
     let live = true;
-    api<any[]>("/api/cases").then((cs) => Promise.all(cs.filter((x) => x.id !== c.id && x.n_evidence).map((x) => api<any>(`/api/cases/${x.id}`))))
+    api<any[]>("/api/cases").then((cs) => Promise.all(cs.filter((x) => x.id !== c.id && x.n_evidence).map((x) => api<any>(`/api/cases/${x.id}/context`))))
       .then((full) => live && setElsewhere(full.flatMap((x) => (x.evidence ?? []).filter((e: any) => accepts.includes(e.kind)).map((e: any) => ({ cid: x.id, cname: x.name, e })))))
       .catch(() => {});
     return () => { live = false; };

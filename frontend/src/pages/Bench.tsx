@@ -7,7 +7,7 @@ import { BlockMap, MapLegend, useBlockMap, ZoomToggle } from "../viz";
 export default function Bench() {
   const { t, tt } = useT();
   const st = useSt();
-  const { c, ev } = useCase();
+  const { c, ev } = useCase("context");
   const { data: jobs } = useApi<any[]>("/api/jobs?limit=8", [st.bump]);
   const { data: cases } = useApi<any[]>("/api/cases");
   const { data: prog } = useApi<any>("/api/edu/progress");

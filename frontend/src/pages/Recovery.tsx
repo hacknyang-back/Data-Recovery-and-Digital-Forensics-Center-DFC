@@ -8,7 +8,7 @@ import { BlockMap, HexView, MapLegend, PartitionBar, RecoverMeter, SectorMap, us
 
 /** Current evidence + its file systems; picks the first readable one. */
 function useFs() {
-  const { ev } = useCase();
+  const { ev } = useCase("context");
   const evId = ev && ["raw", "e01"].includes(ev.kind) ? ev.id : null;
   const fs = useApi<any>(evId ? `/api/evidence/${evId}/fs` : null, [evId]);
   const offsets = (fs.data?.filesystems ?? []).filter((f: any) => f.fs);
@@ -333,7 +333,7 @@ function marks(files: any[], size: number) {
 const TYPE_COL: Record<string, string> = { jpg: "#F2B233", png: "#35D0BA", gif: "#8FB41F", pdf: "#FF8A8A", zip: "#8DB4FF" };
 export function CarvingPage() {
   const { t } = useT();
-  const { ev } = useCase();
+  const { ev } = useCase("context");
   const evId = ev && ["raw", "e01"].includes(ev.kind) ? ev.id : null;
   const hasPR = useEngines().has("photorec");
   const [engine, setEngine] = useState<"dfc" | "photorec">("dfc");
@@ -401,7 +401,7 @@ export function CarvingPage() {
 /* ============================================================== Media */
 export function MediaPage() {
   const { t } = useT();
-  const { c } = useCase();
+  const { c } = useCase("context");
   const [kind, setKind] = useState("all");
   const [open, setOpen] = useState<number | null>(null);
   const { data: files, error } = useApi<any[]>(c ? `/api/cases/${c.id}/files` : null, [c]);
@@ -445,7 +445,7 @@ export function MediaPage() {
 /* ============================================================== Imaging */
 export function ImagingPage() {
   const { t } = useT();
-  const { ev, c } = useCase();
+  const { ev, c } = useCase("context");
   const evId = ev && ["raw", "e01"].includes(ev.kind) ? ev.id : null;
   const { has } = useEngines();
   const [engine, setEngine] = useState<"dfc" | "ddrescue" | "e01">("dfc");
@@ -514,7 +514,7 @@ const TPL_LABEL: Record<string, string> = { mbr: "MBR", gpt: "GPT header", fat_b
 
 export function HexPage() {
   const { t } = useT();
-  const { ev } = useCase();
+  const { ev } = useCase("context");
   const evId = ev && ["raw", "e01"].includes(ev.kind) ? ev.id : null;
   const [off, setOff] = useState(() => { const g = sessionStorage.getItem("dfc.hexgo"); sessionStorage.removeItem("dfc.hexgo"); return g ? Number(g) - (Number(g) % 16) : 0; });
   const [tpl, setTpl] = useState("");

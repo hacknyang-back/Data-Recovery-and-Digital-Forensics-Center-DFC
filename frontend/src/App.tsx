@@ -148,7 +148,7 @@ function Looks() {
 /** From a tool back to the lesson it was opened for. Only a training case of the academy has it; a real case never does. */
 function BackToUnit() {
   const { t } = useT();
-  const unit = trainingOf(useCase().c)?.academy;
+  const unit = trainingOf(useCase("context").c)?.academy;
   if (!/^u\d+$/.test(unit ?? "")) return null;
   return <a className="chip amber" href={`#/edu/course/${unit}`} style={{ textDecoration: "none" }}><Icon name="back" />{t(`${unit.slice(1)}단원으로`, `Unit ${unit.slice(1)}`)}</a>;
 }
@@ -158,10 +158,10 @@ function Context() {
   const st = useSt();
   const { t } = useT();
   const [open, setOpen] = useState(false);
-  const { c, ev } = useCase();
+  const { c, ev } = useCase("context");
   const { data: cases } = useApi<any[]>(open ? "/api/cases" : null, [open]);
   const [peek, setPeek] = useState<number | null>(null);
-  const { data: pc } = useApi<any>(open && (peek ?? st.caseId) ? `/api/cases/${peek ?? st.caseId}` : null, [open, peek]);
+  const { data: pc } = useApi<any>(open && (peek ?? st.caseId) ? `/api/cases/${peek ?? st.caseId}/context` : null, [open, peek]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
