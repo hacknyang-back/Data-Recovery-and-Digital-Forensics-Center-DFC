@@ -1,6 +1,6 @@
-# Project status — 2026-12-31 (v0.7.0)
+# Project status — 2027-01-01 (v0.7.0 Windows 개발판)
 
-v0.7.0은 18단원 과정 ‘루페 아카데미’를 더하고 틀린 교육 내용을 고친 판입니다([이야기](LESSONS_v0.7.0.md), [설계표](ACADEMY_MATRIX.md)). 분석 기능의 상태는 0.6.0과 같습니다. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
+v0.7.0은 18단원 과정 ‘루페 아카데미’를 더하고 틀린 교육 내용을 고친 판입니다([이야기](LESSONS_v0.7.0.md), [설계표](ACADEMY_MATRIX.md)). Windows 개발 브랜치에서는 파티션별 추출, 복구 중단과 출력 보호, 블록 지도, 목록과 미리보기, 교육 기록 보호를 개선했습니다. [실측 범위와 한계](windows/VERIFICATION.md)를 확인하세요. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -95,7 +95,7 @@ The expanded review now fits within 3.5 screens for all 18 units in both languag
 
 Still open:
 - Course: no observation with learners yet; the memory part reads records only (no small sample); `$R` files of the recycle bin are not in the sample.
-- Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
+- Check older derived evidence against the recorded partition before reusing it. New copies include the offset in their name and custody history.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.
