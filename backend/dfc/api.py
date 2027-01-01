@@ -140,32 +140,71 @@ def new_case(body: dict = Body(...)):
     return {"id": services.create_case(name.strip(), body.get("description", ""))}
 
 
+@app.get("/api/cases/{cid}/context")
+def case_context(cid: int):
+    """Navigation, analysis and recovery need the selected case and its evidence only."""
+    c = db.one("SELECT * FROM cases WHERE id=?", (cid,))
+    if not c:
+        raise HTTPException(404)
+    c["evidence"] = db.q("SELECT * FROM evidence WHERE case_id=?", (cid,))
+    return c
+
+
+@app.get("/api/cases/{cid}/workspace")
+def workspace(cid: int):
+    """Open on the evidence tab without pulling every result and provenance through the browser."""
+    c = case_context(cid)
+    c["counts"] = db.one("SELECT COUNT(*) total, COUNT(CASE WHEN status='done' THEN 1 END) done "
+                         "FROM jobs WHERE case_id=?", (cid,))
+    c["jobs"] = []
+    wanted = {e["id"] for e in c["evidence"]}
+    for row in db.conn().execute("SELECT id,params,status,message,kind FROM jobs WHERE case_id=? "
+                                 "AND kind='hash_evidence' ORDER BY id DESC", (cid,)):
+        j = dict(row)
+        j["params"] = json.loads(j["params"] or "{}")
+        eid = j["params"].get("evidence_id")
+        if isinstance(eid, int) and eid in wanted:
+            wanted.remove(eid)
+            c["jobs"].append(jobs.with_pending(j))
+            if not wanted:
+                break
+    c["notes"] = db.q("SELECT * FROM notes WHERE case_id=? ORDER BY ts DESC", (cid,))
+    c["audit"] = db.q("SELECT * FROM audit WHERE case_id=? ORDER BY ts DESC LIMIT 200", (cid,))
+    c["audit_count"] = db.one("SELECT COUNT(*) n FROM audit WHERE case_id=?", (cid,))["n"]
+    return c
+
+
+@app.get("/api/cases/{cid}/history")
+def history(cid: int, before: int | None = None):
+    kinds = {e["id"]: e["kind"] for e in db.q("SELECT id,kind FROM evidence WHERE case_id=?", (cid,))}
+    page = list(jobs.case_rows(cid, evidence_kinds=kinds, before=before, limit=51))
+    return {"items": page[:50], "more": len(page) > 50}
+
+
 @app.get("/api/cases/{cid}")
 def case_view(cid: int):
-    """What every screen loads. Artifact results and the lists of recovered files run to megabytes and have their own addresses, so they are
-    left out here: of the files only how many there are."""
-    c = case(cid)
-    for j in c["jobs"]:
-        if j["kind"] == "artifacts":
-            j["result"] = None
-        elif isinstance(j["result"], dict) and isinstance(j["result"].get("files"), list):
-            j["result"]["n_files"] = len(j["result"].pop("files"))
-    return c
+    return case(cid, compact=True)
 
 
 @app.get("/api/cases/{cid}/files")
 def case_files(cid: int):
     """Every file that finished jobs of this case recovered or carved, newest job first."""
-    done = db.q("SELECT id FROM jobs WHERE case_id=? AND status='done' AND kind IN ('carve','recover_deleted') ORDER BY id DESC", (cid,))
-    return [{**f, "job": j["id"], "kind": j["kind"]} for j in (jobs.get(r["id"]) for r in done) for f in (j["result"] or {}).get("files") or []]
+    rows = db.conn().execute("SELECT id,kind,result FROM jobs WHERE case_id=? AND status='done' "
+                             "AND kind IN ('carve','recover_deleted') ORDER BY id DESC", (cid,))
+    return [{**f, "job": row["id"], "kind": row["kind"]} for row in rows
+            for f in ((json.loads(row["result"] or "null") or {}).get("files") or [])]
 
 
-def case(cid: int):
-    c = db.one("SELECT * FROM cases WHERE id=?", (cid,))
-    if not c:
-        raise HTTPException(404)
-    c["evidence"] = db.q("SELECT * FROM evidence WHERE case_id=?", (cid,))
-    c["jobs"] = [jobs.get(j["id"]) for j in db.q("SELECT id FROM jobs WHERE case_id=? ORDER BY id DESC", (cid,))]
+def _history(c):
+    kinds = {e["id"]: e["kind"] for e in c["evidence"]}
+    rows = db.conn().execute("SELECT * FROM jobs WHERE case_id=? ORDER BY id DESC", (c["id"],))
+    return jobs.full_rows(rows, kinds)
+
+
+def case(cid: int, *, compact=False):
+    c = case_context(cid)
+    kinds = {e["id"]: e["kind"] for e in c["evidence"]}
+    c["jobs"] = list(jobs.case_rows(cid, evidence_kinds=kinds) if compact else _history(c))
     c["notes"] = db.q("SELECT * FROM notes WHERE case_id=? ORDER BY ts DESC", (cid,))
     c["audit"] = db.q("SELECT * FROM audit WHERE case_id=? ORDER BY ts DESC LIMIT 200", (cid,))
     return c
@@ -403,7 +442,8 @@ def active_jobs():
 
 @app.get("/api/jobs")
 def list_jobs(limit: int = 50):
-    return [jobs.get(j["id"]) for j in db.q("SELECT id FROM jobs ORDER BY id DESC LIMIT ?", (limit,))]
+    rows = db.conn().execute("SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,))
+    return list(jobs.full_rows(rows, None))
 
 
 @app.get("/api/jobs/{jid}")
@@ -507,7 +547,11 @@ def like(q):
 
 
 def events(cid, q="", start=-62135596800, end=1e11, limit=5000):
-    return db.q("SELECT ev.*, e.label evidence_label FROM events ev LEFT JOIN evidence e ON e.id=ev.evidence_id "
+    return [dict(row) for row in _events(cid, q, start, end, limit)]
+
+
+def _events(cid, q="", start=-62135596800, end=1e11, limit=5000):
+    return db.conn().execute("SELECT ev.*, e.label evidence_label FROM events ev LEFT JOIN evidence e ON e.id=ev.evidence_id "
                 "WHERE ev.case_id=? AND ev.ts BETWEEN ? AND ? AND ev.description LIKE ? ESCAPE '\\' ORDER BY ev.ts LIMIT ?",
                 (cid, start, end, like(q), limit))
 
@@ -547,7 +591,8 @@ def search(cid: int, q: str):
 # ---------------- reports ----------------
 @app.get("/api/cases/{cid}/report.html", response_class=HTMLResponse)
 def report(cid: int):
-    c = case(cid)
+    c = case_context(cid)
+    c["notes"] = db.q("SELECT body FROM notes WHERE case_id=? ORDER BY ts DESC", (cid,))
     esc = html.escape
 
     def integrity(e):  # three honest states: matched, differs, could not be checked
@@ -559,15 +604,21 @@ def report(cid: int):
                       f"<td class=m>{esc(e['sha256'] or '-')}</td><td>{integrity(e)}</td></tr>"
                       for e in c["evidence"])
     def state(j):
-        return j["status"] + (f"<br><b>빠진 항목 {j['gaps']} / {j['gaps']} not covered</b>" if j["gaps"] else "")
-    job_rows = "".join(f"<tr><td>{j['id']}</td><td>{j['kind']}</td><td>{state(j)}</td>"
-                       f"<td class=m>{prov(j['provenance'])}</td></tr>" for j in c["jobs"])
+        return esc(j["status"]) + (f"<br><b>빠진 항목 {j['gaps']} / {j['gaps']} not covered</b>" if j["gaps"] else "")
+    rows, issues, times = io.StringIO(), [], {}
+    for j in jobs.case_rows(cid, report=True):
+        rows.write(f"<tr><td>{j['id']}</td><td>{esc(j['kind'])}</td><td>{state(j)}</td>"
+                   f"<td class=m>{prov(j['provenance'])}</td></tr>")
+        issues.extend(f"#{j['id']} {esc(j['kind'])}: {esc(str(g))}" for g in j["issues"])
+        for a in j["assumptions"]:
+            times[f"{esc(a['ko'])}<br><small>{esc(a['en'])}</small>"] = None
+    job_rows = rows.getvalue()
+
     def section(title, items):  # only when there is something to say
         return f"<h3>{title}</h3><ul>{''.join(f'<li>{x}</li>' for x in items)}</ul>" if items else ""
     missing = section("읽지 못했거나 상한 때문에 빠진 항목 / Not read, or left out by a limit",
-                      [f"#{j['id']} {j['kind']}: {esc(str(g))}" for j in c["jobs"] if j["gaps"] for g in jobs.gaps(j["result"])])
-    assumed = section("시각에 관한 가정 / Assumptions about times",
-                      dict.fromkeys(f"{esc(a['ko'])}<br><small>{esc(a['en'])}</small>" for j in c["jobs"] for a in j["assumptions"]))
+                      issues)
+    assumed = section("시각에 관한 가정 / Assumptions about times", times)
     notes = "".join(f"<li>{esc(n['body'])}</li>" for n in c["notes"])
     sim = "<p class=sim>교육용 시뮬레이션 데이터 사건 / TRAINING CASE (simulated data)</p>" if c["kind"] == "training" else ""
     return f"""<!doctype html><html lang=ko><meta charset=utf-8><title>DFC Report — {esc(c['name'])}</title>
@@ -585,9 +636,33 @@ td,th{{border:1px solid #ccc;padding:4px;vertical-align:top}}.m{{font-family:mon
 
 @app.get("/api/cases/{cid}/export.json")
 def export_json(cid: int):
-    c = case(cid)
-    c["timeline"] = events(cid, limit=-1)  # exports are complete; SQLite LIMIT -1 = no limit
-    return Response(json.dumps(c, ensure_ascii=False, indent=1, default=str), media_type="application/json",
+    # Serialize one record at a time from a single WAL snapshot. Never export the screen's 200-row audit window.
+    out = io.BytesIO()
+
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode()
+
+    def records(key, rows):
+        out.write(b',' + encode(key) + b':[')
+        for i, row in enumerate(rows):
+            if i:
+                out.write(b',')
+            out.write(encode(dict(row)))
+        out.write(b']')
+
+    conn = db.conn()
+    conn.execute("SAVEPOINT case_export")
+    try:
+        c = case_context(cid)
+        out.write(encode(c)[:-1])
+        records("jobs", _history(c))
+        records("notes", conn.execute("SELECT * FROM notes WHERE case_id=? ORDER BY ts DESC", (cid,)))
+        records("audit", conn.execute("SELECT * FROM audit WHERE case_id=? ORDER BY ts DESC", (cid,)))
+        records("timeline", _events(cid, limit=-1))
+        out.write(b'}')
+    finally:
+        conn.execute("RELEASE case_export")
+    return Response(out.getvalue(), media_type="application/json",
                     headers={"Content-Disposition": f"attachment; filename=dfc-case-{cid}.json"})
 
 
@@ -606,7 +681,7 @@ def export_csv(cid: int):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts_utc", "source", "type", "description", "evidence"])
-    for r in events(cid, limit=-1):
+    for r in _events(cid, limit=-1):
         w.writerow([utc_text(r["ts"]), r["source"], r["type"], as_text(r["description"]), as_text(r["evidence_label"])])
     # an attachment: shown in place, the text would replace the whole screen of DFC
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",

@@ -45,8 +45,10 @@ def kind(name, cancellable=False):
     return deco
 
 
-def cancellable(kind_name, params):
+def cancellable(kind_name, params, evidence_kinds=None):
     c = CANCELLABLE.get(kind_name, False)
+    if kind_name == "artifacts" and evidence_kinds is not None and callable(c):
+        return bool(c(params, evidence_kinds))
     return bool(c(params) if callable(c) else c)
 
 
@@ -109,7 +111,10 @@ def _run(jid):
     stop = _stops[jid]
     try:
         _work(jid)
-    finally:  # an event is an operating-system handle on Windows; the job may already have been resumed with a new one
+    finally:
+        # Do not wait for cyclic GC to release the worker's SQLite page cache and file handles.
+        db.close_thread()
+        # A job may already have been resumed with a new stop event.
         with _submit_lock:
             if _stops.get(jid) is stop:
                 del _stops[jid]
@@ -205,15 +210,111 @@ def assumptions(result):
     return [*(result.get("assumptions") or []), *(a for p in parts for a in (p.get("linux") or {}).get("assumptions") or [])]
 
 
-def get(jid):
-    j = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
-    if j:
-        j.update(_unsaved.get(jid, {}))
-        for k in ("params", "result", "provenance"):
-            j[k] = json.loads(j[k]) if j[k] else None
-        j["cancellable"] = cancellable(j["kind"], j["params"] or {})
-        j["gaps"], j["assumptions"] = len(gaps(j["result"])), assumptions(j["result"])
+def with_pending(j):
+    j.update(_unsaved.get(j["id"], {}))
     return j
+
+
+def _decode(row, evidence_kinds=None):
+    j = with_pending(dict(row))
+    for k in ("params", "result", "provenance"):
+        j[k] = json.loads(j[k]) if j[k] else None
+    j["cancellable"] = cancellable(j["kind"], j["params"] or {}, evidence_kinds)
+    return j
+
+
+def _full(row, evidence_kinds=None):
+    j = _decode(row, evidence_kinds)
+    j["gaps"], j["assumptions"] = len(gaps(j["result"])), assumptions(j["result"])
+    return j
+
+
+def get(jid):
+    row = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
+    return _full(row) if row else None
+
+
+def full_rows(cursor, evidence_kinds):
+    for row in cursor:
+        yield _full(row, evidence_kinds)
+
+
+def _preview(kind, result):
+    if kind == "artifacts":
+        return None
+    if isinstance(result, dict) and isinstance(result.get("files"), list):
+        result["n_files"] = len(result.pop("files"))
+    return result
+
+
+def _summarize(kind, raw):
+    result = json.loads(raw) if raw else None
+    facts = [gaps(result), assumptions(result)]
+    if kind in ("recover_deleted", "carve"):
+        facts.append(_preview(kind, result))
+    return None if not any(facts) and len(facts) == 2 else json.dumps(facts, separators=(",", ":"))
+
+
+def _prepare(cid, before, limit):
+    """Index only missing results in the requested window, including legacy rows."""
+    c = db.conn()
+    if c.in_transaction:
+        return
+    if limit < 0:
+        predicate, args = "j.case_id=?", (cid,)
+    else:
+        predicate = ("j.id IN (SELECT id FROM jobs WHERE case_id=?" + (" AND id<?" if before is not None else "")
+                     + " ORDER BY id DESC LIMIT ?)")
+        args = (cid, before, limit) if before is not None else (cid, limit)
+    missing = (" FROM jobs j LEFT JOIN job_summary_v1 s ON s.id=j.id WHERE " + predicate
+               + " AND j.result IS NOT NULL AND s.id IS NULL")
+    if not c.execute("SELECT 1" + missing + " LIMIT 1", args).fetchone():
+        return
+    try:
+        c.create_function("dfc_summary", 2, _summarize)
+        with c:
+            c.execute("INSERT INTO job_summary_v1(id,facts) SELECT j.id,dfc_summary(j.kind,j.result)" + missing, args)
+    except sqlite3.OperationalError:
+        # Storage may be read-only or full. The left join below falls back to the actual result.
+        pass
+
+
+def case_rows(cid, *, report=False, evidence_kinds=None, before=None, limit=-1):
+    _prepare(cid, before, limit)
+    fields = "j.id,j.kind,j.status,j.provenance,s.facts,s.id indexed_id,"
+    # A concurrent update invalidates the projection. Read the source in the same
+    # SQLite snapshot as the join so a cache miss cannot hide a newly recorded gap.
+    if report:
+        fields += "CASE WHEN s.id IS NULL THEN j.result END result"
+    else:
+        fields += ("j.case_id,j.params,j.progress,j.message,j.created,j.updated,"
+                   "CASE WHEN s.id IS NULL OR j.kind NOT IN ('artifacts','carve','recover_deleted') THEN j.result END result")
+    sql = ("SELECT " + fields + " FROM jobs j LEFT JOIN job_summary_v1 s ON s.id=j.id"
+           " WHERE j.case_id=?" + (" AND j.id<?" if before is not None else "") + " ORDER BY j.id DESC LIMIT ?")
+    args = (cid, before, limit) if before is not None else (cid, limit)
+    for row in db.conn().execute(sql, args):
+        j = dict(row)
+        indexed = j.pop("indexed_id") is not None
+        raw = j.pop("facts")
+        if report:
+            j.update(_unsaved.get(j["id"], {}))
+            j["provenance"] = json.loads(j["provenance"]) if j["provenance"] else None
+            j["result"] = json.loads(j["result"]) if j["result"] else None
+        else:
+            j = _decode(j, evidence_kinds)
+        if indexed:
+            facts = json.loads(raw) if raw else ([], [])
+            issues, assumed = facts[:2]
+            if not report and len(facts) == 3:
+                j["result"] = facts[2]
+        else:
+            issues, assumed = gaps(j["result"]), assumptions(j["result"])
+        j["gaps"], j["assumptions"] = len(issues), assumed
+        if report:
+            j["issues"] = issues
+        else:
+            j["result"] = _preview(j["kind"], j["result"])
+        yield j
 
 
 def wait(jid, timeout=120):

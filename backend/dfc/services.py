@@ -588,10 +588,16 @@ def _whole(path):
         return f.read()
 
 
-def _stoppable(params):
+def _stoppable(params, evidence_kinds=None):
     n = params.get("evidence_id")  # none, or no number that the database can hold: that job fails, and stays in the list
-    e = db.one("SELECT kind FROM evidence WHERE id=?", (n,)) if isinstance(n, int) and abs(n) < 1 << 63 else None
-    return bool(e) and e["kind"] in ("evtx", "registry", "raw", "e01", "device")
+    if not isinstance(n, int) or abs(n) >= 1 << 63:
+        return False
+    if evidence_kinds is not None and n in evidence_kinds:
+        kind = evidence_kinds[n]
+    else:
+        e = db.one("SELECT kind FROM evidence WHERE id=?", (n,))
+        kind = e and e["kind"]
+    return kind in ("evtx", "registry", "raw", "e01", "device")
 
 
 @jobs.kind("artifacts", cancellable=_stoppable)
