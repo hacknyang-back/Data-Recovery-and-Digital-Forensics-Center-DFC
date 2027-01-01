@@ -498,13 +498,13 @@ def test_a_change_in_a_later_file_is_found(tmp_path, kind):
 def e01(folder):
     raw = folder / "raw.dd"
     raw.write_bytes(os.urandom(3 << 20))
-    r = subprocess.run(["ewfacquire", "-u", "-c", "none", "-S", "1500000", "-t", str(folder / "ev"), str(raw)], capture_output=True, text=True)
+    r = engines.run([engines.which("ewfacquire"), "-u", "-c", "none", "-S", "1500000", "-t", "ev", raw.name], cwd=folder)
     parts = sorted(folder.glob("ev.E*"))
     assert len(parts) >= 2, r.stdout + r.stderr
     return parts[:2]
 
 
-@pytest.mark.skipif(not shutil.which("ewfacquire"), reason="ewfacquire not installed")
+@pytest.mark.skipif(not engines.which("ewfacquire"), reason="ewfacquire not installed")
 @pytest.mark.parametrize("registered_before", [False, True], ids=["new evidence", "evidence of an older version"])
 def test_a_change_in_the_second_file_of_an_e01_is_found(tmp_path, registered_before):
     """Only ev.E01 was hashed: a change in ev.E02, where most of the disk is, passed the check."""
@@ -545,15 +545,21 @@ def test_a_result_that_does_not_fit_leaves_nothing_behind(tmp_path, monkeypatch)
     assert len(asked) <= 6 and list(out.iterdir()) == []
 
 
+def _make_ext4(image, *args):
+    # Windows ships mke2fs.exe. Explicitly select ext4 and use relative names for Cygwin.
+    flags = ["-t", "ext4"] if winplat.IS_WINDOWS else []
+    engines.run([engines.which("mkfs.ext4"), *flags, "-q", "-F", *args], cwd=image.parent, check=True)
+
+
 def test_a_recovered_file_is_not_collected_in_memory(tmp_path):
-    if winplat.IS_WINDOWS or not shutil.which("mkfs.ext4"):
+    if not engines.which("mkfs.ext4"):
         pytest.skip("needs mkfs.ext4")
     import tracemalloc
     folder, img = tmp_path / "in", tmp_path / "ev.img"
     folder.mkdir()
     with open(folder / "sparse.bin", "wb") as f:
         f.truncate(96 << 20)
-    subprocess.run(["mkfs.ext4", "-q", "-d", str(folder), str(img), "32M"], check=True, capture_output=True)
+    _make_ext4(img, "-d", folder.name, img.name, "32M")
     i = disk.open_image(str(img))
     ino = next(f.info.meta.addr for p, f in disk.walk(disk.pytsk3.FS_Info(i)) if p.endswith("sparse.bin"))
     tracemalloc.start()
@@ -605,16 +611,18 @@ def test_an_unreadable_entry_does_not_end_the_recovery(tmp_path):
     assert len(errors) == 1
 
 
-@pytest.mark.skipif(not (shutil.which("mkfs.ext4") and shutil.which("debugfs")), reason="e2fsprogs not installed")
+@pytest.mark.skipif(not (engines.which("mkfs.ext4") and engines.which("debugfs")), reason="e2fsprogs not installed")
 def test_a_bad_place_of_the_image_does_not_end_the_recovery(tmp_path):
     """An image on a failing disk: the files that can be read are still recovered."""
     img, errors, content = tmp_path / "ev.dd", [], [os.urandom(3 << 20) for _ in range(3)]
     img.write_bytes(bytes(32 << 20))
-    subprocess.run(["mkfs.ext4", "-q", "-F", str(img)], check=True)
+    _make_ext4(img, img.name)
     for n, b in enumerate(content):
         (tmp_path / f"f{n}").write_bytes(b)
-        subprocess.run(["debugfs", "-w", "-R", f"write {tmp_path}/f{n} f{n}", str(img)], check=True, capture_output=True)
-    i, bad = disk.open_image(str(img)), img.read_bytes().index(content[1][2 << 20:][:4096])
+        engines.run([engines.which("debugfs"), "-w", "-R", f"write f{n} f{n}", img.name], cwd=tmp_path, check=True)
+    # Only the Python-backed image reader exposes a replaceable read method for fault injection.
+    i = disk.FileImg(str(img)) if winplat.IS_WINDOWS else disk.open_image(str(img))
+    bad = img.read_bytes().index(content[1][2 << 20:][:4096])
     files, read = [f["inode"] for f in disk.list_files(i, 0) if f.get("size") == 3 << 20], i.read
 
     def failing(at, size):

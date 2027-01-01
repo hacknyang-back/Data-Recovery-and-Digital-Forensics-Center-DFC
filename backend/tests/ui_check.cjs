@@ -1,4 +1,4 @@
-// Drives the built screens in Chromium. Called by test_ui.py: node ui_check.cjs <url> <setup.json>. Prints one JSON object.
+// Drives the built screens in Playwright. Called by test_ui.py: node ui_check.cjs <url> <setup.json>. Prints one JSON object.
 const engine = require("playwright")[process.env.DFC_TEST_BROWSER || "chromium"];
 const [url, setupFile] = process.argv.slice(2);
 const S = JSON.parse(require("fs").readFileSync(setupFile, "utf8"));
@@ -22,9 +22,20 @@ async function open(browser, state = {}, extra = {}) {
   const quiet = async () => { const end = Date.now() + 12000; while ((busy > 0 || Date.now() - last < 120) && Date.now() < end) await page.waitForTimeout(30); return busy <= 0; };
   page.go = async (hash, name) => {
     page.at = name ?? hash;
-    await page.evaluate((h) => { location.hash = h; }, hash);
+    await page.waitForSelector(".shell");
+    // After reload WebKit can still expose the previous heading until the hashchange handler runs.
+    await page.evaluate(async h => {
+      if (location.hash !== "#" + h) {
+        const changed = new Promise(resolve => addEventListener("hashchange", resolve, {once: true}));
+        location.hash = h;
+        await changed;
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, hash);
+    last = Date.now();
     await page.waitForSelector("main h1, main h2", { timeout: 15000 });
     check(page.at, await quiet(), "still loading after 12 s");
+    await page.waitForSelector("main h1, main h2", { timeout: 15000 });
   };
   await page.goto(S.open);
   await page.waitForSelector(".shell");
@@ -40,6 +51,9 @@ async function sweep(browser, [design, theme, lang]) {
     const name = `${a} ${design}/${theme}/${lang}`;
     if (a === "network") await page.reload();
     await page.go(S.href[a], name);
+    // A finished network request does not mean that the lazy screen has committed its data to the DOM.
+    await page.waitForFunction(win => document.querySelector("main h1, main h2")?.innerText
+      && document.querySelector("main").innerText.trim().length > 40 && !!document.querySelector(".win") === win, S.win);
     const r = await page.evaluate(() => ({ nav: ((n) => n.scrollWidth - n.clientWidth)(document.querySelector(".side nav")),
       flat: [...document.querySelectorAll("textarea")].filter((x) => x.rows > 1 && x.offsetHeight && x.offsetHeight < 45).length, over: document.documentElement.scrollWidth - innerWidth, text: document.querySelector("main").innerText.trim().length,
       head: document.querySelector("main h1, main h2").innerText, lang: document.documentElement.lang, d: { ...document.documentElement.dataset }, win: !!document.querySelector(".win"),
@@ -195,12 +209,19 @@ const FLOWS = {
     await p.frameLocator("iframe[title=report]").getByText("사건 보고서 / Case Report").waitFor();
     const r = await p.context().newPage();
     await r.goto(`${url}/api/cases/${S.case}/report.html`);
-    const pdf = await r.pdf({ format: "A4" });
-    check(p.at, pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 20000, `PDF of ${pdf.length} bytes`);
+    if (engine.name() === "chromium") {
+      const pdf = await r.pdf({ format: "A4" });
+      check(p.at, pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 20000, `PDF of ${pdf.length} bytes`);
+    } else {
+      // Playwright can print to PDF only on Chromium. Exercise the print stylesheet on the other engines.
+      await r.emulateMedia({media: "print"});
+      await r.getByText("사건 보고서 / Case Report").waitFor();
+      check(p.at, await r.evaluate(() => matchMedia("print").matches), "print styles inactive");
+    }
     check(p.at, await r.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the report is wider than the page");
   },
   async "language, theme, palette, Learn Mode"(b) {
-    const p = await open(b, { theme: "light", case: S.case, ev: S.disk });
+    let p = await open(b, { theme: "light", case: S.case, ev: S.disk });
     await p.go("/pro/deleted");
     const learn = () => p.locator("main .learn").count();
     check(p.at, (await learn()) === 0, "explanations shown although Learn Mode is off");
@@ -219,6 +240,10 @@ const FLOWS = {
       const d = await p.evaluate(() => { const h = document.documentElement; return [h.lang, h.dataset.theme, h.dataset.design, h.dataset.skin ?? ""]; });
       check(p.at, d.join() === want, `not kept after a reload: ${d}`);
     }
+    // Use a new cache for fault injection. Firefox can reuse Arena from the preceding theme test.
+    await p.context().close();
+    p = await open(b, { lang: "en", theme: "dark", design: "classic", case: S.case, ev: S.disk });
+    await p.go("/pro/deleted");
     p.expectError = true;  // the file of a look is missing: the page stays, and says so
     const before = out.problems.length;
     await p.route(/look-arena.*\.css/, (r) => r.fulfill({ status: 404, body: "" }));
@@ -403,7 +428,16 @@ const FLOWS = {
     await main.getByRole("link", { name: "삭제 파일 복구" }).first().click();
     await main.getByRole("button", { name: "보이는 항목 모두 선택" }).click();
     await main.getByRole("button", { name: /선택한 3개 복구/ }).click();
-    await main.getByText("완료", { exact: true }).first().waitFor();
+    // TSK returns just the first cluster of two files. Neither may appear as an unqualified success.
+    await main.getByText("완료 · 빠진 항목 2", { exact: true }).first().waitFor();
+    const partial = main.getByText("일부만 저장", { exact: true });
+    await partial.nth(1).waitFor();
+    check(p.at, await partial.count() === 2, "expected two short recovery outputs");
+    await partial.first().click();
+    const detail = main.getByText(/partial file \(1024\/(5541|38523) bytes\)/);
+    await detail.first().waitFor();
+    await p.keyboard.press("Escape");
+    await detail.first().waitFor({state: "hidden"});
     await p.go("/edu/practice/p-deleted-overwrite", "practice results");
     await main.getByRole("button", { name: /복구 작업 1개 제출/ }).click();
     await main.getByText("맞은 파일 (원본과 해시가 같음) 1").waitFor();
@@ -457,6 +491,7 @@ const FLOWS = {
     await p.getByText("프로세스 분석: 준비 안 됨").waitFor();
     await p.getByText("dfc.cmd volatility").waitFor();
     await p.go("/engines");
+    await p.locator("main table .chip.warn").first().waitFor();
     const chips = await p.locator("main table .chip.warn").allInnerTexts();
     check(p.at, chips.filter((x) => x.includes("준비 안 됨")).length === 1, `not set up: ${chips}`);
     check(p.at, (await p.locator("main table .chip.ok").count()) > 5, "the other engines are not shown as available");

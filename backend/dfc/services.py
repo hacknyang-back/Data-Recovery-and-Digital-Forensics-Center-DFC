@@ -131,7 +131,10 @@ def _check_parts(e, hashes):
         return True, [f"이 증거의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
                       "evidence were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
     was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known}, {os.path.normcase(p): h for p, _, h in hashes}
-    wrong = sorted(os.path.basename(p) for p in was.keys() | now.keys() if was.get(p) != now.get(p))
+    # Compare normalized keys but show the spelling recorded with the evidence (e.g. ev.E02).
+    names = {os.path.normcase(p): os.path.basename(p) for p, _, _ in hashes}
+    names.update((os.path.normcase(r["path"]), os.path.basename(r["path"])) for r in known)
+    wrong = sorted(names[p] for p in was.keys() | now.keys() if was.get(p) != now.get(p))
     return not wrong, [f"등록할 때와 다른 파일: {', '.join(wrong[:20])} / files that differ from when they were registered"] * bool(wrong)
 
 
