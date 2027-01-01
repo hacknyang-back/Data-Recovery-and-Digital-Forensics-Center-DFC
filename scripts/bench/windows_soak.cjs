@@ -170,6 +170,29 @@ async function exercise({url, image, seconds, engine}) {
         await other.reload();
         await other.locator(".step").first().waitFor();
       }
+      if (continuous && cycle === 20 && process.env.DFC_TEST_DRAIN === "1") {
+        await go("/pro/case");
+        await page.getByRole("tab", {name:/작업|Jobs/}).click();
+        const older = page.getByRole("button", {name:/이전 작업|Older jobs/});
+        const newer = page.getByRole("button", {name:/더 최근 작업|Newer jobs/});
+        await older.waitFor();
+        const ids = page.locator("main .panel span.muted").filter({hasText:/^#\d+$/});
+        const top = await ids.allTextContents();
+        assert.equal(top.length, 50);
+        await older.click();
+        await page.waitForFunction(() => {
+          const count = [...document.querySelectorAll("main .panel span.muted")]
+            .filter(e => /^#\d+$/.test(e.textContent)).length;
+          return count > 0 && count < 50;
+        });
+        const rest = await ids.allTextContents();
+        assert(rest.length && rest.every(id => !top.includes(id)));
+        await newer.click();
+        await page.waitForFunction(() => [...document.querySelectorAll("main .panel span.muted")]
+          .filter(e => /^#\d+$/.test(e.textContent)).length === 50);
+        assert.deepEqual(await ids.allTextContents(), top);
+        console.log(JSON.stringify({history_pages:[top.length, rest.length]}));
+      }
       await go("/edu/course");
       await page.locator("main .btn.big").waitFor();
       assert.equal((await call("academy/map")).done, 0);
@@ -187,6 +210,14 @@ async function exercise({url, image, seconds, engine}) {
       await page.locator("main .btn.big").waitFor();
       await pause(3000);
       assert.deepEqual(errors, []);
+      // Idle time is outside activeMs. Observe natural recovery without forcing GC or restarting.
+      if (process.env.DFC_TEST_DRAIN === "1") {
+        console.log(JSON.stringify({idle_start:true, activeMs, heap_start:(await cdp.send("Runtime.getHeapUsage")).usedSize}));
+        await pause(60000);
+        assert.equal(await browserPid(), pid);
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({idle_end:true, heap_end:(await cdp.send("Runtime.getHeapUsage")).usedSize}));
+      }
       console.log(JSON.stringify({browser_pid:pid, cycles:cycle, activeMs,
         after_navigation_heap:(await cdp.send("Runtime.getHeapUsage")).usedSize}));
     }
