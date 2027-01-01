@@ -1,6 +1,8 @@
-# Project status — 2027-01-01 (v0.7.0 Windows 개발판)
+# Project status — 2027-01-01 (v0.7.0)
 
-v0.7.0은 18단원 과정 ‘루페 아카데미’를 더하고 틀린 교육 내용을 고친 판입니다([이야기](LESSONS_v0.7.0.md), [설계표](ACADEMY_MATRIX.md)). Windows 개발 브랜치에서는 파티션별 추출, 복구 중단과 출력 보호, 블록 지도, 목록과 미리보기, 교육 기록 보호를 개선했습니다. [실측 범위와 한계](windows/VERIFICATION.md)를 확인하세요. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
+v0.7.0은 18단원 과정 ‘루페 아카데미’를 더하고 틀린 교육 내용을 고친 판입니다([이야기](LESSONS_v0.7.0.md), [설계표](ACADEMY_MATRIX.md)). Windows에서는 파티션별 추출, 복구 중단과 출력 보호, 블록 지도, 목록과 미리보기, 교육 기록 보호를 개선했습니다. [실측 범위와 한계](windows/VERIFICATION.md)를 확인하세요. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
+
+장시간 조사에서 사건 요약과 개별 작업을 분리하고, 결과 변경에 맞춰 보고서용 요약을 갱신합니다. 감사 이력 전체를 JSON으로 내보낼 수 있습니다. 합성 작업 3,000건 대조와 동일 프로세스 685회 검증을 수행했습니다. 후반부 파일 복구 속도, 전체 보고서 메모리와 독립 Linux 환경 검증은 남아 있습니다.
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.

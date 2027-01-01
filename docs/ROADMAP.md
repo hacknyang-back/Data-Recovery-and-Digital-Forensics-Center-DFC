@@ -15,6 +15,12 @@ v0.7.0(2026-12-31) 기준입니다. 순서는 위험이 큰 것부터 정했고 
 | [v0.6.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0) | 파티션 찾기와 카빙을 다시 만들어 더 빠르고 정확하게, 화면 메모리 줄이기 | [재고, 고치고, 겨룬 이야기](PERFORMANCE_v0.6.0.md) |
 | [v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0) | 18단원 과정 ‘루페 아카데미’, 조사 사건 셋, 강사용 자료, 틀린 교육 내용 고치기 | [가르치는 글도 틀린다](LESSONS_v0.7.0.md), [과정의 설계표](ACADEMY_MATRIX.md) |
 
+### 장시간 조사 후속 과제
+
+1. 단독 시험 환경에서 저장 장치 지연과 API 대기 시간을 따로 재고, 고정 이력과 증가하는 이력을 다시 비교합니다. [이번 측정](windows/VERIFICATION.md)에서 관찰한 후반부 복구 시간 편차가 첫 번째 대상입니다.
+2. 조사 이력과 결과의 완전성을 대조하면서 대형 HTML과 내보내기의 최대 메모리를 줄입니다. 10만 개 이상 파일의 정렬과 검색은 별도 목록 시험에서 검증합니다.
+3. 독립 Linux 환경 회귀, 다른 Windows PC에서의 설치·화면 검증, 서명을 진행합니다.
+
 ## 1. 그다음: 실제 장비에서 확인
 
 v0.7.0도 이미지 파일과 루프 장치로만 시험했습니다. **실제 물리 디스크로는 한 번도 시험하지 못했습니다.** 복제와 원본 보호는 이 도구에서 가장 중요한 부분이므로 새 기능보다 먼저 확인합니다.
