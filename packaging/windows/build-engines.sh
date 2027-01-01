@@ -4,7 +4,10 @@
 # usage: build-engines.sh <src dir> <output dir>
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/usr/sbin LC_ALL=C.UTF-8
-SRC=$1; OUT=$2; HERE=$(cd "$(dirname "$0")" && pwd); J=-j$(nproc)
+SRC=$1; OUT=$2; HERE=$(cd "$(dirname "$0")" && pwd)
+jobs=${DFC_BUILD_JOBS:-$(nproc)}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo 'DFC_BUILD_JOBS must be a positive integer' >&2; exit 1; }
+J=-j$jobs
 mkdir -p "$OUT"
 B=/usr/src/dfc-build; mkdir -p $B; cd $B
 unpack() { rm -rf "$2"; tar xf "$SRC/$1"; cd "$2"; }

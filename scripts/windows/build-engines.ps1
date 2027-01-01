@@ -14,7 +14,7 @@ if (-not (Test-Path (Join-Path $cyg 'bin\gcc.exe'))) {
     if ((Get-FileHash $setup -Algorithm SHA512).Hash -ne $want) { throw 'Cygwin setup: SHA-512 differs from cygwin.com/sha512.sum' }
     $packages = 'gcc-core,gcc-g++,make,patch,autoconf,automake,libtool,pkg-config,gettext-devel,flex,bison,zlib-devel,' +
                 'libssl-devel,libbz2-devel,libgcrypt-devel,libgnutls-devel,libuuid-devel,libiconv-devel,ddrescue,smartmontools'
-    $p = Start-Process $setup -Wait -PassThru -ArgumentList '-q', '-B', '-n', '--no-write-registry', '-O',
+    $p = Start-Process $setup -WindowStyle Hidden -Wait -PassThru -ArgumentList '-q', '-B', '-n', '--no-write-registry', '-O',
         '-s', 'https://mirrors.kernel.org/sourceware/cygwin/', '-R', "`"$cyg`"", '-l', "`"$Dl\cygpkgs`"", '-P', $packages
     if ($p.ExitCode -ne 0) { throw "Cygwin setup failed ($($p.ExitCode))" }
 }
