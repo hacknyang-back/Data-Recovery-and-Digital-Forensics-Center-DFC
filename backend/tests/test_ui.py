@@ -126,10 +126,11 @@ def test_academy_in_a_browser(server, lang):
             return [i for i, o in enumerate(v["options"]) if o["id"] in v["answer"]]
         return [index(v)]
 
-    _, start, api, _ = server
+    _, start, api, home = server
     assert api("/api/academy/map")["done"] == 0
     units = {uid: [inputs(k["variants"][0]) for k in u["checks"]] for uid, u in academy.course()[1].items()}
-    r = subprocess.run([NODE, str(Path(__file__).with_name("academy_ui.cjs")), start, lang],
+    r = subprocess.run([NODE, str(Path(__file__).with_name("academy_ui.cjs")), start, lang,
+                        sys.executable, str(home / "data" / "dfc.sqlite3")],
                        input=json.dumps(units), capture_output=True, text=True, encoding="utf-8", env=node_env(), timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr[-2000:]
     assert api("/api/academy/map")["done"] == 18 and api("/api/academy")["badge"]

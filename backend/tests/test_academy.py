@@ -29,6 +29,21 @@ def new_learner():
     db.ex("UPDATE cases SET description='' WHERE description LIKE '%\"academy\"%'")
 
 
+def test_draft_receipt_requires_a_committed_write(monkeypatch):
+    receipt = "a1" * 16
+    path = "/api/academy/units/u01/place?receipt=" + receipt
+    assert c.get("/api/academy/saved/invalid").status_code == 400
+    with monkeypatch.context() as m:
+        def failed(*args):
+            raise academy.Refused("not saved")
+        m.setattr(academy, "save_place", failed)
+        assert c.post(path, json={"say": "first"}).status_code == 409
+        assert receipt not in api._saved
+    assert c.post(path, json={"say": "second"}).status_code == 200
+    assert c.get("/api/academy/saved/" + receipt).json() is True
+    assert unit("u01")["place"]["say"] == "second"
+
+
 def unit(uid):
     r = c.get(f"/api/academy/units/{uid}")
     assert r.status_code == 200, r.text

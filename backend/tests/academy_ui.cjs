@@ -80,6 +80,24 @@ async function practice(page, uid, tools) {
   console.log(lang, uid, "training", u.practice?.job || "view");
 }
 
+// A writer delays pagehide saves while WAL readers can still see the preceding draft.
+// The Python harness supplies this browser's throw-away database only.
+async function holdWriter() {
+  const [, , , , python, db] = process.argv;
+  const child = require("node:child_process").spawn(python, ["-c", [
+    "import sqlite3,sys,time",
+    "with sqlite3.connect(sys.argv[1]) as c:",
+    "    c.execute('BEGIN IMMEDIATE')",
+    "    print('ready', flush=True)",
+    "    time.sleep(1.5)",
+  ].join("\n"), db], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+  await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", () => reject(new Error("No SQLite write lock")));
+    child.stdout.once("data", resolve);
+  });
+}
+
 async function walk(browser) {
   const page = await browser.newPage({ viewport: desktop, locale: lang, reducedMotion: "reduce" });
   page.setDefaultTimeout(10000);
@@ -140,6 +158,7 @@ async function walk(browser) {
     await step(5).locator(".onward").waitFor();
     if (["u03", "u08", "u15", "u18"].includes(uid)) await page.locator(".promo").waitFor();
     if (uid === "u17") {
+      if (ko && process.argv[5]) await holdWriter();
       await report.locator("textarea").nth(2).fill(observation);
       await step(5).locator("textarea").last().fill(sentence);
       await page.reload(); // inside the debounce interval

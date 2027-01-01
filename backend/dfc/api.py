@@ -1,5 +1,7 @@
 """DFC HTTP API. Localhost-bound by default; every analysis call is read-only on the evidence."""
+import asyncio
 import csv
+from collections import deque
 import datetime
 import hmac
 import html
@@ -8,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -794,14 +797,41 @@ def academy_seen(body: dict = Body(...)):
     return _course(academy.seen, str(body.get("stage")))
 
 
+# A reload may read the preceding WAL snapshot before a pagehide POST commits.
+# Keep only bounded, opaque acknowledgements. No learner text or durable changes.
+_saved = deque(maxlen=256)
+_saved_lock = threading.Lock()
+
+
+def _ack(result, receipt):
+    if receipt and re.fullmatch(r"[0-9a-f]{32}", receipt):
+        with _saved_lock:
+            _saved.append(receipt)
+    return result
+
+
+@app.get("/api/academy/saved/{receipt}")
+async def academy_saved(receipt: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", receipt):
+        raise HTTPException(400, "Invalid receipt")
+    deadline = time.monotonic() + 5
+    while True:
+        with _saved_lock:
+            if receipt in _saved:
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.05)  # leave worker threads available for the writers
+
+
 @app.get("/api/academy/report")
 def academy_report():
     return _course(academy.report)
 
 
 @app.post("/api/academy/report")
-def academy_report_save(body: dict = Body(...)):
-    return _course(academy.save_report, body, body.get("send") is True)
+def academy_report_save(body: dict = Body(...), receipt: str = ""):
+    return _ack(_course(academy.save_report, body, body.get("send") is True), receipt)
 
 
 @app.post("/api/academy/report/review")
@@ -830,8 +860,8 @@ def academy_reveal(uid: str, body: dict = Body(...)):
 
 
 @app.post("/api/academy/units/{uid}/place")
-def academy_place(uid: str, body: dict = Body(...)):
-    return _course(academy.save_place, uid, body)
+def academy_place(uid: str, body: dict = Body(...), receipt: str = ""):
+    return _ack(_course(academy.save_place, uid, body), receipt)
 
 
 @app.post("/api/academy/units/{uid}/lab")

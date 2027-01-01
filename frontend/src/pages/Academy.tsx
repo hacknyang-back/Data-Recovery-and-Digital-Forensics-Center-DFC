@@ -108,9 +108,49 @@ function CourseMap() {
 const STEPS: [string, string][] = [["먼저 예상하기", "Expect first"], ["눈으로 확인하기", "See it yourself"], ["직접 찾기", "Find it yourself"], ["근거 비교", "Compare"], ["해 보기", "Try it"], ["설명하고 다음으로", "Explain and go on"]];
 type Mark = { block: string; field?: string } | null;
 
+// pagehide can start a write that outlives this page. Remember only its random
+// receipt in this tab, never answers, draft text, or personal information.
+function pending(path: string) {
+  try { return sessionStorage.getItem("dfc.pending:" + path) || ""; } catch { return ""; }
+}
+
+function clearPending(path: string, id: string) {
+  if (pending(path) === id) sessionStorage.removeItem("dfc.pending:" + path);
+}
+
+async function writeDraft(path: string, body: unknown, keepalive = true) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  const read = path.replace(/\/place$/, "");
+  try { sessionStorage.setItem("dfc.pending:" + read, id); } catch { /* storage disabled */ }
+  try { return await api(path + "?receipt=" + id, { body, keepalive }); }
+  finally { clearPending(read, id); }
+}
+
+function useDraft(path: string) {
+  const { t } = useT();
+  const [id, setId] = useState(() => pending(path));
+  const [failed, setFailed] = useState(false);
+  const current = useApi<any>(id ? null : path);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    api("/api/academy/saved/" + encodeURIComponent(id)).then(ok => {
+      if (!active) return;
+      if (!ok) { setFailed(true); return; }
+      clearPending(path, id);
+      setId("");
+    }, () => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [id, path]);
+  if (!failed) return current;
+  return { ...current, error: t("마지막 저장을 확인하지 못했습니다. 다시 시도하면 서버에 저장된 내용을 읽습니다.",
+    "Last save unconfirmed. Retry to read the copy on the server."),
+    reload: () => { clearPending(path, id); setId(""); setFailed(false); } };
+}
+
 function Unit({ id }: { id: string }) {
   const { t, tt } = useT();
-  const { data: u, error, reload } = useApi<any>(`/api/academy/units/${id}`);
+  const { data: u, error, reload } = useDraft(`/api/academy/units/${id}`);
   if (error) return <Failed error={error} retry={reload} />;
   if (!u) return <Page title={t("단원", "Unit")}><p className="muted">{t("불러오는 중…", "Loading…")}</p></Page>;
   if (u.question) return <Lesson key={id} u={u} reload={reload} />;
@@ -155,7 +195,7 @@ function Lesson({ u, reload }: { u: any; reload: () => void }) {
     const body = Object.fromEntries(Object.entries(latest.current).filter(([k, v]) => v !== before[k]));
     if (!Object.keys(body).length) return;
     kept.current = latest.current;
-    api(`/api/academy/units/${u.unit.id}/place`, { body, keepalive: true }).then((saved) => {
+    writeDraft(`/api/academy/units/${u.unit.id}/place`, body).then((saved) => {
       setErr("");
       if (saved.predict) { setSavedGuess(saved.predict); setGuess(saved.predict); }
     }, (e) => { kept.current = before; setErr(e.message); });
@@ -233,7 +273,7 @@ function Tools({ u, reload, after }: { u: any; reload: () => void; after: React.
 /** The learner's own report: kept while it is written (unit 17), handed in once with unit 18. */
 function ReportForm({ send, onDone }: { send?: boolean; onDone?: (r: any) => void }) {
   const { t, tt } = useT();
-  const { data, error, reload } = useApi<any>("/api/academy/report");
+  const { data, error, reload } = useDraft("/api/academy/report");
   const [x, setX] = useState<any>(null), [r, setR] = useState<any>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const now = useRef<any>(null), changed = useRef(new Set<string>());  // the fields changed in this window and not saved yet
   useEffect(() => { if (data && !changed.current.size) { const v = { ...data.texts, refs: data.refs }; now.current = v; setX(v); } }, [data]);
@@ -241,14 +281,14 @@ function ReportForm({ send, onDone }: { send?: boolean; onDone?: (r: any) => voi
     const keys = [...changed.current];
     changed.current.clear();
     const body = all ? { ...now.current, send: true } : Object.fromEntries(keys.map((k) => [k, now.current[k]]));
-    try { return await api("/api/academy/report", { body, keepalive: !all }); }
+    try { return await writeDraft("/api/academy/report", body, !all); }
     catch (e) { keys.forEach((k) => changed.current.add(k)); throw e; }
   };
   const save = () => { if (changed.current.size) post(false).then(() => setErr(""), (e) => setErr(e.message)); };
   useEffect(() => { const again = () => { if (!changed.current.size) reload(); }; window.addEventListener("focus", again); return () => window.removeEventListener("focus", again); }, [reload]);  // another window may have gone on writing
   useEffect(() => { if (!x || !changed.current.size) return; const w = setTimeout(save, 600); return () => clearTimeout(w); }, [x]);
   useSaveOnLeave(save);
-  if (error) return <p className="err">{error}</p>;
+  if (error) return <Failed error={error} retry={reload} />;
   if (!x) return null;
   const set = (k: string, v: any) => { const n = { ...now.current, [k]: v }; now.current = n; changed.current.add(k); setX(n); setR(null); };
   const hand = async () => { setBusy(true); setErr(""); try { const a = await post(true); setR(a); if (a.ok) { reload(); onDone?.(a); } } catch (e: any) { setErr(e.message); } setBusy(false); };
