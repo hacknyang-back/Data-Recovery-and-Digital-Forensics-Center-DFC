@@ -23,8 +23,11 @@ def samples_dir(data, selected):
     resolved = folder.resolve(strict=True)
     if not resolved.is_dir() or resolved != folder.parent.resolve(strict=True) / resolved.name:
         raise ValueError("dataset directory outside the selected parent")
-    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
-        raise ValueError("dataset directory cannot be a link")
+    # A direct child of a redirected parent still passes samefile and the resolved-parent comparison.
+    # Stop at the private temporary root for a default run. Explicit input selects its entire path.
+    for component in (folder, *folder.parents) if selected is not None else (folder,):
+        if component.is_symlink() or getattr(component, "is_junction", lambda: False)():
+            raise ValueError("dataset directory cannot be reached through a link")
     return resolved
 
 

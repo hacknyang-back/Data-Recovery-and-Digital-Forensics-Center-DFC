@@ -51,6 +51,9 @@ def test_alias_does_not_authorize_a_redirect(tmp_path):
     for selected in (None, str(link)):
         with pytest.raises(ValueError):
             samples_dir(tmp_path, selected)
+    (target / "nested").mkdir()
+    with pytest.raises(ValueError):
+        samples_dir(tmp_path, str(link / "nested"))
 
 
 def test_simulated_short_parent(tmp_path, monkeypatch):

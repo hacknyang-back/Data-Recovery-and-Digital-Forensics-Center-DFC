@@ -133,3 +133,10 @@ def test_academy_in_a_browser(server, lang):
                        input=json.dumps(units), capture_output=True, text=True, encoding="utf-8", env=node_env(), timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr[-2000:]
     assert api("/api/academy/map")["done"] == 18 and api("/api/academy")["badge"]
+    if os.environ.get("DFC_TEST_PRACTICE") == "1":
+        for uid, lesson in academy.course()[1].items():
+            unit = api(f"/api/academy/units/{uid}")
+            if lesson.get("lab"):
+                assert api(f"/api/cases/{unit['case']['case_id']}")["kind"] == "training", uid
+            if lesson.get("practice"):
+                assert unit["practice"]["done"], uid
