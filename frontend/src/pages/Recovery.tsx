@@ -267,10 +267,11 @@ function Results({ files, onOpen }: { files: any[]; onOpen?: (f: any) => void })
     <div className="row" style={{ marginBottom: 8 }}><Cat mood={ok ? "found" : "lost"} size={40} /><b>{t(`${files.length}개 저장 · 구조 검증 통과 ${ok}개`, `${files.length} saved · ${ok} pass the structure check`)}</b></div>
     <p className="small muted">{t("구조 검사는 파일 형식을 확인합니다. 원본과 일치하는지는 원본의 SHA-256과 비교하세요.", "Structure checks test file format. Compare SHA-256 with a known original to confirm an exact match.")}</p>
     <VTable rows={files} height={Math.min(360, 48 + files.length * 38)} rowH={38} onRow={onOpen} cols={[
-      { h: t("파일", "File"), w: "minmax(0,1fr)", r: (f) => <span title={f.path ?? f.out}>{f.path ?? f.out.split(/[\/]/).pop()}</span> },
+      { h: t("파일", "File"), w: "minmax(0,1fr)", r: (f) => <span title={f.path ?? f.out}>{f.path ?? f.out.split(/[\\/]/).pop()}</span> },
       { h: t("크기", "Size"), w: "min(90px,18%)", cls: "num", r: (f) => fmtBytes(f.size) },
       { h: "SHA-256", w: "min(165px,22%)", cls: "mono", r: (f) => <span title={f.sha256}>{f.sha256.slice(0, 16)}…</span> },
-      { h: t("검증", "Check"), w: "min(240px,26%)", r: (f) => <Valid v={f.valid} /> },
+      { h: t("검증", "Check"), w: "min(240px,26%)", r: (f) => f.partial
+        ? <span className="chip warn" title={f.valid.why}>{t("일부만 저장", "Partial file")}</span> : <Valid v={f.valid} /> },
     ]} />
   </div>;
 }

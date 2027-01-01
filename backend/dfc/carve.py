@@ -614,7 +614,7 @@ def _carve_into(out, src_path, limits, record, stop, kw):
                 if not dst.exists():
                     names.write(dst.name + "\n")
                     names.flush()
-                safety.write_result(dst, hit.pop("data"), src_path)
+                safety.save_result(dst, (hit.pop("data"),), src_path)
                 hit["out"] = str(dst)
                 results.append(hit)
     finally:

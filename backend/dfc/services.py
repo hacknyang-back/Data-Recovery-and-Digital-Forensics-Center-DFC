@@ -174,7 +174,7 @@ def _hash(params, ctx):
     return h, {"engine": "python hashlib", "command": "md5+sha1+sha256 streaming", "input_sha256": h["sha256"]}
 
 
-@jobs.kind("recover_deleted")
+@jobs.kind("recover_deleted", cancellable=True)
 def _recover(params, ctx):
     e = as_registered(evidence(params["evidence_id"]))
     img = disk.open_image(e["path"])
@@ -184,13 +184,14 @@ def _recover(params, ctx):
     ctx.progress(0.1, f"{len(inodes)} files")
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "recovered" / f"job{ctx.id}")
     errors = Notes()
-    res = disk.recover(img, off, inodes, out, e["path"], errors)
+    res = disk.recover(img, off, inodes, out, e["path"], errors, ctx.progress)
     if errors and not res:
         raise OSError(errors[0])
     errors.close()
     for r in res:
         db.ex("INSERT INTO events(case_id, ts, source, type, description, evidence_id, ref) VALUES(?,?,?,?,?,?,?)",
-              (e["case_id"], time.time(), "recovery", "file.recovered", f"recovered {r['path']}", e["id"], r["out"]))
+              (e["case_id"], time.time(), "recovery", "file.partial" if r["partial"] else "file.recovered",
+               f"saved {r['size']}/{r['expected_size']} bytes of {r['path']}", e["id"], r["out"]))
     return {"files": res, "out_dir": str(out), "limits": errors}, engines.provenance(
         "sleuthkit", f"pytsk3 FS_Info(offset={off}).open_meta(inode).read_random for inodes {inodes}", e["sha256"])
 
@@ -505,20 +506,20 @@ def derive_evidence(parent, img, offset, inode, path, out_dir):
     """Extract a file from evidence as new (derived) evidence, linked in chain of custody."""
     safety.check_output_dir(out_dir, parent["path"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    dst = safety.safe_join(out_dir, f"ev{parent['id']}_{inode}_{path.rsplit('/', 1)[-1]}")
-    if not dst.exists():
-        try:  # complete or absent: half a file must not be taken for the evidence by the next run
-            safety.save_result(dst, disk.pieces(img, offset, inode), parent["path"])
-        except disk.Unread:
-            raise
-        except OSError as x:
-            raise StorageError(f"결과를 저장할 수 없습니다 / could not save results: {x}") from x
+    dst = safety.safe_join(out_dir, f"ev{parent['id']}_o{offset}_{inode}_{path.rsplit('/', 1)[-1]}")
+    try:
+        # Verify even a pre-existing copy before associating it with this partition.
+        safety.save_result(dst, disk.pieces(img, offset, inode), parent["path"])
+    except disk.Unread:
+        raise
+    except OSError as x:
+        raise StorageError(f"결과를 저장할 수 없습니다 / could not save results: {x}") from x
     existing = db.one("SELECT id FROM evidence WHERE case_id=? AND path=?", (parent["case_id"], str(dst)))
     if existing:
         return existing["id"]
     eid, _ = add_evidence(parent["case_id"], dst, label=f"{parent['label']}:{path}")
-    custody(eid, "derived", f"extracted from evidence #{parent['id']} inode {inode} path {path}")
-    custody(parent["id"], "derive", f"file {path} (inode {inode}) extracted as evidence #{eid}")
+    custody(eid, "derived", f"extracted from evidence #{parent['id']} offset {offset} inode {inode} path {path}")
+    custody(parent["id"], "derive", f"file {path} (offset {offset}, inode {inode}) extracted as evidence #{eid}")
     return eid
 
 

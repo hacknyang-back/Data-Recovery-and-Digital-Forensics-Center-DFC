@@ -333,7 +333,7 @@ def overwriting(td):  # 09
         d = engine[name]
         for c in range(first, first + n):
             owner[c] = name
-        got = _sha(disk.read_file(opened, PART, d["inode"]))
+        got = _sha(disk.sample_bytes(opened, PART, d["inode"]))
         rows.append({"id": d["grade"].lower(), "name": name, "size": _val(e, "size"), "first": first, "last": first + n - 1, "clusters": n, "reused": len(reused), "left": n - len(reused), "reused_less": len(reused) - 1, "less": n - 1, "sectors": d["blocks"], "reused_sectors": d["reallocated"],
                      "grade": d["grade"], "same": got == true[name[1:]], "result": {"ko": "원본과 같음", "en": "equal to the original"} if got == true[name[1:]] else {"ko": "원본과 다름", "en": "differs from the original"}})
     cells = [{"n": i + 2, "s": ("again" if i + 2 in owner else "used") if v else "left" if i + 2 in owner else "empty"} for i, v in enumerate(fat)]
@@ -363,7 +363,7 @@ def fragments(td):  # 10
     rows, owner, by = [], {}, {}
     for name, foot in (("FRAG.JPG", b"\xff\xd9"), ("WHOLE.PNG", b"IEND\xaeB`\x82"), ("PAPER.PDF", b"%%EOF\n")):
         t, d = true[name], engine["_" + name[1:]]
-        got = disk.read_file(opened, PART, d["inode"])
+        got = disk.sample_bytes(opened, PART, d["inode"])
         hit = next((h for h in carved if h["offset"] == t["image_offset"]), None)
         c = t["clusters"]
         cut = next((i for i in range(1, len(c)) if c[i] != c[i - 1] + 1), len(c))

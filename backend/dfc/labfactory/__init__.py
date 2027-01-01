@@ -110,10 +110,10 @@ def build(recipe, out_dir=None):
         return _place(*_build(recipe, Path(td)), path)
 
 
-def _build(recipe, out_dir):
+def _build(recipe, out_dir, originals=None):
     if recipe.get("fs", "fat16") != "fat16":
         from . import multifs
-        path, manifest = multifs.build(recipe, GENERATORS, out_dir)
+        path, manifest = multifs.build(recipe, GENERATORS, out_dir, originals)
         manifest.update(id=recipe["id"], seed=recipe["seed"], image_size=path.stat().st_size,
                         image_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
         return path, manifest
@@ -128,6 +128,8 @@ def _build(recipe, out_dir):
             fs.mkdir(op["path"], ts)
         elif kind == "add":
             data = make_data(op, rng, GENERATORS)
+            if originals is not None:  # only accuracy runs keep reference bytes, never written into the answer key
+                originals[hashlib.sha256(data).hexdigest()] = data
             fs.add(op["path"], data, ts, fragment_gap=op.get("fragment_gap", 0))
         elif kind == "delete":
             fs.delete(op["path"], trim=op.get("trim", False))

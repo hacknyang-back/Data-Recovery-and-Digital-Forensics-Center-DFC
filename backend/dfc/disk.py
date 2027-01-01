@@ -436,14 +436,18 @@ MAGIC = {".jpg": [b"\xff\xd8\xff"], ".jpeg": [b"\xff\xd8\xff"], ".png": [b"\x89P
 
 def deleted_with_recoverability(img, offset):
     """Deleted files with a recoverability grade and the evidence behind it (master prompt area 02)."""
-    fs = pytsk3.FS_Info(img, offset=offset)
+    return _grade_files(img, offset, pytsk3.FS_Info(img, offset=offset))
+
+
+def _grade_files(img, offset, fs, on_live=None):
+    """One directory walk supplies both the allocation map and the common A-D grading rules."""
     bs, last = fs.info.block_size, int(fs.info.last_block_act)  # the last block that is really in this image
 
     def content(e):
         """What would be recovered, None when it cannot be read to the end."""
         try:
-            return read_file(img, offset, e["inode"])
-        except OSError:
+            return b"".join(_file_chunks(fs.open_meta(inode=e["inode"])))
+        except (*UNREADABLE, OverflowError):
             return None
     unread = "내용을 끝까지 읽지 못함(이미지가 잘렸거나 손상됨) / content could not be read to the end (image cut off or damaged)"
     owner = {}  # block -> allocated path; shortcut: whole-FS walk is O(files), switch to TSK block bitmap for >1M files
@@ -454,11 +458,12 @@ def deleted_with_recoverability(img, offset):
             if f.info.name.flags & pytsk3.TSK_FS_NAME_FLAG_UNALLOC and not m:
                 items.append((path, f, []))
             continue
-        e = _entry(path, f)
         runs = _runs(f) if m.size else []
-        if e["deleted"]:
+        if f.info.name.flags & pytsk3.TSK_FS_NAME_FLAG_UNALLOC or m.flags & pytsk3.TSK_FS_META_FLAG_UNALLOC:
             items.append((path, f, runs))
         else:
+            if on_live and m.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:
+                on_live(path, m, runs)
             for a, ln in runs:
                 for b in range(a, a + ln):
                     owner.setdefault(b, path)
@@ -548,16 +553,36 @@ class Unread(OSError):
 
 def pieces(img, offset, inode, max_bytes=None):
     """File content by inode, 1 MiB at a time (works for deleted entries whose metadata survives)."""
+    yield from _file_chunks(_open_file(img, offset, inode), max_bytes)
+
+
+def _open_file(img, offset, inode):
     try:
-        f = pytsk3.FS_Info(img, offset=offset).open_meta(inode=inode)
+        return pytsk3.FS_Info(img, offset=offset).open_meta(inode=inode)
+    except (*UNREADABLE, OverflowError) as x:
+        raise Unread(str(x)) from x
+
+
+def sample_bytes(img, offset, inode):
+    """Compare even a short prefix to known lab bytes. Never use this for publishing or exporting files."""
+    return b"".join(_file_chunks(_open_file(img, offset, inode), allow_short=True))
+
+
+def _file_chunks(f, max_bytes=None, *, allow_short=False):
+    try:
         size = f.info.meta.size if max_bytes is None else min(max_bytes, f.info.meta.size)
         off = 0
         while off < size:
+            stop_here()
             chunk = f.read_random(off, min(1 << 20, size - off))
             if not chunk:
-                break
+                if allow_short and off:
+                    return
+                raise Unread(f"unexpected end of file after {off} of {size} bytes")
             yield chunk
             off += len(chunk)
+    except Unread:
+        raise
     except (*UNREADABLE, OverflowError) as x:
         raise Unread(str(x)) from x
 
@@ -567,35 +592,47 @@ def read_file(img, offset, inode, path=None, max_bytes=None):
     return b"".join(pieces(img, offset, inode, max_bytes))
 
 
-def recover(img, offset, inodes, out_dir, source_path, errors=None):
+def recover(img, offset, inodes, out_dir, source_path, errors=None, progress=None):
     """Recover files by inode into out_dir with path-safety and hash for each output. A file that cannot be read goes into
     `errors` when the caller passes a list; the others are still recovered."""
     out_dir = safety.check_output_dir(out_dir, source_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     fs = pytsk3.FS_Info(img, offset=offset)
     results = []
+    wanted = dict.fromkeys(inodes)
     try:
-        names = {f.info.meta.addr: p for p, f in walk(fs) if f.info.meta}
+        names = {f.info.meta.addr: p for p, f in walk(fs) if f.info.meta and f.info.meta.addr in wanted}
     except UNREADABLE:  # no folder tree left: the inodes can still be read, only their names are unknown
         names = {}
-    for ino in inodes:
+    for index, ino in enumerate(wanted):
+        stop_here()
+        if progress:
+            progress(0.1 + 0.85 * index / len(wanted), f"{index + 1} / {len(wanted)}")
         rel = names.get(ino, f"inode_{ino}").lstrip("/").replace("/", "__")
         dst = safety.safe_join(out_dir, f"{ino}_{rel}")
         try:
             try:
-                claimed, free = fs.open_meta(inode=ino).info.meta.size, shutil.disk_usage(out_dir).free
+                file = fs.open_meta(inode=ino)
+                claimed = file.info.meta.size
             except (*UNREADABLE, OverflowError) as x:
                 raise Unread(str(x)) from x
+            free = shutil.disk_usage(out_dir).free
             if claimed > free:  # a crafted entry can claim any size: this one is left out, the others still fit
                 raise Unread(f"{claimed:,}바이트라고 적혀 있어 저장할 공간이 모자랍니다(남은 공간 {free:,}바이트) / claims {claimed:,} bytes, only {free:,} are free")
-            _, size, sha, head, tail = safety.save_result(dst, pieces(img, offset, ino), source_path)
+            dst, size, sha, head, tail = safety.save_result(
+                dst, _file_chunks(file, allow_short=True), source_path, expected_size=claimed)
         except Unread as x:
             if errors is None:
                 raise
             errors.append(f"{names.get(ino) or f'inode {ino}'}: {x}"[:300])
             continue
+        valid = validate_bytes(rel, head if size <= 1024 else head + tail)
+        if size < claimed:
+            valid = {"ok": False, "why": f"일부만 저장 / partial file ({size}/{claimed} bytes)"}
+            if errors is not None:
+                errors.append(f"{ino}: {valid['why']}")
         results.append({"inode": ino, "path": names.get(ino), "out": str(dst), "size": size,
-                        "sha256": sha, "valid": validate_bytes(rel, head if size <= 1024 else head + tail)})
+                        "partial": size < claimed, "expected_size": claimed, "sha256": sha, "valid": valid})
     return results
 
 
@@ -697,23 +734,18 @@ def block_map(img, offset, cells=1024, image_path=None, start=0, end=None):
                         cls[b] = 2
             source = "TSK blkls -l -e (block allocation) + pytsk3 data runs"
     live = []
-    for path, f in walk(fs):
-        m = f.info.meta
-        if not m or m.type != pytsk3.TSK_FS_META_TYPE_REG or f.info.name.flags & pytsk3.TSK_FS_NAME_FLAG_UNALLOC:
-            continue
-        if not m.flags & pytsk3.TSK_FS_META_FLAG_ALLOC:
-            continue
-        runs = _runs(f) if m.size else []
+
+    def mark(path, m, runs):
         for a, ln in runs:
             for b in range(max(a - first, 0), min(a - first + ln, bc)):
                 cls[b] = 1
         if runs and len(live) < 5000:
             live.append({"path": path, "inode": int(m.addr), "size": int(m.size), "runs": [[a, ln] for a, ln in runs],
                          "system": path.rsplit("/", 1)[-1].startswith("$")})
+    deleted = _grade_files(img, offset, fs, mark)
     counts = [[0] * len(MAP_CLASSES) for _ in range(cells)]
     for b in range(lo, hi):
         counts[(b - lo) // per][cls[b]] += 1
-    deleted = deleted_with_recoverability(img, offset)
     gi = {g: MAP_CLASSES.index(g) for g in "ABCD"}
     for d in deleted:
         for a, ln in d.get("runs", []):

@@ -212,7 +212,7 @@ def build_disk(part_path, disk_path, fs, table, rng):
         write_gpt(disk_path, g(), GPT_GUID[fs], g(), PART_LBA, psize // SECTOR, "DFC-LAB")
 
 
-def build(recipe, gens, out_dir):
+def build(recipe, gens, out_dir, originals=None):
     """Returns (disk_path, manifest)."""
     fs_kind = recipe["fs"]
     rng = random.Random(recipe["seed"])
@@ -233,6 +233,8 @@ def build(recipe, gens, out_dir):
                 b.mkdir(op["path"])
             elif kind == "add":
                 data = make_data(op, rng, gens)
+                if originals is not None:
+                    originals[hashlib.sha256(data).hexdigest()] = data
                 b.add(op["path"], data)
                 ino, ranges = b.locate(op["path"])
                 files[op["path"]] = {"path": "/" + op["path"], "name": op["path"].rsplit("/", 1)[-1],
