@@ -39,7 +39,7 @@ function FatTimeNote({ fs }: { fs?: string | null }) {
 
 export function DiskPage() {
   const { t, tt } = useT();
-  const { fs, offsets, off, setOff, evId } = useFs();
+  const { fs, offsets, off, setOff, evId, ev } = useFs();
   const tri = useApi<any>(evId ? `/api/evidence/${evId}/triage` : null, [evId]);
   const map = useBlockMap(evId, off, 2048);
   const files = useApi<any[]>(evId && off != null ? `/api/evidence/${evId}/files?offset=${off}` : null, [evId, off]);
@@ -55,7 +55,17 @@ export function DiskPage() {
     return m;
   }, [map.data]);
   const inRange = (inode: number) => !range || (runsOf.get(inode) ?? []).some(([a, l]) => a <= range[1] && a + l - 1 >= range[0]);
-  const shown = useMemo(() => (files.data ?? []).filter((f) => f.path.toLowerCase().includes(dq.toLowerCase()) && inRange(f.inode)), [files.data, dq, range, runsOf]);
+  const [sort, setSort] = useState<{ key: string; dir: number } | null>(null);
+  const column = (key: string, title: string) => <button className="file-sort"
+    onClick={() => setSort({ key, dir: sort?.key === key ? -sort.dir : 1 })}>{title}{sort?.key === key ? (sort.dir > 0 ? " ↑" : " ↓") : ""}</button>;
+  const shown = useMemo(() => {
+    const term = dq.toLowerCase();
+    const rows = files.data ?? [];
+    const matches = term || range ? rows.filter((f) => (!term || f.path.toLowerCase().includes(term)) && inRange(f.inode)) : rows;
+    if (!sort) return matches;
+    const { key, dir } = sort;
+    return [...matches].sort((a, b) => a[key] > b[key] ? dir : a[key] < b[key] ? -dir : 0);
+  }, [files.data, dq, range, runsOf, sort]);
   const d = fs.data;
   const fsInfo = offsets.find((f: any) => f.offset === off);
   const counts = useMemo(() => ({ files: (files.data ?? []).filter((f) => f.type === "file" && !f.deleted).length,
@@ -88,22 +98,23 @@ export function DiskPage() {
           <Stat icon="file" label={t("파일", "Files")} value={counts.files.toLocaleString()} sub={`${counts.dirs} ${t("폴더", "folders")}`} />
           <Stat icon="undelete" label={t("삭제 항목", "Deleted entries")} value={counts.del} tone="var(--gC)" sub={<a href="#/pro/deleted">{t("복구 가능성 보기", "See recoverability")}</a>} />
           <Stat icon="disk" label={t("파일시스템", "File systems")} value={offsets.length} sub={d.filesystems.map((f: any) => f.fs ?? "?").join(", ")} />
-          <Stat icon="lock" label={t("증거 접근", "Evidence access")} value={t("읽기 전용", "Read-only")} tone="var(--amber)" sub={t("원본 해시 불변", "hash unchanged")} />
+          <Stat icon="lock" label={t("증거 접근", "Evidence access")} value={t("읽기 전용", "Read-only")} tone="var(--amber)" sub={ev?.verify_ok === 0 ? t("해시 불일치", "Hash mismatch") : ev?.sha256 ? t("SHA-256 기록됨", "SHA-256 recorded") : t("해시 미확인", "Hash pending")} />
         </div>
+        {files.error && <p role="alert" className="err">{files.error} <button className="btn small" onClick={files.reload}>{t("다시 시도", "Retry")}</button></p>}
         <Split id="disk" init={[640]}>
           <Panel title={t("파일", "Files")} icon="folder" sub={`${shown.length.toLocaleString()} / ${(files.data ?? []).length.toLocaleString()}`}
-            right={<input className="in" style={{ width: 220 }} placeholder={t("경로 필터", "Filter path")} value={q} onChange={(e) => setQ(e.target.value)} />} flush>
-            <VTable rows={shown} height="100%" selected={(f) => f === sel} onRow={(f) => setSel(f)}
+            right={<input className="in" type="search" style={{ width: 190, maxWidth: "100%" }} aria-label={t("경로 필터", "Filter path")} placeholder={t("경로 필터", "Filter path")} value={q} onChange={(e) => setQ(e.target.value)} />} flush>
+            <VTable rows={shown} anchor={sel} height="100%" selected={(f) => f === sel} onRow={(f) => setSel(f)}
               cols={[
-                { h: t("경로", "Path"), w: "minmax(0,1fr)", r: (f) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Icon name={f.type === "dir" ? "folder" : "file"} size={14} />{f.path}</span> },
-                { h: t("크기", "Size"), w: "80px", cls: "num", r: (f) => (f.type === "dir" ? "" : fmtBytes(f.size)) },
-                { h: t("수정 (UTC)", "Modified (UTC)"), w: "150px", r: (f) => <span className="mono">{fmtTs(f.mtime)}</span> },
+                { h: column("path", t("경로", "Path")), w: "minmax(0,1fr)", r: (f) => <span title={f.path}><Icon name={f.type === "dir" ? "folder" : "file"} size={14} />{f.path}</span> },
+                { h: column("size", t("크기", "Size")), w: "min(80px,20%)", cls: "num", r: (f) => (f.type === "dir" ? "" : fmtBytes(f.size)) },
+                { h: column("mtime", t("수정 (UTC)", "Modified (UTC)")), w: "min(150px,26%)", r: (f) => <span className="mono">{fmtTs(f.mtime)}</span> },
                 { h: "", w: "64px", r: (f) => f.deleted && <span className="chip bad">{t("삭제", "del")}</span> },
               ]}
               empty={<p className="muted" style={{ padding: 16 }}>{files.loading ? t("읽는 중…", "Reading…") : t("일치하는 파일이 없습니다.", "No matching files.")}</p>} />
           </Panel>
           <div className="stack" style={{ overflow: "auto" }}>
-            {sel ? <Inspector f={sel} evId={evId!} off={off!} runs={runsOf.get(sel.inode)} bs={map.data?.block_size} />
+            {sel ? <Inspector key={JSON.stringify([evId, off, sel.inode, sel.path])} f={sel} evId={evId!} off={off!} runs={runsOf.get(sel.inode)} bs={map.data?.block_size} />
               : <Panel title={t("복구 판단 지원", "What to do first")} icon="bulb">
                 <ul style={{ margin: "0 0 10px", paddingLeft: 18 }}>{tri.data?.facts.map((f: any, i: number) => <li key={i}>{tt(f)}</li>)}</ul>
                 <div className="stack" style={{ gap: 8 }}>{tri.data?.steps.map((s: any, i: number) => <a key={i} className="panel pad" style={{ textDecoration: "none", color: "inherit", display: "flex", gap: 10, alignItems: "center" }}
@@ -124,24 +135,29 @@ function Inspector({ f, evId, off, runs, bs }: { f: any; evId: number; off: numb
   useEffect(() => {
     setHex(null);
     if (f.type !== "file" || !f.inode || IMG.test(f.name)) return;
-    // shortcut: fetches the file (≤20 MiB server cap) to show 256 bytes; add a ranged endpoint if this gets slow
-    fetch(contentUrl(evId, off, f.inode)).then((r) => r.ok ? r.arrayBuffer() : Promise.reject()).then((b) =>
-      setHex([...new Uint8Array(b.slice(0, 256))].map((x) => x.toString(16).padStart(2, "0")).join(""))).catch(() => setHex(""));
+    const request = new AbortController();
+    fetch(contentUrl(evId, off, f.inode) + "&preview=true", { signal: request.signal })
+      .then((r) => r.ok ? r.arrayBuffer() : Promise.reject())
+      .then((b) => { if (!request.signal.aborted) setHex([...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("")); })
+      .catch(() => { if (!request.signal.aborted) setHex(""); });
+    return () => request.abort();
   }, [f, evId, off]);
   return <>
     <Panel title={f.name || f.path} icon={f.type === "dir" ? "folder" : "file"} right={f.deleted ? <span className="chip bad">{t("삭제됨", "deleted")}</span> : <span className="chip ok">{t("사용 중", "allocated")}</span>}>
-      <KV rows={[[t("경로", "Path"), <span className="mono">{f.path}</span>], ["inode / MFT", f.inode], [t("크기", "Size"), `${fmtBytes(f.size)} (${f.size?.toLocaleString()} B)`],
+      <KV rows={[[t("경로", "Path"), <span className="mono full-path">{f.path}</span>], ["inode / MFT", f.inode], [t("크기", "Size"), `${fmtBytes(f.size)} (${f.size?.toLocaleString()} B)`],
         [t("수정 M", "Modified M"), <span className="mono">{fmtTs(f.mtime)}</span>], [t("접근 A", "Accessed A"), <span className="mono">{fmtTs(f.atime)}</span>],
         [t("변경 C", "Changed C"), <span className="mono">{fmtTs(f.ctime)}</span>], [t("생성 B", "Born B"), <span className="mono">{fmtTs(f.crtime)}</span>],
         [t("블록 위치", "Block runs"), runs?.length ? <span className="mono">{runs.slice(0, 8).map(([a, l]) => (l > 1 ? `${a}–${a + l - 1}` : `${a}`)).join(", ")}{runs.length > 8 ? " …" : ""}</span>
           : f.type === "file" ? t("없음(상주 데이터이거나 빈 파일)", "none (resident or empty)") : undefined],
         [t("디스크 위치", "Disk offset"), runs?.length && bs ? <a className="mono" href="#/pro/hex" onClick={() => sessionStorage.setItem("dfc.hexgo", String(off + runs[0][0] * bs))}>{(off + runs[0][0] * bs).toLocaleString()} → Hex</a> : undefined]]} />
       {f.type === "file" && f.inode && <div className="row" style={{ marginTop: 12 }}>
-        <a className="btn ghost small" href={contentUrl(evId, off, f.inode)} download={f.name}><Icon name="download" />{t("내보내기(사본)", "Export copy")}</a>
+        <a className="btn ghost small" href={contentUrl(evId, off, f.inode)} download={f.size > 20 * 1048576 ? f.name + ".first-20MiB.bin" : f.name}>
+          <Icon name="download" />{f.size > 20 * 1048576 ? t("앞 20MiB만 저장", "Save first 20 MiB only") : t("내보내기(사본)", "Export copy")}</a>
         {f.deleted && <a className="btn small" href="#/pro/deleted"><Icon name="undelete" />{t("복구 화면에서 보기", "Open in recovery")}</a>}
       </div>}
     </Panel>
     {f.type === "file" && f.inode && IMG.test(f.name) && <Lens title={t("미리보기", "Preview")}><img src={contentUrl(evId, off, f.inode)} alt={f.name} style={{ maxWidth: "100%", maxHeight: 320, display: "block", margin: "auto" }} /></Lens>}
+    {hex === "" && <p role="status" className="muted">{f.size ? t("미리보기를 읽을 수 없습니다.", "Preview unavailable.") : t("빈 파일", "Empty file")}</p>}
     {hex && <Lens title={t("처음 256바이트", "First 256 bytes")}><HexView hex={hex} offset={0} /></Lens>}
   </>;
 }
@@ -156,11 +172,13 @@ export function DeletedPage() {
   const [gf, setGf] = useState<string[]>(["A", "B", "C", "D"]);
   const [cur, setCur] = useState<any>(null);
   const [open, setOpen] = useState<any>(null);
-  const { job, submit, err } = useSubmit();
+  const { job: latest, submit, err } = useSubmit();
+  const job = latest?.params?.offset === off ? latest : null;
+  useEffect(() => setOpen(null), [evId, off]);
   useEffect(() => { setSel(new Set((del.data ?? []).filter((d) => d.grade === "A" && d.inode).map((d) => d.inode))); setCur(null); }, [del.data]);
   const toggle = (i: number) => { const s = new Set(sel); s.has(i) ? s.delete(i) : s.add(i); setSel(s); };
   const byG = useMemo(() => Object.fromEntries(["A", "B", "C", "D"].map((g) => [g, (del.data ?? []).filter((d) => d.grade === g)])), [del.data]);
-  const rows = (del.data ?? []).filter((d) => gf.includes(d.grade));
+  const rows = useMemo(() => (del.data ?? []).filter((d) => gf.includes(d.grade)), [del.data, gf]);
   const total = del.data?.length ?? 0;
   return (
     <Page id="deleted" full>
@@ -189,14 +207,14 @@ export function DeletedPage() {
             <Panel title={t("삭제 항목", "Deleted entries")} icon="undelete" sub={`${rows.length} / ${total}`} flush
               right={<span className="row"><button className="btn ghost small" onClick={() => setSel(new Set(rows.filter((d) => d.inode).map((d) => d.inode)))}>{t("보이는 항목 모두 선택", "Select visible")}</button>
                 <button className="btn ghost small" onClick={() => setSel(new Set())}>{t("선택 해제", "Clear")}</button></span>}>
-              <VTable rows={rows} height="100%" rowH={44} selected={(d) => d === cur} onRow={(d) => setCur(d)}
+              <VTable rows={rows} anchor={cur} height="100%" rowH={44} selected={(d) => d === cur} onRow={(d) => setCur(d)}
                 cols={[
                   { h: "", w: "28px", r: (d) => <input type="checkbox" aria-label={t("복구 대상", "recover")} disabled={!d.inode} checked={sel.has(d.inode)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(d.inode)} /> },
                   { h: t("등급", "Grade"), w: "48px", r: (d) => <Grade g={d.grade} /> },
                   { h: t("원래 경로", "Original path"), w: "minmax(0,1fr)", r: (d) => <span title={d.path}>{d.path}</span> },
-                  { h: t("남은 블록", "Blocks left"), w: "120px", r: (d) => <div style={{ display: "grid", gap: 3 }}><RecoverMeter blocks={d.blocks} reallocated={d.reallocated} grade={d.grade} />
+                  { h: t("남은 블록", "Blocks left"), w: "min(120px,21%)", r: (d) => <div style={{ display: "grid", gap: 3 }}><RecoverMeter blocks={d.blocks} reallocated={d.reallocated} grade={d.grade} />
                     <span className="small muted mono">{d.blocks ? `${d.blocks - d.reallocated}/${d.blocks}` : "—"}</span></div> },
-                  { h: t("크기", "Size"), w: "76px", cls: "num", r: (d) => fmtBytes(d.size) },
+                  { h: t("크기", "Size"), w: "min(76px,17%)", cls: "num", r: (d) => fmtBytes(d.size) },
                 ]}
                 empty={<Empty mood="lost" title={t("삭제 항목이 없습니다", "No deleted entries")}>{t("메타데이터가 남지 않았을 수 있습니다. 미할당 영역을 카빙해 보세요.", "Metadata may be gone. Try carving unallocated space.")} <a href="#/pro/carving">{t("카빙", "Carving")}</a></Empty>} />
             </Panel>
@@ -205,7 +223,7 @@ export function DeletedPage() {
                 <p style={{ margin: "0 0 10px" }}><b>{t(GRADE_TEXT[cur.grade][0], GRADE_TEXT[cur.grade][1])}</b> — {t(GRADE_TEXT[cur.grade][2], GRADE_TEXT[cur.grade][3])}</p>
                 <h4 style={{ fontSize: 13, margin: "12px 0 6px" }}>{t("판정 근거 (엔진 결과)", "Why (engine findings)")}</h4>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>{cur.reasons.map((r: string, i: number) => <li key={i} style={{ marginBottom: 4 }}>{r}</li>)}</ul>
-                <div style={{ margin: "14px 0" }}><KV rows={[[t("경로", "Path"), <span className="mono">{cur.path}</span>], ["inode", cur.inode], [t("크기", "Size"), fmtBytes(cur.size)],
+                <div style={{ margin: "14px 0" }}><KV rows={[[t("경로", "Path"), <span className="mono full-path">{cur.path}</span>], ["inode", cur.inode], [t("크기", "Size"), fmtBytes(cur.size)],
                   [t("수정 (UTC)", "Modified"), <span className="mono">{fmtTs(cur.mtime)}</span>], [t("블록", "Blocks"), cur.blocks ? `${cur.blocks} (${t("재할당", "reallocated")} ${cur.reallocated})` : "—"],
                   [t("블록 위치", "Runs"), cur.runs?.length ? <span className="mono">{cur.runs.slice(0, 6).map(([a, l]: number[]) => (l > 1 ? `${a}–${a + l - 1}` : a)).join(", ")}</span> : undefined]]} /></div>
                 <div className="row">
@@ -218,7 +236,7 @@ export function DeletedPage() {
           </Split>
           <Panel>
             <div className="row">
-              <button className="btn" disabled={!sel.size} onClick={() => submit("recover_deleted", { evidence_id: evId, offset: off, inodes: [...sel] })}><Icon name="undelete" />{t(`선택한 ${sel.size}개 복구`, `Recover ${sel.size} selected`)}</button>
+              <button className="btn" disabled={!sel.size || del.loading || job?.status === "queued" || job?.status === "running"} onClick={() => submit("recover_deleted", { evidence_id: evId, offset: off, inodes: [...sel] })}><Icon name="undelete" />{t(`선택한 ${sel.size}개 복구`, `Recover ${sel.size} selected`)}</button>
               <span className="muted small"><Icon name="lock" size={13} /> {t("결과는 사건 폴더에 저장됩니다. 원본 장치를 저장 위치로 지정하면 거부됩니다.", "Results go to the case folder. Saving onto the source device is refused.")}</span>
             </div>
             {err && <p className="err">{err}</p>}
@@ -244,12 +262,16 @@ function Valid({ v }: { v: any }) {
 
 function Results({ files, onOpen }: { files: any[]; onOpen?: (f: any) => void }) {
   const { t } = useT();
-  const ok = files.filter((f) => f.valid.ok).length;
+  const ok = useMemo(() => files.filter((f) => f.valid.ok).length, [files]);
   return <div style={{ marginTop: 10 }}>
-    <div className="row" style={{ marginBottom: 8 }}><Cat mood={ok ? "found" : "lost"} size={40} /><b>{t(`${files.length}개 복구 · 구조 검증 통과 ${ok}개`, `${files.length} recovered · ${ok} pass the structure check`)}</b></div>
-    <div className="scroll" style={{ maxHeight: 360 }}><table className="tbl"><thead><tr><th>{t("파일", "File")}</th><th className="num">{t("크기", "Size")}</th><th>SHA-256</th><th>{t("검증", "Check")}</th></tr></thead>
-      <tbody>{files.map((f, i) => <tr key={i} className="click" onClick={() => onOpen?.(f)}><td className="ell">{f.path ?? f.out.split(/[\\/]/).pop()}</td><td className="num">{fmtBytes(f.size)}</td>
-        <td className="mono">{f.sha256.slice(0, 16)}…</td><td><Valid v={f.valid} /></td></tr>)}</tbody></table></div>
+    <div className="row" style={{ marginBottom: 8 }}><Cat mood={ok ? "found" : "lost"} size={40} /><b>{t(`${files.length}개 저장 · 구조 검증 통과 ${ok}개`, `${files.length} saved · ${ok} pass the structure check`)}</b></div>
+    <p className="small muted">{t("구조 검사는 파일 형식을 확인합니다. 원본과 일치하는지는 원본의 SHA-256과 비교하세요.", "Structure checks test file format. Compare SHA-256 with a known original to confirm an exact match.")}</p>
+    <VTable rows={files} height={Math.min(360, 48 + files.length * 38)} rowH={38} onRow={onOpen} cols={[
+      { h: t("파일", "File"), w: "minmax(0,1fr)", r: (f) => <span title={f.path ?? f.out}>{f.path ?? f.out.split(/[\/]/).pop()}</span> },
+      { h: t("크기", "Size"), w: "min(90px,18%)", cls: "num", r: (f) => fmtBytes(f.size) },
+      { h: "SHA-256", w: "min(165px,22%)", cls: "mono", r: (f) => <span title={f.sha256}>{f.sha256.slice(0, 16)}…</span> },
+      { h: t("검증", "Check"), w: "min(240px,26%)", r: (f) => <Valid v={f.valid} /> },
+    ]} />
   </div>;
 }
 

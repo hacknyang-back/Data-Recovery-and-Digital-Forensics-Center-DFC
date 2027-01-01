@@ -297,9 +297,12 @@ def search_bytes(eid: int, q: str, hex: bool = False, start: int = 0, limit: int
 
 
 @app.get("/api/evidence/{eid}/content")
-def content_(eid: int, offset: int, inode: int):
+def content_(eid: int, offset: int, inode: int, preview: bool = False):
     """Preview a file's bytes (max 20 MiB) e.g. for the media gallery."""
-    data = disk.read_file(_img(_ev(eid)), offset, inode, max_bytes=20 << 20)
+    try:
+        data = disk.read_file(_img(_ev(eid)), offset, inode, max_bytes=256 if preview else 20 << 20)
+    except disk.Unread as exc:
+        raise HTTPException(422, "파일을 끝까지 읽을 수 없습니다 / could not read the requested bytes") from exc
     return Response(data, media_type="application/octet-stream")
 
 

@@ -47,8 +47,10 @@ export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
       .finally(() => my === seq.current && setLoading(false));
   }, [path, ...deps]);
   useEffect(load, [load]);
-  const other = !!path && data !== null && ownerOf(okPath.current) !== ownerOf(path);
-  return { data: other ? null : data, error, loading: loading || other, reload: load };
+  const offset = (url: string | null) => /[?&]offset=(\d+)/.exec(url ?? "")?.[1];
+  const other = data !== null && (!path || ownerOf(okPath.current) !== ownerOf(path) ||
+    (!!ownerOf(path) && offset(okPath.current) !== offset(path)));
+  return { data: other ? null : data, error, loading: loading || (!!path && other), reload: load };
 }
 
 /* One shared poller per job: every screen showing job #n reads the same request (the dock and a page's
@@ -63,7 +65,7 @@ export function pollJob(id: number) {
   clearTimeout(jobTimers.get(id)); jobTimers.delete(id);
   if (!jobSubs.get(id)?.size || document.hidden || jobBusy.has(id)) return;
   jobBusy.add(id);
-  api(`/api/jobs/${id}`).then((j) => { jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); release(id); return active(j) ? 500 : 0; }, () => 1500)
+  api(`/api/jobs/${id}`).then((j) => { if (!jobSubs.has(id)) return 0; jobCache.set(id, j); jobSubs.get(id)?.forEach((f) => f(j)); release(id); return active(j) ? 500 : 0; }, () => 1500)
     .then((wait) => { jobBusy.delete(id); if (wait && jobSubs.get(id)?.size) jobTimers.set(id, setTimeout(() => pollJob(id), wait)); });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) jobSubs.forEach((_, id) => (!jobCache.has(id) || active(jobCache.get(id)) || (jobWhole.get(id) && jobCache.get(id).released)) && pollJob(id)); });
@@ -100,10 +102,10 @@ export function useJob(id: number | null, whole = true) {
     return () => {
       subs!.delete(show);
       if (whole) { jobWhole.set(id, jobWhole.get(id)! - 1); if (!jobWhole.get(id)) jobWhole.delete(id); release(id); }
-      if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); }
+      if (!subs!.size) { jobSubs.delete(id); clearTimeout(jobTimers.get(id)); jobTimers.delete(id); jobCache.delete(id); }
     };
   }, [id, whole]);
-  return job;
+  return job?.id === id ? job : null;
 }
 
 type Lang = "ko" | "en";

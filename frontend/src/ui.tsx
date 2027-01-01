@@ -137,10 +137,11 @@ export function Split({ id, init, min = 220, children, style }: { id: string; in
 const Frag = ({ children }: { children: ReactNode }) => <>{children}</>;
 
 /** Virtualized table: renders only visible rows, so 100k results stay smooth. */
-export function VTable<R>({ rows, cols, rowH: wanted, height = 480, onRow, selected, empty }: {
-  rows: R[]; cols: { h: ReactNode; w: string; r: (x: R) => ReactNode; cls?: string }[]; rowH?: number; height?: number | string;
+export function VTable<R>({ rows, anchor, cols, rowH: wanted, height = 480, onRow, selected, empty }: {
+  rows: R[]; anchor?: R | null; cols: { h: ReactNode; w: string; r: (x: R) => ReactNode; cls?: string }[]; rowH?: number; height?: number | string;
   onRow?: (x: R, i: number) => void; selected?: (x: R) => boolean; empty?: ReactNode }) {
-  const rowH = wanted ?? (useSt().design === "dense" ? 28 : 34);
+  const dense = useSt().design === "dense";
+  const rowH = wanted ?? (dense ? 28 : 34);
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [vh, setVh] = useState(600);
@@ -149,15 +150,23 @@ export function VTable<R>({ rows, cols, rowH: wanted, height = 480, onRow, selec
     const ro = new ResizeObserver(() => setVh(el.clientHeight)); ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => {
+    if (anchor == null || !ref.current) return;
+    const i = rows.indexOf(anchor);
+    if (i < 0) return;
+    const el = ref.current;
+    if (i * rowH < el.scrollTop || (i + 1) * rowH + 34 > el.scrollTop + el.clientHeight)
+      el.scrollTop = Math.max(0, i * rowH - el.clientHeight / 2 + rowH);
+  }, [rows, anchor, rowH]);
   const tpl = cols.map((c) => c.w).join(" ");
-  const first = Math.max(0, Math.floor(top / rowH) - 8);
+  const first = Math.max(0, Math.min(rows.length - 1, Math.floor(top / rowH)) - 8);
   const last = Math.min(rows.length, Math.ceil((top + vh) / rowH) + 8);
   return <div ref={ref} className="vt" style={{ height }} onScroll={(e) => setTop((e.target as HTMLDivElement).scrollTop)} role="table">
     <div className="vhead" style={{ gridTemplateColumns: tpl }} role="row">{cols.map((c, i) => <div key={i} role="columnheader" className={c.cls}>{c.h}</div>)}</div>
     <div style={{ height: rows.length * rowH, position: "relative" }}>
       {rows.slice(first, last).map((r, k) => { const i = first + k; return (
         <div key={i} role="row" className={`vrow ${selected?.(r) ? "sel" : ""}`} style={{ top: i * rowH, height: rowH, gridTemplateColumns: tpl }}
-          onClick={() => onRow?.(r, i)} tabIndex={onRow ? 0 : undefined} onKeyDown={(e) => { if (e.key === "Enter") onRow?.(r, i); }}>
+          onClick={() => onRow?.(r, i)} tabIndex={onRow ? 0 : undefined} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRow?.(r, i); }}>
           {cols.map((c, j) => <div key={j} role="cell" className={c.cls}>{c.r(r)}</div>)}</div>); })}
     </div>
     {!rows.length && empty}

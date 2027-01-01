@@ -196,6 +196,9 @@ button.chip.on { box-shadow: inset 0 0 0 2px currentColor; }
 .tbl .ell { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { overflow: auto; }
 
+.file-sort { font: inherit; color: inherit; background: transparent; border: 0; padding: 2px 0; cursor: pointer; }
+.file-sort:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.full-path, .err { white-space: normal; overflow-wrap: anywhere; }
 .vt { overflow: auto; position: relative; contain: strict; }
 .vt .vrow { position: absolute; left: 0; right: 0; display: grid; align-items: center; border-bottom: 1px solid var(--border); padding: 0 10px; gap: 10px;
   cursor: pointer; font-size: 13px; }
@@ -233,6 +236,9 @@ button.chip.on { box-shadow: inset 0 0 0 2px currentColor; }
 .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane > .panel, .pane > .lens { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane > .panel > .pb, .pane > .lens > .pb { flex: 1; min-height: 0; overflow: auto; }
+/* WebKit gives a size-contained table zero height when its percentage depends on a flex item. */
+.pane > .panel > .pb.flush { position: relative; }
+.pane > .panel > .pb.flush > .vt:only-child { position: absolute; inset: 0; }
 
 /* key-value */
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
