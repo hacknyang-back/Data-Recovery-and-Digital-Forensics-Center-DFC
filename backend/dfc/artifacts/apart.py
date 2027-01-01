@@ -2,7 +2,6 @@
 take all memory of the PC, ends with that process: DFC goes on and says why there is no result."""
 import json
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -20,9 +19,9 @@ def parse(kind, path):
     """The result of windows.<kind>(path). RuntimeError with the reason when there is none."""
     with tempfile.TemporaryDirectory(prefix="dfc-") as td:
         out, err = Path(td) / "out", Path(td) / "err"
-        cmd = [sys.executable, "-P", "-X", "utf8", "-c", START + WORK, str(config.ROOT / "backend"), str(MEMORY), kind, str(path)]
+        env = {**engines.tool_env(), "TMPDIR": td, "TEMP": td, "TMP": td}
+        cmd = [winplat.python_worker(env), "-P", "-X", "utf8", "-c", START + WORK, str(config.ROOT / "backend"), str(MEMORY), kind, str(path)]
         with open(out, "wb") as o, open(err, "wb") as e:
-            env = {**engines.tool_env(), "TMPDIR": td, "TEMP": td, "TMP": td}  # what it copies for reading goes with this folder
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=o, stderr=e, env=env, creationflags=subprocess.CREATE_NO_WINDOW if engines.IS_WINDOWS else 0)
         try:
             end, wait = time.monotonic() + SECONDS, 0.02
@@ -37,7 +36,9 @@ def parse(kind, path):
             if p.poll() is None:
                 p.kill()
             p.wait()
-        said = err.read_bytes()[-20_000:].decode("utf-8", "replace").strip().splitlines()
+        with err.open("rb") as stream:
+            stream.seek(max(0, err.stat().st_size - 20_000))
+            said = stream.read().decode("utf-8", "replace").strip().splitlines()
         if p.returncode:
             why = said[-1][:500] if said else f"exit {p.returncode}"
             if why.startswith("MemoryError") or not said:
@@ -51,6 +52,7 @@ def parse(kind, path):
 
 def work(kind, path):
     """In the new process."""
+    import sys
     from . import windows
     r = {"registry": windows.registry, "evtx": windows.evtx}[kind](path)
     sys.stdout.reconfigure(encoding="utf-8")

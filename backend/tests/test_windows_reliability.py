@@ -1,6 +1,9 @@
 """Synthetic images and isolated case data only."""
 import errno
 import hashlib
+import os
+import subprocess
+import sys
 import struct
 import time
 from pathlib import Path
@@ -8,10 +11,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfc import accuracy, disk, jobs, labfactory, safety, services
+from dfc import accuracy, disk, jobs, labfactory, safety, services, winplat
 from dfc.labfactory.fat16 import Fat16Image
 
 OFF = 1 << 20
+
+
+def test_worker_pid_is_the_process_doing_the_work(tmp_path):
+    env = os.environ.copy()
+    cmd = [winplat.python_worker(env), "-P", "-X", "utf8", "-c",
+           "import os,sys,pytsk3;print(os.getpid());print(sys.prefix)"]
+    with subprocess.Popen(cmd, cwd=tmp_path, stdout=subprocess.PIPE, env=env, encoding="utf-8") as worker:
+        info = worker.communicate(timeout=15)[0].splitlines()
+        assert worker.returncode == 0
+        assert int(info[0]) == worker.pid and Path(info[1]).samefile(sys.prefix)
 
 
 @pytest.mark.parametrize("failure", ["short", "permission", "space"])
