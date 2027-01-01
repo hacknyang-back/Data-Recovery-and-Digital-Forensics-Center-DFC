@@ -22,13 +22,17 @@ def log(**values):
 def session(home, image, duration, browser):
     before = clock()
     env = dict(os.environ, DFC_DATA_DIR=str(home), DFC_DATASETS_DIR=str(home / "datasets"))
+    if continuous:
+        scratch = home / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        env.update(TMP=str(scratch), TEMP=str(scratch), TMPDIR=str(scratch))
     app = subprocess.Popen([sys.executable, "-m", "dfc", "app", "--parent-pipe", "--port", "0"], env=env,
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         ready = json.loads(app.stdout.readline())
         assert ready["event"] == "ready"
         p = psutil.Process(ready["pid"])
-        log(ready_ms=round((clock() - before) * 1000), handles=p.num_handles(), rss=p.memory_info().rss)
+        log(pid=p.pid, ready_ms=round((clock() - before) * 1000), handles=p.num_handles(), rss=p.memory_info().rss)
         p.cpu_percent()
         with subprocess.Popen(["node", str(Path(__file__).with_suffix(".cjs"))], stdin=subprocess.PIPE) as driver:
             driver.stdin.write(json.dumps(dict(url=ready["url"], image=str(image), seconds=duration, engine=browser)).encode())
@@ -59,11 +63,15 @@ def session(home, image, duration, browser):
                     tmp=sum(f.is_file() for f in (home / "tmp").rglob("*")))
                 last = now
             assert driver.returncode == 0
+        if continuous:
+            assert p.is_running()
+            log(pid=p.pid, browser_closed=True, handles=p.num_handles(), rss=p.memory_info().rss,
+                peak=p.memory_info().peak_wset)
         drain = clock()
         while children := p.children(recursive=True):
             assert clock() - drain < 15, "engine still running after 15 seconds"
             time.sleep(0.1)
-        log(drain_ms=round((clock() - drain) * 1000), handles=p.num_handles(), rss=p.memory_info().rss)
+        log(pid=p.pid, drain_ms=round((clock() - drain) * 1000), handles=p.num_handles(), rss=p.memory_info().rss)
     finally:
         app.stdin.close()
         assert app.wait(timeout=30) == 0
@@ -71,6 +79,7 @@ def session(home, image, duration, browser):
 
 
 if __name__ == "__main__":
+    continuous = os.environ.get("DFC_TEST_CONTINUOUS") == "1"
     duration = int(sys.argv[1])
     browser = sys.argv[2] if len(sys.argv) > 2 else "chromium"
     with tempfile.TemporaryDirectory(prefix="dfc-soak-") as folder:
@@ -81,6 +90,12 @@ if __name__ == "__main__":
         make(image, 100000 if large_list else 1000)
         expected = digest(image)
         started = clock()
+        if continuous:
+            assert browser == "chromium" and not large_list and os.environ.get("DFC_TEST_STARTUP") != "1"
+            session(root / "work", image, duration, browser)
+            assert digest(image) == expected
+            log(completed=True, sha256=expected)
+            sys.exit()
         if large_list:
             session(root / "work", image, 0, browser)
             assert digest(image) == expected

@@ -109,6 +109,15 @@ async function exercise({url, image, seconds, engine}) {
     }
     const deleted = await call("evidence/" + ev.id + "/deleted?offset=1048576");
     const inode = deleted.find(d => d.grade === "A" && d.size >= 256).inode;
+    const continuous = process.env.DFC_TEST_CONTINUOUS === "1";
+    const processSession = continuous ? await browser.newBrowserCDPSession() : null;
+    const browserPid = async () => (await processSession.send("SystemInfo.getProcessInfo")).processInfo
+      .find(p => p.type === "browser").id;
+    const pid = continuous ? await browserPid() : null;
+    if (continuous) {
+      assert(pid > 0);
+      console.log(JSON.stringify({browser_pid:pid, before_heap:(await cdp.send("Runtime.getHeapUsage")).usedSize}));
+    }
     const runStart = elapsed();
     let cycle = 0;
     do {
@@ -170,6 +179,17 @@ async function exercise({url, image, seconds, engine}) {
       // Pace the workstation. Every interval includes analysis, UI, recovery, cancellation and a report.
       if (seconds >= 10) await pause(Math.max(0, 5000 - (elapsed()-t)));
     } while (elapsed() - runStart < seconds * 1000);
+    if (continuous) {
+      const activeMs = elapsed() - runStart;
+      assert.equal(await browserPid(), pid);
+      assert.equal(ctx.pages().length, 2);
+      await page.goto(new URL("/#/edu/course", url).href);
+      await page.locator("main .btn.big").waitFor();
+      await pause(3000);
+      assert.deepEqual(errors, []);
+      console.log(JSON.stringify({browser_pid:pid, cycles:cycle, activeMs,
+        after_navigation_heap:(await cdp.send("Runtime.getHeapUsage")).usedSize}));
+    }
   } finally { await browser.close(); }
 }
 exercise(JSON.parse(readFileSync(0,"utf8"))).catch(e => {console.error(String(e).replace(/\?key=[^\s]+/g, ""));process.exitCode=1;});
