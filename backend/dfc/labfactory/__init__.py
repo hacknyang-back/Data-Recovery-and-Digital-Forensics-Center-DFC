@@ -138,7 +138,7 @@ def _build(recipe, out_dir, originals=None):
         else:
             raise ValueError(f"unknown op {kind}")
     img = bytearray(fs.build())
-    manifest = fs.manifest()
+    manifest = fs.manifest(identity=originals is not None)
     for op in post:
         if op["op"] == "wipe_partition_entry":  # simulate a deleted partition: entry zeroed, FS intact
             img[446:462] = bytes(16)

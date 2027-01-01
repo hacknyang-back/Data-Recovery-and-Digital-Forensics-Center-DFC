@@ -152,21 +152,23 @@ class Builder:
                 _run(["debugfs", "-w", "-R", c, self.part], self.ts)
 
     def locate(self, path):
-        """(inode, [(byte_offset_in_partition, length)]) of an allocated file, read with TSK."""
+        """Inode, partition-relative byte ranges and any 8.3 alias while the file is still live."""
         img = pytsk3.Img_Info(self.part)
         fs = pytsk3.FS_Info(img)
         f = fs.open("/" + path)
         bs = fs.info.block_size
+        short = f.info.name.shrt_name if self.fs == "fat32" and f.info.name else None
+        alias = short.decode(errors="replace") if short else None
         ranges = []
         for attr in f:
             if attr.info.type not in (pytsk3.TSK_FS_ATTR_TYPE_DEFAULT, pytsk3.TSK_FS_ATTR_TYPE_NTFS_DATA):
                 continue
             if not attr.info.flags & pytsk3.TSK_FS_ATTR_NONRES:
-                return f.info.meta.addr, []  # resident (data lives inside the MFT record)
+                return f.info.meta.addr, [], alias  # resident (data lives inside the MFT record)
             for r in attr:
                 if r.len and not r.flags & pytsk3.TSK_FS_ATTR_RUN_FLAG_SPARSE:
                     ranges.append(((r.addr) * bs, r.len * bs))
-        return f.info.meta.addr, ranges
+        return f.info.meta.addr, ranges, alias
 
 
 def write_gpt(path, disk_guid, type_guid, part_guid, start, sectors, name):
@@ -236,9 +238,9 @@ def build(recipe, gens, out_dir, originals=None):
                 if originals is not None:
                     originals[hashlib.sha256(data).hexdigest()] = data
                 b.add(op["path"], data)
-                ino, ranges = b.locate(op["path"])
+                ino, ranges, short_name = b.locate(op["path"])
                 files[op["path"]] = {"path": "/" + op["path"], "name": op["path"].rsplit("/", 1)[-1],
-                                     "data": data, "inode": ino, "ranges": ranges, "deleted": False, "ts": ts}
+                                     "data": data, "inode": ino, "short_name": short_name, "ranges": ranges, "deleted": False, "ts": ts}
             elif kind == "timestomp":  # NTFS only: back-date $SI like anti-forensic tools do
                 assert fs_kind == "ntfs", "timestomp is an NTFS lab operation"
                 n = Ntfs(str(part))
@@ -284,6 +286,7 @@ def build(recipe, gens, out_dir, originals=None):
                 exp = "partially_overwritten" if bad < len(chunks) else "overwritten"
             out.append({"path": f["path"], "name": f["name"], "size": len(data),
                         "sha256": hashlib.sha256(data).hexdigest(), "deleted": f["deleted"], "inode": f["inode"],
+                        **({"short_name": f["short_name"]} if originals is not None and f["short_name"] else {}),
                         "timestomped": f.get("timestomped"), "contiguous": contiguous, "fragments": len(f["ranges"]), "expected": exp,
                         "image_offset": PART_LBA * SECTOR + f["ranges"][0][0] if f["ranges"] else None})
         disk = out_dir / f"{recipe['id']}.img"

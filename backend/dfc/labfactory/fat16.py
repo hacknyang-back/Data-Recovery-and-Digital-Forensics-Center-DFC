@@ -171,7 +171,18 @@ class Fat16Image:
         return bytes(mbr) + bytes((PART_LBA - 1) * SECTOR) + part
 
     # ---- answer manifest --------------------------------------------------------------------
-    def manifest(self):
+    def manifest(self, *, identity=False):
+        # TSK numbers FAT directory entries from 3 at the first root slot. The two dot entries
+        # precede real names in subdirectories. Compute from the layout, never from the observed results.
+        slots = {}
+        if identity:
+            for parent, entries in self.dirs.items():
+                first = 3
+                if parent:
+                    cluster = self.entries[parent].clusters[0]
+                    first += self.root_entries + (cluster - 2) * self.csize // 32 + 2
+                for slot, entry in enumerate(entries, first):
+                    slots[id(entry)] = slot
         live = {c for e in self.entries.values() for c in e.clusters}
         cs = self.csize
         files = []
@@ -193,6 +204,7 @@ class Fat16Image:
                 expect = "damaged"
             files.append({"path": "/" + e.path, "name": e.path.rpartition("/")[2], "size": len(e.data),
                           "sha256": hashlib.sha256(e.data).hexdigest(), "deleted": e.deleted,
+                          **({"inode": slots[id(e)]} if identity else {}),
                           "clusters": e.clusters, "contiguous": contiguous, "overwritten_clusters": over,
                           "expected": expect,
                           "image_offset": (PART_LBA + self.data_start) * SECTOR + (e.clusters[0] - 2) * cs
