@@ -29,8 +29,10 @@ def _same_entry(entry, truth, fs):
     if name.casefold() == original.casefold():
         return True
     # Only a deleted short name loses byte zero. An intact long name must match in full.
-    short = truth.get("short_name", original)
-    return name.startswith("_") and name[1:].casefold() == short[1:].casefold()
+    short = truth.get("short_name") or original
+    base, _, ext = short.partition(".")
+    return (1 <= len(base) <= 8 and len(ext) <= 3 and "." not in ext and " " not in short
+            and name.startswith("_") and name[1:].casefold() == short[1:].casefold())
 
 
 def _classification(actual, original, structure):
@@ -46,10 +48,12 @@ def _classification(actual, original, structure):
     return "structure_only" if structure is True else "unrecoverable"
 
 
-def _pair(entry, remaining, fs="FAT16"):
-    """Consume at most one truth. Leave ambiguous generations unresolved."""
+def _pair(entry, remaining, fs="FAT16", *, rows=None):
+    """Require a unique match in both directions, independent of the two input orders."""
     matches = [f for f in remaining if _same_entry(entry, f, fs)]
     if len(matches) != 1:
+        return None
+    if rows is not None and sum(_same_entry(row, matches[0], fs) for row in rows) != 1:
         return None
     remaining.remove(matches[0])
     return matches[0]
@@ -70,9 +74,9 @@ def _score(img, fss, manifest, originals):
     grade_agree = 0
     for fs in fss:
         offset = fs["offset"]
-        for d in disk.deleted_with_recoverability(img, offset):
-            entry = dict(d, partition_offset=offset)
-            paired = _pair(entry, remaining, manifest["format"])
+        rows = [dict(d, partition_offset=offset) for d in disk.deleted_with_recoverability(img, offset)]
+        for d in rows:
+            paired = _pair(d, remaining, manifest["format"], rows=rows)
             data = None
             if d["inode"] and d["size"]:
                 data = disk.sample_bytes(img, offset, d["inode"])
