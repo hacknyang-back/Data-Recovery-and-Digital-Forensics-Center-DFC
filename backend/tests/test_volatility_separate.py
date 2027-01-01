@@ -93,7 +93,7 @@ def test_the_fetched_copy_is_found_and_run(without, monkeypatch, tmp_path):
     engines.detect.cache_clear()
     info = engines.detect("volatility3")
     assert info["available"] and info["version"] == volatility.VERSION
-    monkeypatch.setattr(memory.sys, "executable", sys.base_prefix + "\\python.exe")  # a Python that has no volatility3 of its own
+    monkeypatch.setattr(sys, "executable", sys.base_prefix + "\\python.exe")  # a Python that has no volatility3 of its own
     dump = tmp_path / "x.mem"
     dump.write_bytes(b"x")
     rows, _, err = memory.vol(dump, "windows.pslist")
