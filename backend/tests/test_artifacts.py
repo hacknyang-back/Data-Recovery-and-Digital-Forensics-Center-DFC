@@ -18,7 +18,11 @@ OFF = 1 << 20
 
 def test_dataset_directory_is_isolated():
     samples = os.environ.get("DFC_TEST_DATASETS_DIR")
-    assert datasets.root() == (Path(samples).resolve() if samples else config.DATA_DIR / "datasets")
+    allowed = Path(samples).resolve(strict=True) if samples else config.DATA_DIR / "datasets"
+    assert datasets.root() == allowed
+    assert datasets.root().samefile(allowed)
+    if not samples:
+        assert datasets.root().resolve(strict=True).parent == config.DATA_DIR
 
 
 def need(name):
