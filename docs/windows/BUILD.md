@@ -65,6 +65,22 @@ $env:PYTHONUTF8 = '1'
 - `windows_images.py <기준판의 backend 절대 경로>`는 100MiB부터 8GiB까지 한 번에 한 이미지로 두 판을 차례대로 측정합니다. 기준판은 같은 폴더 구조로 준비합니다. 임시 폴더가 C 드라이브에 있고 15GiB와 이미지 크기만큼의 여유가 있을 때 실행합니다.
 - `windows_soak.py`의 첫 인수는 목표 초, 둘째 인수는 브라우저입니다. `DFC_TEST_STARTUP=1`은 첫 실행과 재실행 2회, `DFC_TEST_LIST=1`은 10만 건 목록, `DFC_TEST_LAYOUT=1`은 화면 크기 검사를 수행합니다. 각각 별도의 PowerShell에서 하나씩만 지정하고 짧은 시험에는 첫 인수로 1을 사용합니다. JSON 행을 로그로 저장하면 측정 간격과 종료 여부를 확인할 수 있습니다.
 
+### 재시작 없는 연속 시험
+
+위 측정 환경을 준비하고 별도의 PowerShell에서 다음을 실행합니다. 5분 단위로 재시작하는 기본 시험과 결과를 따로 기록합니다.
+
+```powershell
+$env:DFC_TEST_CONTINUOUS = '1'
+try {
+    & $py scripts\bench\windows_soak.py 3605 chromium
+    if ($LASTEXITCODE) { throw 'Continuous test failed' }
+} finally {
+    Remove-Item Env:DFC_TEST_CONTINUOUS
+}
+```
+
+동일한 백엔드와 Chromium 두 탭으로 매회 미리보기·복구·검증·보고서 작성을 수행합니다. 로그의 시작과 종료 PID, 실제 반복 시간 `activeMs`, 표본 간격 `gap`, 엔진 회수 시간 `drain_ms`, 최종 `completed`와 이미지 SHA-256을 확인합니다. `DFC_TEST_LIST`와 `DFC_TEST_STARTUP`은 함께 설정하지 않습니다.
+
 ## 결과물
 
 `dist-windows\` (git에는 올라가지 않음)에 폴더, ZIP, `SHA256SUMS.txt`가 생긴다. 포장 과정에서 확인하는 것:
