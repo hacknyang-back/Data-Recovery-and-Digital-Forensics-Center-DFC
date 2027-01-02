@@ -85,7 +85,7 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
 ## v0.6.0: 같은 답을 더 빨리
 
 > [!IMPORTANT]
-> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.6.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)에 있습니다.
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.7.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)에 있습니다.
 
 전에 만든 사건과 설정을 그대로 엽니다. 만든 8 GiB 이미지로 Windows PC 한 대에서 쟀습니다.
 
