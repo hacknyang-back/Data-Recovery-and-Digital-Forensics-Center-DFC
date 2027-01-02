@@ -1,3 +1,46 @@
+# HackNyang DFC · Loupe · 루페
+
+**디스크 이미지에서 삭제 흔적을 찾고 복구 결과를 검산합니다.**
+
+[다운로드 v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)　·　Windows x64 · Ubuntu　·　[English](README.en.md)
+
+**빠른 시작**　Windows 실행 ZIP을 새 폴더에 풀고 HackNyang DFC.exe를 실행합니다. Ubuntu는 압축을 풀고 scripts/install.sh와 scripts/run.sh를 순서대로 사용합니다.
+
+18단원 중 한 실습을 골라 완전 복구와 부분 복구를 구분하고 보고서와 대조하세요.
+
+<p align="center"><img src="https://raw.githubusercontent.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/screenshots/academy-lesson.webp" width="620" alt="HackNyang DFC · Loupe · 루페 — 디스크 이미지에서 삭제 흔적을 찾고 복구 결과를 검산합니다."></p>
+
+<details>
+<summary><strong>설치 파일과 SHA-256</strong></summary>
+
+#### [v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0) · 2027-01-01 UTC
+
+- [dfc-loupe-v0.7.0.tar.gz](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/dfc-loupe-v0.7.0.tar.gz)  
+  SHA-256 `87c1c32e65fbd97c6d62485cca109b54fd272841af86f481fe84cb02a08e0935`
+- [HackNyang-DFC-0.7.0-windows-x64-engine-sources.zip](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/HackNyang-DFC-0.7.0-windows-x64-engine-sources.zip) · 엔진 소스만  
+  SHA-256 `b48807a65fc053e89ecd26b16e7b0aab7b8f46b191cca8f45ae24e348bafe1ba`
+- [HackNyang-DFC-0.7.0-windows-x64.zip](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/HackNyang-DFC-0.7.0-windows-x64.zip)  
+  SHA-256 `6778e922094f7e0e351ccda567c4f9dd0ad61c5c0d85d5a3c362f0e1a2f4a52f`
+
+[dfc-loupe-v0.7.0.tar.gz.sha256](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/dfc-loupe-v0.7.0.tar.gz.sha256) · [SHA256SUMS-v0.7.0.txt](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/SHA256SUMS-v0.7.0.txt) · [SHA256SUMS.txt](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/SHA256SUMS.txt)
+
+실행 전 받은 파일의 SHA-256을 위 값과 대조하세요.
+
+</details>
+
+<details>
+<summary><strong>검증 결과와 한계 · 개발 기록</strong></summary>
+
+Windows 안전 회귀 690건 통과·39건 제외. 합성 이력 3천 건의 작업공간 서버 처리 중앙값은 198.65→1.97ms였습니다. 실물 디스크의 복구율은 확인하지 않았습니다.
+
+[설치·사용](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/README.md) · [검증](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/TEST_REPORT.md) · [개발 기록](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/ROADMAP.md)
+
+</details>
+
+---
+
+> **기본 브랜치의 상세 기록 · 이전 버전 예제가 포함돼 있습니다. v0.7.0 설치에는 위 다운로드와 발행판 안내를 사용하세요.**
+
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기를 든 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
