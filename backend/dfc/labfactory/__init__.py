@@ -92,22 +92,28 @@ def _place(new, manifest, path):
     return path, manifest
 
 
+def image_name(recipe):
+    """ext4 samples of 0.6.0 and earlier could have other inode and block numbers on Windows (see EXT4_FEATURES). They may be evidence of a
+    case, so they stay where they are and the new ones get another name."""
+    return f"{recipe['id']}{'-v2' if recipe.get('fs') == 'ext4' else ''}.img"
+
+
 def build(recipe, out_dir=None):
     """Build image + manifest. Returns (image_path, manifest). Same recipe+seed => same bytes. An image that is registered as evidence is
     not written again, but returned as it is."""
     out_dir = Path(out_dir or config.DATA_DIR / "labs")
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{recipe['id']}.img"
+    path = out_dir / image_name(recipe)
     if path.exists() and _registered(path):
         return path, json.loads(path.with_suffix(".manifest.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix=".build-", dir=out_dir) as td:
         return _place(*_build(recipe, Path(td)), path)
 
 
-def _build(recipe, out_dir):
+def _build(recipe, out_dir, originals=None):
     if recipe.get("fs", "fat16") != "fat16":
         from . import multifs
-        path, manifest = multifs.build(recipe, GENERATORS, out_dir)
+        path, manifest = multifs.build(recipe, GENERATORS, out_dir, originals)
         manifest.update(id=recipe["id"], seed=recipe["seed"], image_size=path.stat().st_size,
                         image_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
         return path, manifest
@@ -122,6 +128,8 @@ def _build(recipe, out_dir):
             fs.mkdir(op["path"], ts)
         elif kind == "add":
             data = make_data(op, rng, GENERATORS)
+            if originals is not None:  # only accuracy runs keep reference bytes, never written into the answer key
+                originals[hashlib.sha256(data).hexdigest()] = data
             fs.add(op["path"], data, ts, fragment_gap=op.get("fragment_gap", 0))
         elif kind == "delete":
             fs.delete(op["path"], trim=op.get("trim", False))
@@ -130,7 +138,7 @@ def _build(recipe, out_dir):
         else:
             raise ValueError(f"unknown op {kind}")
     img = bytearray(fs.build())
-    manifest = fs.manifest()
+    manifest = fs.manifest(identity=originals is not None)
     for op in post:
         if op["op"] == "wipe_partition_entry":  # simulate a deleted partition: entry zeroed, FS intact
             img[446:462] = bytes(16)

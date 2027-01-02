@@ -1,6 +1,8 @@
 """Artifact parsers checked against real public samples (skipped if not fetched) and generated labs with known truth."""
 import json
+import os
 import shutil
+import sys
 import time
 import subprocess
 from pathlib import Path
@@ -8,10 +10,19 @@ from pathlib import Path
 import pytest
 import pytsk3
 
-from dfc import datasets, disk, engines, labfactory, winplat
+from dfc import config, datasets, disk, engines, labfactory, winplat
 from dfc.artifacts import browser, linux, memory, windows
 
 OFF = 1 << 20
+
+
+def test_dataset_directory_is_isolated():
+    samples = os.environ.get("DFC_TEST_DATASETS_DIR")
+    allowed = Path(samples).resolve(strict=True) if samples else config.DATA_DIR / "datasets"
+    assert datasets.root() == allowed
+    assert datasets.root().samefile(allowed)
+    if not samples:
+        assert datasets.root().resolve(strict=True).parent == config.DATA_DIR
 
 
 def need(name):
@@ -84,28 +95,38 @@ def test_linux_desktop_firefox(labs):
 def matches_journalctl(data, path):
     mine = linux.journal_entries(data)
     out = subprocess.run(["journalctl", "--file", str(path), "-o", "json", "--no-pager"],
-                         capture_output=True, text=True).stdout.splitlines()
+                         capture_output=True, text=True, check=True).stdout.splitlines()
     ref = sorted(int(json.loads(l)["__REALTIME_TIMESTAMP"]) for l in out)
     assert sorted(m["ts_us"] for m in mine) == ref  # every entry, exact µs timestamps
     return mine
 
 
-def test_journal_matches_journalctl():
-    # archived system@ files are immutable; the live system.journal changes mid-test
-    jd = Path("/var/log/journal")
-    js = sorted(jd.glob("*/system@*.journal")) if jd.exists() else []
-    try:
-        data = js[0].read_bytes() if js else None
-    except PermissionError:
-        data = None
-    if not data:
-        pytest.skip("no readable system journal")
-    matches_journalctl(data, js[0])
+def test_journal_matches_journalctl(pytestconfig):
+    selected = pytestconfig.getoption("--host-journal")
+    if not selected:
+        pytest.skip("host journal requires explicit --host-journal=FILE")
+    # journalctl --file accepts globs. Compare only one immutable archive.
+    archive = Path(selected)
+    if (not archive.match("system@*.journal") or any(c in selected for c in "*?[")
+            or archive.is_symlink() or not archive.is_file()):
+        pytest.fail("--host-journal requires one archived system@*.journal file")
+    assert matches_journalctl(archive.read_bytes(), archive)
+
+
+def test_no_host_journal_by_default(pytestconfig, monkeypatch):
+    def unexpected_access(*args, **kwargs):
+        pytest.fail("default journal test attempted filesystem or subprocess access")
+
+    monkeypatch.setattr(pytestconfig.option, "host_journal", None)
+    monkeypatch.setattr(sys.modules[__name__], "Path", unexpected_access)
+    monkeypatch.setattr(subprocess, "run", unexpected_access)
+    with pytest.raises(pytest.skip.Exception, match="host journal requires explicit"):
+        test_journal_matches_journalctl(pytestconfig)
 
 
 def test_journal_made_by_this_systemd_matches_journalctl(tmp_path):
     """Needs no log of this computer: systemd writes a file with known messages (compact and compressed since 252)."""
-    remote = "/usr/lib/systemd/systemd-journal-remote"
+    remote = shutil.which("systemd-journal-remote") or "/usr/lib/systemd/systemd-journal-remote"
     if not Path(remote).exists() or not shutil.which("journalctl"):
         pytest.skip("systemd-journal-remote not installed")
     p, start = tmp_path / "a.journal", 1_735_700_000_000_000

@@ -1,4 +1,6 @@
 - id: p-deleted-basic
+  tools: [deleted, disk, hex]
+  submit: [jobs]
   level: 1
   lab: lab-fat-basic
   title:
@@ -39,6 +41,8 @@
   - v-fat-delete
   - f02-deleted-recovery
 - id: p-deleted-overwrite
+  tools: [deleted, disk, hex]
+  submit: [jobs]
   level: 2
   lab: lab-fat-overwrite
   title:
@@ -48,8 +52,8 @@
     ko: 복구 가능한 파일만 정확히 골라 복구하고, 나머지가 왜 불가능한지 설명한다.
     en: Recover exactly the files that can be recovered and explain why the rest cannot.
   background:
-    ko: 파일 삭제 후 새 메모가 저장됐다. 일부 클러스터가 재사용됐다.
-    en: After the deletion a new note was saved. Some clusters were reused.
+    ko: 지운 파일 셋과 새로 저장한 메모가 있다. 일부 클러스터가 재사용됐다.
+    en: There are three deleted files and a newly saved note. Some clusters were reused.
   hints:
   - ko: 등급과 근거(재할당 소유자)를 읽어라.
     en: Read each grade and its reasons (who reallocated the blocks).
@@ -76,6 +80,8 @@
   - v-fat-delete
   - a-why-partial
 - id: p-carving
+  tools: [deleted, carving, hex]
+  submit: [jobs]
   level: 3
   lab: lab-fat-fragment
   title:
@@ -113,6 +119,8 @@
   - c-carving
   - f04-carving
 - id: p-partition
+  tools: [partition, hex]
+  submit: [lba]
   level: 2
   lab: lab-fat-partition
   title:
@@ -148,6 +156,8 @@
   - c-partition-tables
   - f03-partition-recovery
 - id: p-imaging
+  tools: [imaging]
+  submit: [imaging]
   level: 3
   lab: lab-fat-badsectors
   title:
@@ -182,3 +192,128 @@
   - c-imaging
   - v-ddrescue
   - f06-imaging
+- id: p-long-names
+  tools: [disk, deleted, hex]
+  submit: [lba, jobs]
+  level: 2
+  lab: lab-fat32-lfn
+  title:
+    ko: 긴 파일 이름과 파티션
+    en: Long file names and the partition
+  objective:
+    ko: GPT에서 파티션의 시작을 짚고, 삭제된 두 파일을 되살려 이름과 내용을 따로 확인한다.
+    en: Find the start of the partition in the GPT, recover two deleted files, and check the name and the content separately.
+  background:
+    ko: 카메라에서 쓰던 FAT32 메모리 카드의 이미지다. 사진 한 장과 문서 하나를 지운 뒤 메모를 새로 저장했다.
+    en: An image of a FAT32 memory card from a camera. One photo and one document were deleted; then a new memo was saved.
+  hints:
+  - ko: 디스크 탐색기나 Hex에서 LBA 2를 연다. GPT 첫 항목의 32번째 바이트부터 8바이트가 시작 LBA다.
+    en: Open LBA 2 in Disk Explorer or the hex viewer. The 8 bytes from byte 32 of the first GPT entry are the start LBA.
+  - ko: 삭제 파일 복구에서 두 파일의 이름을 견준다. 하나는 온전하고 하나는 _로 시작한다.
+    en: Compare the two names in Deleted Recovery. One is whole, the other starts with _.
+  - ko: 두 파일을 모두 골라 복구한 뒤 시작 LBA와 함께 제출한다. 이름이 깨졌다고 내용까지 깨진 것은 아니다.
+    en: Recover both and hand them in with the start LBA. A damaged name does not mean damaged content.
+  grading:
+    type: recover_deleted
+    partition: true
+    expected:
+    - recoverable
+  explanation:
+    ko: 긴 이름은 짧은 이름 앞의 칸에 나눠 적힌다. 사진의 칸은 삭제 표시만 되고 남아 첫 글자까지 읽힌다. 문서의 긴 이름 칸은 새 메모가 다시 써서 짧은 이름만 남았다. 내용이 있는 클러스터는 둘 다 다시 쓰이지 않아 해시가 원본과 같다.
+    en: A long name is written in pieces in the slots before the short name. Those of the photo were only marked as deleted, so even the first letter can be read. Those of the document were used again by the new memo, so only the short name is left. The clusters with the content were not reused for either file, so both hashes equal the original.
+  explain:
+    q:
+      ko: 한 파일은 이름이 온전하고 한 파일은 깨졌는데 왜 둘 다 원본과 해시가 같은가요? 이름과 내용이 적힌 자리를 나눠 설명하세요.
+      en: One name is whole and one is damaged. Why do both files still have the hash of the original? Explain where the name and the content are kept.
+    rubric:
+    - 긴 이름|long name|lfn
+    - 디렉터리|directory|항목|entry|칸|slot
+    - 클러스터|cluster|내용|content
+    - 다시 쓰|재사용|reused|overwrit|덮어
+  links:
+  - c-fat
+  - c-partition-tables
+  - f02-deleted-recovery
+- id: p-mft-record
+  tools: [deleted, hex, carving]
+  submit: [jobs]
+  level: 2
+  lab: lab-ntfs-basic
+  title:
+    ko: MFT에 남아 있던 파일
+    en: Files left in the MFT
+  objective:
+    ko: 레코드 안에 내용이 있는 파일과 밖에 있는 파일을 되살리고, 원본과 같은 것만 구별한다.
+    en: Recover a file kept inside its record and one kept outside, and tell which results equal the original.
+  background:
+    ko: NTFS 볼륨에서 사진, 짧은 메모, 문서를 지우고 보고서를 새로 저장했다. 삭제 목록에는 두 개만 보인다.
+    en: On an NTFS volume a photo, a short note and a document were deleted, then a report was saved. The list of deleted files shows only two.
+  hints:
+  - ko: 삭제 파일 복구에서 두 파일의 크기와 남은 블록을 견준다. 300바이트 파일은 블록이 0개다.
+    en: Compare size and blocks of the two files in Deleted Recovery. The file of 300 bytes has no blocks.
+  - ko: Hex에서 그 파일의 MFT 레코드를 열면 내용의 글자가 레코드 안에 보인다.
+    en: Open its MFT record in the hex viewer; the text of the file is inside the record.
+  - ko: 목록에 없는 문서는 카빙으로 찾아본다. 찾으면 보너스로 표시된다.
+    en: Look for the document that is not in the list with carving. It is shown as a bonus.
+  grading:
+    type: recover_deleted
+    expected:
+    - recoverable
+    - resident
+  explanation:
+    ko: 메모는 작아서 내용이 MFT 레코드 안에 있고(resident), 사진은 레코드에 클러스터의 자리만 있다(non-resident). 둘 다 레코드와 클러스터가 다시 쓰이지 않아 원본과 같다. 문서의 레코드는 보고서가 다시 써서 목록에서 사라졌지만, 내용은 디스크에 남아 카빙으로 찾을 수 있다.
+    en: The note is small, so its content is inside the MFT record (resident); the record of the photo only holds the place of its clusters (non-resident). Neither record nor clusters were used again, so both equal the original. The record of the document was reused by the report, so it is not listed, but its content is still on the disk and carving finds it.
+  explain:
+    q:
+      ko: 메모와 사진은 내용이 어디에 있었나요? 문서가 삭제 목록에 없는데도 내용을 찾을 수 있는 까닭은 무엇인가요?
+      en: Where was the content of the note and of the photo? Why can the content of the document be found although it is not in the list?
+    rubric:
+    - 레코드 안|resident|inside the record|mft 레코드
+    - 클러스터|cluster|데이터 런|data run|non-resident
+    - 다시 쓰|재사용|reused|덮어|overwrit
+    - 카빙|carv|내용|content
+  links:
+  - c-deletion
+  - f02-deleted-recovery
+  - f07-hex
+- id: p-nameless
+  tools: [deleted, carving, hex]
+  submit: [jobs]
+  level: 3
+  lab: lab-ext4-basic
+  title:
+    ko: 이름 없이 찾은 데이터
+    en: Data found without a name
+  objective:
+    ko: 삭제 파일 복구와 카빙의 결과를 견주고, 찾은 내용이 원본과 같은지와 원래 이름을 말할 수 있는지를 나눠 답한다.
+    en: Compare deleted-file recovery with carving, and answer separately whether the content equals the original and whether its name can be told.
+  background:
+    ko: ext4 볼륨에서 사진과 문서를 지웠다. 삭제 목록에 이름은 있지만 크기가 0으로 나온다. 이 이미지의 삭제는 도구로 만든 모형이고 저널 기록은 없다.
+    en: A photo and a document were deleted from an ext4 volume. The list still has the names, but the sizes are 0. The deletion in this image was modelled with a tool and there are no journal records.
+  hints:
+  - ko: 삭제 파일 복구에서 등급 D의 이유를 읽는다. inode에 위치가 없다.
+    en: Read the reason for grade D in Deleted Recovery. The inode has no location.
+  - ko: 파일 카빙을 실행하고 그 작업을 제출한다. 카빙은 지우지 않은 그림도 함께 찾는다.
+    en: Run File Carving and hand in that job. Carving also finds the picture that was not deleted.
+  - ko: 카빙 결과의 이름은 DFC가 위치로 붙인 것이다. 원래 이름은 내용 안에 없다.
+    en: The names of carved files are made by DFC from the position. The original name is not in the content.
+  grading:
+    type: carve
+    expected:
+    - carve_only
+  explanation:
+    ko: 삭제하면서 inode의 크기와 extent가 지워져 이름에서 내용으로 가는 길이 끊겼다. 내용은 이어진 채 남아 있어 카빙으로 원본과 같은 파일을 찾는다. 하지만 내용에는 원래 이름과 경로가 없으므로, 어느 이름의 파일이었는지는 따로 근거가 있어야 말할 수 있다.
+    en: The deletion cleared size and extents in the inode, so the way from the name to the content is cut. The content is still there in one piece, and carving finds files equal to the originals. But the content holds neither name nor path; which file it was needs other evidence.
+  explain:
+    q:
+      ko: 카빙으로 찾은 파일이 원본과 같다는 것과, 그 파일의 원래 이름을 안다는 것은 왜 다른가요?
+      en: Why is knowing that a carved file equals the original not the same as knowing its original name?
+    rubric:
+    - inode|아이노드
+    - extent|위치|location|끊|cut
+    - 이름|name|경로|path
+    - 해시|hash|내용|content|시그니처|signature
+  links:
+  - c-carving
+  - c-deletion
+  - f04-carving

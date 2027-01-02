@@ -139,7 +139,7 @@ def test_our_own_failure_ends_the_job_instead_of_becoming_a_note(tmp_path, monke
 
     def full(*a, **k):
         raise OSError(28, "No space left on device")
-    monkeypatch.setattr(services.os, "replace", full)
+    monkeypatch.setattr(services.os, "rename" if services.os.name == "nt" else "link", full)
     j = jobs.wait(c.post("/api/jobs", json={"kind": "artifacts", "case_id": cid, "params": {"evidence_id": eid}}).json()["id"])
     monkeypatch.undo()
     assert j["status"] == "failed" and "No space" in j["message"]

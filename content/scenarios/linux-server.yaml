@@ -1,0 +1,134 @@
+id: s-linux-server
+rev: 1
+title: {ko: "Linux 서버의 계정과 접속 기록", en: "Accounts and logins of a Linux server"}
+level: 3
+duration_min: 40
+skills: [linux, accounts, persistence, reporting]
+simulated: true
+briefing:
+  ko: |
+    **의뢰인의 말**: "웹 서버 web01이 느려졌습니다. 누가 침입해 채굴 프로그램을 돌린 것 같습니다."
+
+    이 말은 의혹입니다. 증거에서 읽은 사실이 아닙니다.
+
+    **받은 자료**: 서버 디스크의 이미지 하나. 모두 교육용으로 만든 가상 자료입니다. systemd 저널과 메모리는 없습니다. 기록에 나오는 명령은 읽기만 하고 실행하지 않습니다.
+
+    **할 일**: 로그인 성공, 권한이 높은 계정, 설정, 실행을 서로 다른 사실로 나눠 답합니다.
+  en: |
+    **What the client says**: "Our web server web01 became slow. We think somebody broke in and ran a miner."
+
+    This is a suspicion, not something read from the evidence.
+
+    **What you received**: one disk image of the server. All of it is synthetic data made for training. There is no systemd journal and no memory image. Read the commands in the records; do not run them.
+
+    **Your task**: keep apart, as different facts, a successful login, a privileged account, a setting, and something being run.
+evidence:
+- {id: ev-srv, kind: disk, lab: lab-linux-server, open: linux}
+questions:
+- id: q1
+  q: {ko: "비밀번호가 여러 번 틀린 뒤 로그인에 성공한 접속의 IP 주소는?", en: "From which IP address did a login succeed after several wrong passwords?"}
+  accept: ["{{u13.ok_ip}}"]
+  needs: [ev-srv]
+  where: {ko: "Linux 화면에서 분석을 실행하고 ‘인증’을 봅니다.", en: "Run the analysis on the Linux screen and see “Auth”."}
+  explain: {ko: "auth.log에서 {{u13.failed}}번 틀린 뒤 {{u13.ok_ip}}에서 성공했습니다. 주소는 접속이 어디에서 왔는지까지이고, 사람을 알려 주지 않습니다. 여러 사람이 한 주소를 쓰거나 다른 컴퓨터를 거칠 수 있습니다.", en: "In auth.log {{u13.failed}} failures were followed by a success from {{u13.ok_ip}}. An address tells where the connection came from, not who it was. Several people may share one, or come through another computer."}
+- id: q2
+  q: {ko: "root 말고 UID가 0인 계정은?", en: "Which account other than root has UID 0?"}
+  options:
+  - {id: q2-1, ko: "www-data", en: "www-data"}
+  - {id: q2-2, ko: "deploy", en: "deploy"}
+  - {id: q2-3, ko: "sysupd", en: "sysupd"}
+  - {id: q2-4, ko: "sysupdate", en: "sysupdate"}
+  answer: q2-3
+  needs: [ev-srv]
+  where: {ko: "‘계정’에서 UID 칸을 봅니다.", en: "See the UID column under “Accounts”."}
+  explain: {ko: "sysupd의 UID가 0입니다. Linux는 UID로 권한을 정하므로 root와 같은 권한을 갖습니다.", en: "sysupd has UID 0. Linux decides privileges by UID, so it has those of root."}
+- id: q3
+  q: {ko: "sysupd 계정이 만들어진 것에 대해 기록으로 말할 수 있는 것은?", en: "What do the records tell about how sysupd was made?"}
+  options:
+  - {id: q3-1, ko: "deploy 계정으로 sudo를 써서 만든 기록이 있다. 누가 입력했는지는 모른다", en: "It was made with sudo from the account deploy. Who typed it is unknown"}
+  - {id: q3-2, ko: "deploy의 주인이 만들었다", en: "The owner of deploy made it"}
+  - {id: q3-3, ko: "서버를 설치할 때부터 있었다", en: "It has existed since the server was installed"}
+  - {id: q3-4, ko: "웹 서버의 취약점으로 만들어졌다", en: "It was made through a weakness of the web server"}
+  answer: q3-1
+  needs: [ev-srv]
+  where: {ko: "‘인증’의 sudo 줄과 ‘계정’을 견줍니다.", en: "Compare the sudo lines under “Auth” with “Accounts”."}
+  explain: {ko: "로그의 sudo 줄과 new user 줄이 같은 시각에 있고 계정 파일과도 맞습니다. 계정을 쓴 사람은 따로 확인해야 합니다.", en: "The sudo line and the line about the new user have the same time and agree with the account file. The person behind the account has to be confirmed separately."}
+- id: q4
+  q: {ko: "miner.sh가 실행됐다고 말할 수 있는가?", en: "Can you say that miner.sh was run?"}
+  options:
+  - {id: q4-1, ko: "있다. 서비스 파일에 ExecStart가 있다", en: "Yes. The service file has an ExecStart"}
+  - {id: q4-2, ko: "있다. 서버가 느려졌다", en: "Yes. The server became slow"}
+  - {id: q4-3, ko: "없다. 파일이 지워졌으니 실행되지 않았다", en: "No. The file is deleted, so it did not run"}
+  - {id: q4-4, ko: "확인되지 않는다. 받은 명령, 켜 두는 설정, 지운 파일까지만 읽을 수 있다", en: "It is not confirmed. What can be read is the download command, the setting to start it, and the deleted file"}
+  answer: q4-4
+  accept: [알 수 없, 입증되지 않, 확인되지 않, not confirmed, not proven]
+  needs: [ev-srv]
+  where: {ko: "‘지속성’에서 서비스와 cron을, ‘셸 히스토리’에서 명령을 봅니다. 실행을 적은 기록이 있는지 찾습니다.", en: "See the service and cron under “Persistence” and the commands under “Shell history”. Look for a record of it being run."}
+  explain: {ko: "설정은 앞으로 할 일을 적은 것입니다. enable은 부팅 때 시작하게 해 둘 뿐 지금 시작하지 않습니다. 셸 기록에는 시각도, 성공했는지도 없습니다.", en: "A setting says what is to be done. enable only arranges a start at boot. The shell history has neither times nor results."}
+- id: q5
+  q: {ko: "auth.log의 시각에 대해 보고서에 함께 적어야 할 것은?", en: "What has to be added in the report about the times in auth.log?"}
+  options:
+  - {id: q5-1, ko: "로그의 시각은 언제나 UTC다", en: "The times of a log are always UTC"}
+  - {id: q5-2, ko: "연도와 시간대가 적혀 있지 않아, 연도는 파일의 수정 시각으로 추정했다", en: "Year and time zone are not recorded; the year was estimated from the modification time of the file"}
+  - {id: q5-3, ko: "적을 것이 없다", en: "Nothing"}
+  - {id: q5-4, ko: "시각이 불완전하므로 로그를 증거로 쓸 수 없다", en: "The times are incomplete, so the log cannot be used"}
+  answer: q5-2
+  needs: [ev-srv]
+  where: {ko: "Linux 화면의 ‘연도 추정’ 표시와 ‘syslog 연도’를 봅니다.", en: "See the mark “year inferred” and “syslog year” on the Linux screen."}
+  explain: {ko: "추정은 추정이라고 적으면 쓸 수 있습니다. 무엇으로 추정했는지 적어야 다른 사람이 다시 확인할 수 있습니다.", en: "An estimate can be used when it is called one. Say what it was based on, so that others can check it."}
+followup:
+  q: {ko: "miner.sh가 실행됐는지 확인하려면 어떤 자료가 필요한가? 까닭과 함께 한 가지를 적는다. (채점하지 않음)", en: "What would you need to check whether miner.sh was run? Name one thing and say why. (not graded)"}
+report:
+  ko: |
+    **관찰**
+
+    - auth.log에서 비밀번호가 {{u13.failed}}번 틀린 뒤 {{u13.ok_time}}에 {{u13.ok_ip}}에서 deploy로 로그인에 성공했다({{u13.lines.ok}}줄).
+    - {{u13.lines.sudo}}~{{u13.lines.user}}줄에서 sudo로 sysupd 계정을 만들었고, /etc/passwd에도 UID 0으로 있다.
+    - {{u13.lines.enable}}줄에서 sysupdate.service를 켜 두도록 설정했다. 서비스 파일에는 /tmp/.x/miner.sh가 적혀 있다.
+    - /etc/cron.d/sysupd에 10분마다 k.sh를 받아 실행하라는 설정이 있다.
+    - /tmp/.x/miner.sh는 지워져 있다.
+
+    **해석**
+
+    - 한 접속에서 이어진 일로 볼 만하다. 로그인부터 마지막 설정까지 {{u13.to_enable}}초다.
+
+    **흔한 잘못된 해석**
+
+    - deploy 계정의 주인이 했다는 것. 비밀번호를 아는 다른 사람도 같은 줄을 남긴다.
+
+    **말할 수 없는 것**
+
+    - 누가 했는지, 비밀번호를 어떻게 알았는지, miner.sh나 k.sh가 실행됐는지, 서버가 느려진 까닭.
+    - 로그의 연도는 파일이 마지막으로 바뀐 때({{u13.log_mtime}} UTC)로 추정했고 시간대는 확인하지 못했다.
+
+    **더 필요한 자료**
+
+    - systemd 저널과 메모리: 실행된 프로세스를 본다.
+    - 방화벽 기록: 203.0.113.50과 주고받은 것이 있는지 본다.
+  en: |
+    **Observed**
+
+    - In auth.log, after {{u13.failed}} wrong passwords, a login as deploy from {{u13.ok_ip}} succeeded at {{u13.ok_time}} (line {{u13.lines.ok}}).
+    - In lines {{u13.lines.sudo}} and {{u13.lines.user}} the account sysupd was made with sudo; /etc/passwd lists it with UID 0.
+    - Line {{u13.lines.enable}} set sysupdate.service to start by itself. The service file names /tmp/.x/miner.sh.
+    - /etc/cron.d/sysupd says to fetch and run k.sh every ten minutes.
+    - /tmp/.x/miner.sh has been deleted.
+
+    **What it means**
+
+    - It may well belong to one session: {{u13.to_enable}} seconds from the login to the last setting.
+
+    **A common wrong reading**
+
+    - That the owner of deploy did it. Anybody who knows the password leaves the same lines.
+
+    **What cannot be said**
+
+    - Who did it, how the password became known, whether miner.sh or k.sh was run, or why the server became slow.
+    - The year was estimated from the last change of the log file ({{u13.log_mtime}} UTC); the time zone could not be confirmed.
+
+    **What else is needed**
+
+    - The systemd journal and memory, to see processes.
+    - Firewall logs, to see any exchange with 203.0.113.50.
+links: [c-timestamps, c-reporting, f10-linux]

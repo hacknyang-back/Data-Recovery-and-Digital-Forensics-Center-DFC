@@ -1,0 +1,132 @@
+id: u12
+rev: 1
+question: {ko: "파일이 있었다는 것과 실행됐다는 것은 어떻게 다른가?", en: "How does “the file was there” differ from “it was run”?"}
+task: {ko: "휴지통 기록과 NTFS의 두 가지 시각을 읽고, 각각으로 무엇을 알 수 있는지 가립니다.", en: "Read a recycle bin record and the two sets of NTFS times, and sort out what each one tells."}
+outcome: {ko: "Windows의 기록에서 ‘있었다’, ‘버렸다’, ‘실행했다’를 구분하고, 필요한 기록의 이름을 댈 수 있습니다.", en: "In Windows records you can tell “was there”, “was discarded” and “was run” apart, and name the record you would need."}
+why:
+  ko: "11단원까지는 파일의 내용을 되찾았습니다. 이제 운영체제가 남긴 기록을 읽습니다. Windows는 하는 일마다 다른 곳에 다른 기록을 남깁니다. 한 기록이 말하는 것을 넘어서 읽지 않아야 합니다."
+  en: "Up to unit 11 you recovered the content of files. Now you read what the operating system wrote down. Windows keeps different records of different actions in different places. Do not read more into a record than it says."
+predict:
+  q: {ko: "사용자의 다운로드 폴더에 지우개 프로그램이 받아진 기록이 있습니다. 그 프로그램을 실행했을까요?", en: "There is a record that a wiping tool was downloaded into the user's folder. Was it run?"}
+  options:
+  - {id: p1, ko: "실행했다. 쓰려고 받았을 것이다", en: "Yes, that is what it was downloaded for"}
+  - {id: p2, ko: "실행하지 않았다", en: "No"}
+  - {id: p3, ko: "이 기록만으로는 모른다", en: "This record alone does not tell"}
+observe:
+- id: bin
+  type: hex
+  src: u12.bin
+  title: {ko: "휴지통의 $I 기록 (앞 64바이트)", en: "The $I record of the recycle bin (first 64 bytes)"}
+  focus: when
+  does: {ko: "Windows는 파일을 휴지통에 버릴 때 `$I`로 시작하는 기록을 만듭니다. 칸을 눌러 무엇이 적혀 있는지 보세요. 버린 사람을 적은 칸이 있나요?", en: "When a file is put into the recycle bin, Windows makes a record whose name starts with `$I`. Press the fields to see what it holds. Is there a field for who did it?"}
+  note:
+    ko: "원래 경로는 `{{u12.bin_path}}`, 원래 크기는 {{u12.bin_size|n}}바이트, 버린 시각은 {{u12.bin_when}} (UTC)입니다. FAT에는 없던 **버린 시각**이 여기에는 있습니다. 내용은 `$R`로 시작하는 다른 파일에 있는데, 이 표본에는 그 파일이 없습니다. `kim`은 폴더의 이름이고, 버린 사람의 이름이 아닙니다. 실제 Windows에서는 이 기록이 `$Recycle.Bin\\<SID>\\` 폴더에 있어 **어느 계정의 휴지통인지**는 알 수 있습니다. 계정은 사람이 아닙니다. 이 표본은 기록만 맨 위 폴더에 두었습니다."
+    en: "The original path is `{{u12.bin_path}}`, the original size {{u12.bin_size|n}} bytes, and it was discarded at {{u12.bin_when}} (UTC). Here is what FAT did not have: the **time of discarding**. The content is in another file starting with `$R`, which this sample does not have. `kim` is the name of a folder, not of the person who discarded the file. On a real Windows this record is in the folder `$Recycle.Bin\\<SID>\\`, which tells **whose account** the bin belongs to. An account is not a person. This sample only has the record, in the top folder."
+- id: times
+  type: table
+  src: u12.times
+  title: {ko: "같은 파일에 적힌 두 가지 만든 시각 (UTC)", en: "Two creation times written for the same file (UTC)"}
+  does: {ko: "MFT 레코드에는 시각이 두 벌 있습니다. 두 값이 크게 다른 줄을 찾으세요.", en: "An MFT record holds two sets of times. Find the row where they differ a lot."}
+  cols:
+  - {key: name, ko: "파일", en: "File", mono: true}
+  - {key: si, ko: "$SI (프로그램이 바꿀 수 있음)", en: "$SI (programs can change it)", mono: true}
+  - {key: fn, ko: "$FN (이름을 적을 때 기록)", en: "$FN (set when the name is written)", mono: true}
+- id: sifn
+  type: text
+  body:
+    ko: "**$SI**($STANDARD_INFORMATION)는 탐색기에 보이는 시각이고, 프로그램이 바꿀 수 있습니다. **$FN**($FILE_NAME)은 파일의 이름을 적을 때 함께 적히는 시각입니다. INVOICE.PDF는 $SI가 {{u12.invoice.si}}, $FN이 {{u12.invoice.fn}}입니다. 이 볼륨에 이름이 적힌 때보다 만든 시각이 훨씬 앞섭니다. **조사할 단서**이지, 조작의 증명은 아닙니다."
+    en: "**$SI** ($STANDARD_INFORMATION) is the time shown in Explorer, and programs can change it. **$FN** ($FILE_NAME) is written together with the name of the file. INVOICE.PDF has {{u12.invoice.si}} in $SI and {{u12.invoice.fn}} in $FN: a creation time long before its name was written on this volume. That is **a lead to follow**, not proof of manipulation."
+- id: run
+  type: more
+  title: {ko: "더 알아보기: 실행을 알 수 있는 기록과, 이 표본에 없는 것", en: "More: records about running, and what this sample does not have"}
+  body:
+    ko: |
+      프로그램의 실행은 다른 기록에서 찾습니다.
+
+      - **Prefetch**: 프로그램이 실행될 때 Windows가 만드는 기록. 실행 횟수와 마지막 실행 시각이 있습니다. 꺼져 있는 PC도 있습니다.
+      - **이벤트 로그(EVTX)**: 설정에 따라 프로세스 생성, 로그온 같은 일을 적습니다.
+      - **레지스트리**: 자동 실행 항목, 연결했던 USB 같은 설정과 흔적이 있습니다.
+      - **바로가기(LNK)**: 연 파일의 위치와 크기가 남습니다.
+
+      **이 표본에는 네 가지가 모두 없습니다.** 없다고 해서 실행하지 않았다는 뜻도 아닙니다. 직접 보고 싶으면 Windows 화면의 ‘공개 실데이터 샘플’에서 따로 받을 수 있습니다. 받지 않아도 이 단원을 끝낼 수 있습니다.
+    en: |
+      Look for the running of programs in other records.
+
+      - **Prefetch**: written by Windows when a program runs, with the number of runs and the last run times. It is switched off on some PCs.
+      - **Event logs (EVTX)**: depending on the settings they note process creation, logons and more.
+      - **Registry**: autostart entries, USB devices that were connected, and other settings and traces.
+      - **Shortcuts (LNK)**: location and size of files that were opened.
+
+      **This sample has none of the four.** That does not mean that nothing was run. If you want to see them, get them separately under “Real public samples” on the Windows screen. The unit can be finished without them.
+tools:
+- {route: /pro/windows, ko: "Windows 포렌식", en: "Windows", does: {ko: "‘Windows 아티팩트 분석’을 누르면 휴지통과 시각을 한 번에 읽습니다. ‘휴지통 $I’와 ‘시각 조작’을 열어 위의 값과 견주세요.", en: "“Analyze Windows artifacts” reads the recycle bin and the times in one go. Open “Recycle Bin $I” and “Timestomping” and compare with the values above."}}
+lab: lab-windows-user
+practice: {job: artifacts, ko: "훈련 이미지에서 분석을 끝내면 직접 실습으로 기록됩니다.", en: "Finishing the analysis of the training image counts as hands-on practice."}
+compare:
+- {ko: "문서가 있었나", en: "Was the document there?", seen: {ko: "있었음. 원래 경로와 크기가 $I에 적혀 있음", en: "Yes. Its path and size are in the $I record"}, ok: true}
+- {ko: "언제 버렸나", en: "When was it discarded?", seen: {ko: "{{u12.bin_when}} (UTC), 그 PC의 시계 기준", en: "{{u12.bin_when}} (UTC), by the clock of that PC"}, ok: true}
+- {ko: "누가 버렸나, 무엇을 실행했나", en: "Who did it, and what was run?", seen: {ko: "이 표본에 없음. 계정은 폴더의 SID에서, 사람과 실행은 로그온이나 Prefetch 같은 다른 기록에서 찾음", en: "Not in this sample. The account comes from the SID of the folder; person and running from other records such as logons or Prefetch"}, ok: false}
+mistake:
+  wrong: {ko: "“만든 시각이 2018년이니 이 파일은 2018년부터 이 PC에 있었다.”", en: "“It was created in 2018, so the file has been on this PC since 2018.”"}
+  right: {ko: "$SI의 시각은 복사하거나 압축을 풀 때 옛 값으로 맞춰지기도 하고, 일부러 바꿀 수도 있습니다. 이 볼륨에 이름이 적힌 시각($FN)은 2025년입니다. 두 값을 함께 적고, 까닭은 따로 확인합니다.", en: "The times in $SI may be set to older values when files are copied or unpacked, and can be changed on purpose. The name was written on this volume in 2025 ($FN). Note both values and look for the reason separately."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: multi
+    q: {ko: "휴지통의 $I 기록에서 직접 읽은 것을 모두 고르세요.", en: "Choose everything that was read directly in the $I record."}
+    options:
+    - {id: k1, ko: "버린 문서의 원래 경로가 {{u12.bin_path}}이다", en: "The original path of the discarded document is {{u12.bin_path}}"}
+    - {id: k2, ko: "kim이라는 사람이 문서를 버렸다", en: "A person called kim discarded the document"}
+    - {id: k3, ko: "문서를 {{u12.bin_when}} (UTC)에 버렸다고 적혀 있다", en: "It says that the document was discarded at {{u12.bin_when}} (UTC)"}
+    - {id: k4, ko: "버리기 직전에 문서를 열어 봤다", en: "The document was opened right before that"}
+    answer: [k1, k3]
+    look: {ko: "‘휴지통의 $I 기록’에서 칸을 하나씩 눌러 보세요. 사람과 열람을 적은 칸이 있나요?", en: "Press the fields of the $I record one by one. Is there one for a person, or for opening?"}
+    mark: {block: bin, field: path}
+    explain: {ko: "경로, 크기, 버린 시각은 기록에 있습니다. kim은 경로에 든 폴더 이름입니다. 그 계정으로 누가 앉아 있었는지, 문서를 열었는지는 적혀 있지 않습니다.", en: "Path, size and time are in the record. kim is a folder name in the path. Who sat at that account, or whether the document was opened, is not recorded."}
+  - id: a2
+    type: multi
+    q: {ko: "INVOICE.PDF의 두 시각 표에서 직접 읽은 것을 모두 고르세요.", en: "Choose everything that was read directly in the table of times for INVOICE.PDF."}
+    options:
+    - {id: k1, ko: "누군가 시각을 일부러 바꿨다", en: "Somebody changed the time on purpose"}
+    - {id: k2, ko: "$SI의 만든 시각은 {{u12.invoice.si}}이다", en: "The creation time in $SI is {{u12.invoice.si}}"}
+    - {id: k3, ko: "이 파일은 2018년에 이 볼륨에 저장됐다", en: "The file was stored on this volume in 2018"}
+    - {id: k4, ko: "$FN의 만든 시각은 {{u12.invoice.fn}}이다", en: "The creation time in $FN is {{u12.invoice.fn}}"}
+    answer: [k2, k4]
+    look: {ko: "‘같은 파일에 적힌 두 가지 만든 시각’의 INVOICE.PDF 줄에서 읽은 값과, 그 값에서 짐작한 것을 나눠 보세요.", en: "In the row of INVOICE.PDF, separate the values you read from what you infer."}
+    mark: {block: times, field: INVOICE.PDF}
+    explain: {ko: "두 시각은 읽은 값입니다. 일부러 바꿨다는 것과 2018년에 저장됐다는 것은 해석이고, 서로 어긋나기까지 합니다.", en: "The two times were read. That somebody changed it, and that it was stored in 2018, are interpretations, and they even contradict each other."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "같은 PC에 sdelete64.zip을 내려받은 기록이 있습니다. ‘지우개 프로그램을 실행했다’고 적어도 될까요?", en: "The same PC has a record of downloading sdelete64.zip. May you write that the wiping tool was run?"}
+    options:
+    - {id: k1, ko: "된다. 받았다면 쓴 것이다", en: "Yes. Whoever downloads it uses it"}
+    - {id: k2, ko: "안 된다. 받은 기록이 있을 뿐이다. 실행은 Prefetch나 이벤트 로그 같은 기록에서 확인해야 한다", en: "No. There is only the download. Running has to be confirmed in records such as Prefetch or the event log"}
+    - {id: k3, ko: "안 된다. zip은 실행할 수 없으니 아무 의미가 없는 기록이다", en: "No. A zip cannot be run, so the record means nothing"}
+    - {id: k4, ko: "된다. 문서를 버린 시각과 가깝다", en: "Yes. It is close to the time when the document was discarded"}
+    answer: k2
+    look: {ko: "‘더 알아보기: 실행을 알 수 있는 기록’을 펴서 이 표본에 무엇이 없는지 확인하세요.", en: "Open “More: records about running” and check what this sample does not have."}
+    mark: {block: run}
+    explain: {ko: "받은 것과 실행한 것은 다른 일이고 다른 곳에 남습니다. 시각이 가깝다는 것은 더 찾아볼 까닭이 될 뿐입니다.", en: "Downloading and running are different actions and are recorded in different places. Being close in time is only a reason to look further."}
+  - id: b2
+    type: choice
+    q: {ko: "INVOICE.PDF의 $SI가 $FN보다 7년 앞섭니다. 보고서에 어떻게 적어야 할까요?", en: "In INVOICE.PDF $SI is seven years earlier than $FN. What belongs in the report?"}
+    options:
+    - {id: k1, ko: "두 값을 적고, 시각이 맞지 않으며 까닭은 확인되지 않았다고 쓴다", en: "Both values, that they do not agree, and that the reason is not confirmed"}
+    - {id: k2, ko: "사용자가 시각을 조작했다고 쓴다", en: "That the user manipulated the time"}
+    - {id: k3, ko: "$FN은 믿을 수 없으니 $SI만 쓴다", en: "Only $SI, because $FN cannot be trusted"}
+    - {id: k4, ko: "시각이 이상한 파일이므로 보고서에서 뺀다", en: "Nothing, because the times of this file are odd"}
+    answer: k1
+    look: {ko: "‘흔한 실수’에서 $SI가 옛 값이 되는 경우가 몇 가지인지 세어 보세요.", en: "Count under “A common mistake” in how many ways $SI can get an older value."}
+    mark: {block: mistake}
+    explain: {ko: "복사, 압축 풀기, 일부러 바꾸기가 모두 같은 모습을 남길 수 있습니다. 읽은 값과 가능한 까닭을 나눠 적어야 다른 사람이 이어서 확인할 수 있습니다.", en: "Copying, unpacking and deliberate changes can all leave the same picture. Keep the values and the possible reasons apart, so that others can go on checking."}
+say: {ko: "이 표본에서 말할 수 있는 것 하나와, 그것을 넘어서는 말 하나를 적어 보세요.", en: "Write one thing this sample tells, and one statement that would go beyond it."}
+bridge:
+  learned: {ko: "파일이 있었고 버려진 것은 읽었고, 누가 했는지와 실행은 읽지 못했습니다.", en: "You read that a file existed and was discarded, but not who did it or what was run."}
+  next: {ko: "Linux 서버의 로그는 로그인과 권한에 대해 어디까지 말해 줄까요?", en: "How much do the logs of a Linux server tell about logins and privileges?"}
+links: [c-timestamps, f09-windows]
+sources:
+- {title: "Microsoft: SetFileTime function", url: "https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfiletime", says: {ko: "프로그램이 파일의 만든 시각과 수정 시각을 정할 수 있다", en: "A program can set the creation and modification time of a file"}}
+- {title: "libyal: Windows Recycle.Bin file formats", url: "https://github.com/libyal/dtformats/blob/main/documentation/Windows%20Recycle.Bin%20file%20formats.asciidoc", says: {ko: "$I 기록의 칸과, 사용자마다 $Recycle.Bin\\SID 폴더에 저장되는 것(공식 문서가 아니라 공개 분석 자료)", en: "The fields of a $I record, and that they are kept per user in $Recycle.Bin\\SID (public research, not vendor documentation)"}}

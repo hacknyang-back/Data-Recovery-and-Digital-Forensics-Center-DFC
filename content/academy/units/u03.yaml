@@ -1,0 +1,128 @@
+id: u03
+rev: 1
+question: {ko: "LBA {{u03.part_lba|n}}은 이미지에서 몇 바이트 떨어진 곳인가?", en: "How many bytes into the image is LBA {{u03.part_lba|n}}?"}
+task: {ko: "섹터 번호에 섹터 크기를 곱해 바이트 위치를 구하고 Hex에서 확인합니다.", en: "Multiply the sector number by the sector size, then check the position in hex."}
+outcome: {ko: "섹터 번호만 보고 이미지의 그 자리를 찾아갈 수 있습니다.", en: "Given a sector number you can go to that place in an image."}
+why:
+  ko: 도구와 기록은 위치를 섹터 번호로 알려 줍니다. Hex에서 그 자리를 직접 보려면 처음부터 몇 바이트 떨어져 있는지로 바꿔야 합니다.
+  en: Tools and records give positions as sector numbers. To see the place in hex yourself you turn it into a distance in bytes from the start.
+predict:
+  q: {ko: "첫 섹터의 번호가 0일 때, 2번 섹터 앞에는 섹터가 몇 개 있을까요?", en: "The first sector has the number 0. How many sectors come before sector 2?"}
+  options:
+  - {id: p1, ko: "1개", en: "One"}
+  - {id: p2, ko: "2개", en: "Two"}
+  - {id: p3, ko: "3개", en: "Three"}
+observe:
+- id: lba
+  type: text
+  body:
+    ko: |
+      저장장치는 **섹터(sector)** 단위로 읽고 씁니다. 섹터마다 0부터 번호를 붙인 것이 **LBA(Logical Block Addressing)**입니다. 번호가 0부터이므로 LBA의 숫자는 그 앞에 있는 섹터의 수와 같습니다.
+
+      **바이트 위치 = LBA × 논리 섹터 크기**
+    en: |
+      A storage device reads and writes in **sectors**. Numbering the sectors from 0 is called **LBA (Logical Block Addressing)**. Because the numbers start at 0, an LBA equals the number of sectors before it.
+
+      **Byte position = LBA × logical sector size**
+- id: calc
+  type: address
+  src: u03.spots
+  start: 3
+  names:
+  - {ko: "이미지의 처음. 파티션 표는 446번째 바이트부터", en: "Start of the image; the partition table begins at byte 446"}
+  - {ko: "비어 있음", en: "empty"}
+  - {ko: "파티션 바로 앞", en: "right before the partition"}
+  - {ko: "파티션의 시작", en: "start of the partition"}
+  - {ko: "루트 디렉터리", en: "root directory"}
+  - {ko: "폴더 WORK의 내용", en: "content of the folder WORK"}
+  title: {ko: "LBA를 바이트 위치로", en: "From LBA to byte position"}
+  does: {ko: "LBA를 고르면 바이트 위치를 계산하고, 그 자리에서 읽은 첫 32바이트를 보여 줍니다. 비어 있지 않은 자리가 어디인지 보세요.", en: "Choose an LBA to compute its position and see the first 32 bytes read there. See which places are not empty."}
+- id: boot
+  type: hex
+  src: u03.boot
+  title: {ko: "LBA {{u03.part_lba|n}}의 부트 섹터 첫 64바이트", en: "The first 64 bytes of the boot sector at LBA {{u03.part_lba|n}}"}
+  does: {ko: "‘섹터당 바이트’를 누르고 두 바이트를 보세요. {{u03.boot.bps}}이 어떻게 적혀 있나요?", en: "Press “Bytes per sector” and look at its two bytes. How is {{u03.boot.bps}} written?"}
+  focus: bps
+  note:
+    ko: "이미지 파일에는 장치의 섹터 크기가 따로 적혀 있지 않습니다. 512라고 보고 계산한 자리에 부트 섹터가 있었고, 그 안에도 512라고 적혀 있어 맞는 것을 확인했습니다. `00 02`는 낮은 자리 바이트를 먼저 적는 **리틀엔디언(little-endian)**입니다. 뒤집으면 0x0200, 십진수로 512입니다."
+    en: "An image file does not say what sector size the device had. A boot sector was found where 512 puts it, and it says 512 itself, which confirms the assumption. `00 02` is **little-endian**: the low byte comes first. Turned around it is 0x0200, or 512."
+- id: kinds
+  type: more
+  title: {ko: "더 알아보기: 섹터 크기와 클러스터, 저장장치의 종류", en: "More: sector sizes, clusters and kinds of devices"}
+  body:
+    ko: |
+      - **비트와 바이트**: 8비트가 1바이트입니다. 1바이트는 16진수 두 자리(00~FF)로 적습니다.
+      - **논리 섹터 크기**: 장치가 운영체제에 알려 주는 단위입니다. 512바이트가 많고, 4Kn 장치는 4,096바이트입니다. 512e 장치는 안에서는 4,096바이트로 쓰면서 512바이트로 알려 줍니다. LBA 2,048은 4Kn 장치라면 8,388,608바이트 자리입니다(계산 예제이고, 이 표본의 값이 아닙니다).
+      - **클러스터(cluster)**: 파일시스템이 섹터 여러 개를 묶어 파일에 나눠 주는 단위입니다. 이 표본은 섹터 {{u03.boot.spc}}개입니다. 클러스터 번호는 LBA가 아닙니다.
+      - **HDD, SSD, USB 메모리, SD 카드**: 안에서 저장하는 방식은 다르지만, 밖에서는 모두 LBA로 읽습니다. SSD와 플래시 메모리는 같은 LBA의 내용을 안에서 다른 자리로 옮겨 쓰기도 합니다.
+    en: |
+      - **Bits and bytes**: 8 bits are one byte, written as two hexadecimal digits (00 to FF).
+      - **Logical sector size**: the unit the device reports to the operating system. 512 bytes is common; 4Kn devices use 4,096. 512e devices store 4,096 bytes internally but report 512. On a 4Kn device LBA 2,048 would be at byte 8,388,608 (an example of the calculation, not a value of this sample).
+      - **Cluster**: the unit in which a file system hands out space, a group of sectors. In this sample it is {{u03.boot.spc}} sectors. A cluster number is not an LBA.
+      - **HDD, SSD, USB stick, SD card**: they store data differently inside, but all are read by LBA. SSDs and flash memory may move the content of an LBA to another place internally.
+tools:
+- {route: /pro/hex, ko: "Hex·섹터 뷰어", en: "Hex & Sector viewer", does: {ko: "이미지의 바이트를 섹터마다 보여 줍니다. 이동 칸에 `lba{{u03.part_lba}}`이라고 적고(숫자만 적으면 바이트 위치로 갑니다) EB 3C 90이 보이는지 확인하세요.", en: "Shows the bytes of the image sector by sector. Type `lba{{u03.part_lba}}` in the go-to field (a plain number is taken as a byte position) and check that you see EB 3C 90."}}
+lab: lab-insider-usb
+compare:
+- {ko: "LBA {{u03.part_lba|n}} × 512", en: "LBA {{u03.part_lba|n}} × 512", seen: {ko: "{{u03.part_offset|n}}바이트. 그 자리에서 부트 섹터의 첫 바이트 {{u03.boot.jump}}을 읽음", en: "{{u03.part_offset|n}} bytes. The first bytes of a boot sector, {{u03.boot.jump}}, were read there"}, ok: true}
+- {ko: "섹터 크기 512라는 가정", en: "Assuming 512-byte sectors", seen: {ko: "부트 섹터에 적힌 값도 {{u03.boot.bps}}", en: "The boot sector says {{u03.boot.bps}} too"}, ok: true}
+mistake:
+  wrong: {ko: "“LBA 1은 첫 번째 섹터이니 0바이트 자리다.”", en: "“LBA 1 is the first sector, so it is at byte 0.”"}
+  right: {ko: "첫 번째 섹터는 LBA 0입니다. LBA 1은 두 번째 섹터이고 512바이트 자리에서 시작합니다.", en: "The first sector is LBA 0. LBA 1 is the second one and starts at byte 512."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    material: {block: bootq, src: u03.boot, title: {ko: "이 이미지의 부트 섹터", en: "The boot sector of this image"}}
+    q: {ko: "같은 USB 이미지에서 폴더 WORK의 내용은 LBA {{u03.work_lba|n}}에 있습니다. 섹터 크기를 부트 섹터에서 읽고, 이미지의 처음부터 몇 바이트 떨어져 있는지 계산하세요.", en: "In the same image the content of the folder WORK is at LBA {{u03.work_lba|n}}. Read the sector size in the boot sector and compute how many bytes from the start of the image it is."}
+    fields:
+    - {id: size, ko: "논리 섹터 크기", en: "Logical sector size", unit: {ko: "바이트", en: bytes}, answer: "{{u03.boot.bps}}", traps: [{value: 2, say: {ko: "`00 02`를 앞에서부터 읽었습니다. 낮은 자리 바이트가 먼저이니 뒤집어 0x0200으로 읽으세요.", en: "You read `00 02` from the front. The low byte comes first: turn it around to 0x0200."}}]}
+    - {id: at, ko: "바이트 위치", en: "Byte position", unit: {ko: "바이트", en: bytes}, answer: "{{u03.work_offset}}", traps: [{value: "{{u03.work_lba}}", say: {ko: "그 값은 섹터 번호입니다. 섹터 크기를 곱하세요.", en: "That is the sector number. Multiply it by the sector size."}}, {value: "{{u03.part_offset}}", say: {ko: "그 값은 LBA {{u03.part_lba|n}}의 자리입니다. 이번 LBA는 {{u03.work_lba|n}}입니다.", en: "That is the position of LBA {{u03.part_lba|n}}. This one is {{u03.work_lba|n}}."}}, {value: "{{u03.work_before}}", say: {ko: "섹터 하나만큼 앞입니다. LBA는 0부터 세므로 1을 빼지 않습니다.", en: "One sector too early. LBAs count from 0, so do not subtract 1."}}]}
+    look: {ko: "‘LBA를 바이트 위치로’에서 LBA {{u03.part_lba|n}}을 고르고, 곱한 두 수가 무엇인지 다시 보세요.", en: "Choose LBA {{u03.part_lba|n}} under “From LBA to byte position” and look at the two numbers that are multiplied."}
+    mark: {block: bootq, field: bps}
+    explain: {ko: "{{u03.work_lba|n}} × {{u03.boot.bps}} = {{u03.work_offset|n}}바이트입니다.", en: "{{u03.work_lba|n}} × {{u03.boot.bps}} = {{u03.work_offset|n}} bytes."}
+  - id: a2
+    type: numbers
+    material: {block: bootq, src: u03.gpt_boot, title: {ko: "다른 이미지(FAT32)의 부트 섹터", en: "The boot sector of another image (FAT32)"}}
+    q: {ko: "다른 이미지입니다. FAT 표는 LBA {{u03.gpt_fat_lba|n}}에서 시작합니다. 섹터 크기를 부트 섹터에서 읽고, FAT 표의 바이트 위치를 계산하세요.", en: "Another image. Its FAT table starts at LBA {{u03.gpt_fat_lba|n}}. Read the sector size in the boot sector and compute the byte position of the table."}
+    fields:
+    - {id: size, ko: "논리 섹터 크기", en: "Logical sector size", unit: {ko: "바이트", en: bytes}, answer: "{{u03.gpt_boot.bps}}", traps: [{value: 2, say: {ko: "낮은 자리 바이트가 먼저입니다. 뒤집어 0x0200으로 읽으세요.", en: "The low byte comes first: turn it around to 0x0200."}}]}
+    - {id: at, ko: "바이트 위치", en: "Byte position", unit: {ko: "바이트", en: bytes}, answer: "{{u03.gpt_fat_offset}}", traps: [{value: "{{u03.gpt_fat_lba}}", say: {ko: "그 값은 섹터 번호입니다. 섹터 크기를 곱하세요.", en: "That is the sector number. Multiply it by the sector size."}}, {value: "{{u03.part_offset}}", say: {ko: "그 값은 LBA {{u03.part_lba|n}}의 자리입니다. FAT 표는 그보다 뒤입니다.", en: "That is the position of LBA {{u03.part_lba|n}}. The table comes after it."}}]}
+    look: {ko: "‘섹터당 바이트’ 칸을 먼저 읽고, LBA {{u03.gpt_fat_lba|n}}에 곱하세요.", en: "Read “Bytes per sector” first, then multiply it by LBA {{u03.gpt_fat_lba|n}}."}
+    mark: {block: bootq, field: bps}
+    explain: {ko: "{{u03.gpt_fat_lba|n}} × {{u03.gpt_boot.bps}} = {{u03.gpt_fat_offset|n}}바이트입니다.", en: "{{u03.gpt_fat_lba|n}} × {{u03.gpt_boot.bps}} = {{u03.gpt_fat_offset|n}} bytes."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "사본의 해시가 받을 때 적은 값과 같았습니다. 그 사본의 {{u03.part_offset|n}}바이트 자리에서 {{u03.boot.jump}}을 읽었습니다. 말할 수 있는 것은 무엇인가요?", en: "The hash of the copy equals the value from receipt. At byte {{u03.part_offset|n}} of that copy you read {{u03.boot.jump}}. What can you say?"}
+    options:
+    - {id: k1, ko: "USB를 받기 전에도 이 값이었다", en: "It was this value before the stick was received too"}
+    - {id: k2, ko: "이 값을 쓴 사람은 의뢰인이다", en: "The client wrote this value"}
+    - {id: k3, ko: "받은 자료의 같은 자리에도 같은 바이트가 있다", en: "What was received has the same bytes at the same place"}
+    - {id: k4, ko: "이 자리만 같고, 다른 자리는 다를 수 있다", en: "Only this place is the same; others may differ"}
+    answer: k3
+    look: {ko: "02단원을 떠올려 보세요. 해시가 같다는 것은 내용의 일부가 같다는 뜻인가요, 전부가 같다는 뜻인가요?", en: "Think back to unit 02. Does an equal hash mean that part of the content is the same, or all of it?"}
+    mark: {block: calc}
+    explain: {ko: "해시는 내용 전체로 계산합니다. 값이 같으면 모든 자리의 바이트가 같습니다. 받기 전의 일과 쓴 사람은 해시로 알 수 없습니다.", en: "The hash is computed from the whole content. If it matches, the bytes at every place are the same. What happened before receipt, and who wrote it, the hash does not tell."}
+  - id: b2
+    type: choice
+    q: {ko: "이번에는 사본의 해시가 받을 때 적은 값과 다릅니다. 사본의 {{u03.gpt_fat_offset|n}}바이트 자리에서 읽은 값을 받은 자료의 값이라고 말할 수 있나요?", en: "This time the hash of the copy differs from the value from receipt. Can you say that the value read at byte {{u03.gpt_fat_offset|n}} of the copy is that of what was received?"}
+    options:
+    - {id: k1, ko: "없다. 어디가 다른지 확인하기 전에는 이 자리도 다를 수 있다", en: "No. Until you know where they differ, this place may differ too"}
+    - {id: k2, ko: "있다. 해시가 달라도 자리는 같다", en: "Yes. The position is the same even if the hash is not"}
+    - {id: k3, ko: "있다. 1비트쯤 다른 것은 상관없다", en: "Yes. A bit or so does not matter"}
+    - {id: k4, ko: "없다. 해시가 다르면 모든 바이트가 다르다", en: "No. If the hash differs, every byte differs"}
+    answer: k1
+    look: {ko: "1비트만 다른 사본을 떠올려 보세요. 다른 자리가 어디인지 해시가 알려 주었나요?", en: "Think of the copy with one bit changed. Did the hash tell where the difference was?"}
+    mark: {block: calc}
+    explain: {ko: "해시가 다르면 어딘가 다르다는 것만 압니다. 그 자리가 어디인지 모르니, 받은 자료와 그 자리를 직접 견주거나 사본을 다시 만들어야 합니다.", en: "A different hash only says that something differs. Since you do not know where, compare that place with what was received or make the copy again."}
+say: {ko: "LBA에서 바이트 위치를 구하는 방법과, 섹터 크기를 어디에서 확인했는지 적어 보세요.", en: "Write how you get from an LBA to a byte position, and where you confirmed the sector size."}
+bridge:
+  learned: {ko: "섹터 번호로 바이트 위치를 계산하고, 그 자리의 바이트를 읽었습니다.", en: "You turned a sector number into a byte position and read the bytes there."}
+  next: {ko: "다음은 그 자리가 왜 {{u03.part_lba|n}}인지, 파티션 표에서 확인합니다.", en: "Next, see in the partition table why that place is {{u03.part_lba|n}}."}
+links: [c-storage-basics, f07-hex]
+sources:
+- {title: "Microsoft: Advanced format (4K) disk compatibility", url: "https://learn.microsoft.com/en-us/windows/win32/w8cookbook/advanced-format--4k--disk-compatibility-update", says: {ko: "512n, 512e, 4Kn 장치가 알리는 섹터 크기", en: "The sector sizes that 512n, 512e and 4Kn devices report"}}
+- {title: "Microsoft: FAT32 File System Specification 1.03", url: "https://download.microsoft.com/download/1/6/1/161ba512-40e2-4cc9-843a-923143f3456c/fatgen103.doc", says: {ko: "부트 섹터의 11번째 바이트에 섹터당 바이트 수(512, 1024, 2048, 4096)", en: "Bytes per sector at offset 11 of the boot sector (512, 1024, 2048 or 4096)"}}

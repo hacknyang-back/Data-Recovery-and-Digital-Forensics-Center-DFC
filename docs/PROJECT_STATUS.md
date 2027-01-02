@@ -1,6 +1,8 @@
-# Project status — 2026-12-27 (v0.6.0)
+# Project status — 2027-01-01 (v0.7.0)
 
-v0.6.0은 파티션 찾기와 카빙을 더 빠르고 정확하게 다시 만들고 화면의 메모리를 줄인 판입니다([이야기와 숫자](PERFORMANCE_v0.6.0.md)). 나머지 상태는 0.5.2와 같습니다. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
+v0.7.0은 18단원 과정 ‘루페 아카데미’를 더하고 틀린 교육 내용을 고친 판입니다([이야기](LESSONS_v0.7.0.md), [설계표](ACADEMY_MATRIX.md)). Windows에서는 파티션별 추출, 복구 중단과 출력 보호, 블록 지도, 목록과 미리보기, 교육 기록 보호를 개선했습니다. [실측 범위와 한계](windows/VERIFICATION.md)를 확인하세요. 바뀐 것은 [CHANGELOG](../CHANGELOG.md)에 있습니다.
+
+장시간 조사에서 사건 요약과 개별 작업을 분리하고, 결과 변경에 맞춰 보고서용 요약을 갱신합니다. 감사 이력 전체를 JSON으로 내보낼 수 있습니다. 합성 작업 3,000건 대조와 두 번의 동일 프로세스 검증을 수행했습니다. 최종 719회 시험에서 첫 구간과 끝 구간의 복구 중앙값은 109ms였습니다. 1차 시험에서 관찰한 복구 속도 편차, 전체 보고서 메모리와 독립 Linux 환경 검증은 남아 있습니다.
 
 Legend: **계획** planned · **구현** implemented · **검증** verified with real engine + lab data (automated test) ·
 **시뮬레이션** educational simulation · **제한** limitation.
@@ -39,14 +41,15 @@ Legend: **계획** planned · **구현** implemented · **검증** verified with
 | HackNyang Shared Foundation 1.3.0: tokens + DFC brand slots, four looks (Classic, Ember, Arena, One screen) × light/dark | 구현 (tokens and look style sheets; HSF shell not adopted; 25 screens × 8 modes in Chromium by the automated test, contrast calculated; the main screens seen by eye in Edge in all eight modes and at phone width) |
 | Honest status in GUI (검증/구현/시뮬레이션 chips from `frontend/src/areas.ts`) | 구현 |
 
-## 6 education centers
+## 7 education centers
 | Center | Status | Notes |
 |---|---|---|
+| Loupe Academy | 구현 | 18 units in Korean and English, two checks each (unit 18: three and a report), promotions after 03, 08 and 15, a badge at the end; locks for lessons only. Values shown are read from the lab samples and compared again by a test. The whole course was clicked through by a program in both languages, desktop and phone width. **Never tried with a learner.** |
 | Learning | 구현 | Every lesson opens in the browser test. Concept map (prereq graph, read state), lesson layout with real bytes + misconceptions, glossary. Needs NTFS/ext4/memory depth. |
 | Easy | 검증 | All 3 wizards end with the original files (graded against the manifest); the photo wizard is also clicked through in a browser. Loupe as guide (mood follows the job), same real jobs, expert-screen link; bad-sector simulation only in training cases. |
 | Visual Lab | 시뮬레이션 + 검증 | FAT create/delete/overwrite/fragment/TRIM with synced map/FAT/dirent hex, rewind, export → real image (TSK grade matches, tested). Live challenges (make an A, a C and a no-overwrite B). Hash avalanche (real SHA-256). ddrescue phases. Missing: NTFS/ext4/GPT/carving/memory/packet sims, real-image structure mode beyond Hex. |
-| Practice | 검증 | 5 tasks: understand → practise in the real screens → manifest grading → **self-explanation** graded by keyword rubric and saved as a case finding (tested). |
-| Investigation | 검증 | The scenario can be solved from the evidence alone (test). Case board: briefing, evidence board linked to real evidence, citation chips per question. 1 scenario. Accepted answers no longer exposed by the content API (tested). |
+| Practice | 검증 | 8 tasks (FAT16, FAT32, NTFS, ext4): understand → practise in the real screens → manifest grading → **self-explanation** graded by keyword rubric and saved as a case finding (tested). |
+| Investigation | 검증 | The scenario can be solved from the evidence alone (test). Case board: briefing, evidence board linked to real evidence, citation chips per question. 3 scenarios, each solved from what the screens show. Accepted answers no longer exposed by the content API (tested). |
 | Assessment | 구현 | Grading of every item is tested; no engine is involved. 10 items, competency radar, weakness-based review. |
 
 ## v0.3.1 (2026-12-22): fixed and still open
@@ -85,12 +88,20 @@ Full test run: fresh Ubuntu 24.04 and 22.04 (GitHub Actions, on every pull reque
 `docs/windows/VERIFICATION.md`). A data folder made by the published v0.4.0 program opens as it was. What was checked by hand and what was
 NOT RUN: `docs/TO_VERIFY.md`. A version tag can only be pushed with a test entry and a review entry in `memory/LOG.md` (`git gate`).
 
+## v0.7.0 (2026-12-31): Loupe Academy
+Course engine and lessons: `backend/dfc/academy.py`, `observe.py`, `observe_more.py`, `content/academy/`; rules for lessons and for other
+products: `docs/ACADEMY_CONTRACT.md`. What was wrong in the teaching texts and how it was found: `docs/LESSONS_v0.7.0.md`. Sizes and times with
+18 and 100 units: `docs/PERFORMANCE_v0.7.0.md`. For teachers: `docs/academy/`. ext4 lab images are built with named features and get the suffix `-v2`.
+The expanded review now fits within 3.5 screens for all 18 units in both languages in the local Chromium test
+(Classic, 1440×900, default questions). [Local PR #7 measurements](TEST_REPORT.md#pr-7-로컬-재검증) include the report fields and the earlier results.
+
 Still open:
-- Two NTFS partitions in one image: a file with the same name and MFT number in the second one gets the first one's extracted copy.
+- Course: no observation with learners yet; the memory part reads records only (no small sample); `$R` files of the recycle bin are not in the sample.
+- Check older derived evidence against the recorded partition before reusing it. New copies include the offset in their name and custody history.
 - Education grading: grading and answer handling stay as they are (user decision 2026-12-22, current policy kept).
 - A cut-off PCAP fails the whole network analysis (the reason is shown).
 - Firefox downloads are not parsed.
-- Insider scenario asks for a deletion time that FAT does not store; a few ko/en mix-ups; some buttons fail silently.
+- A few ko/en mix-ups; some buttons fail silently.
 - User-level TestDisk cannot read E01 (built without libewf); the reason is now shown.
 - HSF shell (Ember floating rail) not adopted; first-load requests grew 17 → 19 (cause not found).
 
@@ -99,9 +110,8 @@ Not verified: physical devices (never touched), images ≥ 10 GB of real data, F
 ## Next (priority order)
 `docs/ROADMAP.md` is the same plan for readers.
 1. Test with real hardware: a disposable disk behind a write blocker, a failing disk, an unplugged USB source, real LVM/LUKS/RAID.
-2. Education content for the new areas: concepts (NTFS MFT/$SI-$FN, ext4 extents, EVTX logons, journal, memory),
-   practice tasks + an investigation scenario on lab-linux-server / lab-windows-user, Visual Lab sims (NTFS MFT,
-   ext4 inode/extent, GPT, carving).
+2. Watch a beginner work through the course (`docs/academy/OBSERVATION.md`), fix what stops them, only then add units. Visual Lab sims
+   (NTFS MFT, ext4 inode/extent, GPT, carving).
 3. Hash sets + YARA scan job; content keyword index; Hex bookmarks; case tags.
 4. Linux memory (needs ISF symbols); Plaso/bulk_extractor once installed by an admin; real browser DB samples.
 5. The Windows tests in CI; ≥10 GB images with real data (a mostly empty 12 GB image works, see TEST_REPORT).

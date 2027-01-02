@@ -25,7 +25,32 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, case_id INTEGER NOT NU
   type TEXT, description TEXT, evidence_id INTEGER, ref TEXT, tags TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS progress(id INTEGER PRIMARY KEY, item TEXT NOT NULL, kind TEXT, score REAL,
   max_score REAL, detail TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS academy_checks(who TEXT NOT NULL, course TEXT NOT NULL, unit TEXT NOT NULL, item TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, reveals INTEGER NOT NULL DEFAULT 0, passed REAL, variant TEXT, rev INTEGER, PRIMARY KEY(who, course, unit, item));
+CREATE TABLE IF NOT EXISTS academy_done(who TEXT NOT NULL, course TEXT NOT NULL, item TEXT NOT NULL, rev INTEGER, ts REAL NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(who, course, item));
+CREATE TABLE IF NOT EXISTS academy_place(who TEXT NOT NULL, course TEXT NOT NULL, unit TEXT NOT NULL, data TEXT NOT NULL, ts REAL NOT NULL,
+  PRIMARY KEY(who, course, unit));
 CREATE INDEX IF NOT EXISTS ix_events_case ON events(case_id, ts);
+CREATE INDEX IF NOT EXISTS ix_jobs_case ON jobs(case_id, id);
+CREATE INDEX IF NOT EXISTS ix_jobs_results ON jobs(case_id, id) WHERE result IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_jobs_hash ON jobs(case_id, id) WHERE kind='hash_evidence';
+CREATE INDEX IF NOT EXISTS ix_jobs_pending ON jobs(case_id, kind) WHERE status IN ('queued','running');
+CREATE INDEX IF NOT EXISTS ix_jobs_files ON jobs(case_id, id)
+  WHERE status='done' AND kind IN ('carve','recover_deleted');
+CREATE INDEX IF NOT EXISTS ix_audit_case ON audit(case_id, ts DESC);
+CREATE INDEX IF NOT EXISTS ix_evidence_case ON evidence(case_id);
+-- Disposable projection only. Even writes from an older DFC invalidate it in the same transaction.
+CREATE TABLE IF NOT EXISTS job_summary_v1(id INTEGER PRIMARY KEY, facts TEXT);
+CREATE TRIGGER IF NOT EXISTS job_summary_change AFTER UPDATE OF result,kind,id ON jobs BEGIN
+  DELETE FROM job_summary_v1 WHERE id IN (OLD.id, NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS job_summary_remove AFTER DELETE ON jobs BEGIN
+  DELETE FROM job_summary_v1 WHERE id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS job_summary_replace AFTER INSERT ON jobs BEGIN
+  DELETE FROM job_summary_v1 WHERE id=NEW.id;
+END;
 """
 
 _local = threading.local()
@@ -42,6 +67,13 @@ def conn() -> sqlite3.Connection:
         c.executescript(SCHEMA)
         _local.c = c
     return c
+
+
+def close_thread():
+    c = getattr(_local, "c", None)
+    if c is not None:
+        del _local.c
+        c.close()
 
 
 def q(sql, args=()):

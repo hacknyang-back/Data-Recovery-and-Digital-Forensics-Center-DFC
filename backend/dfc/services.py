@@ -131,7 +131,10 @@ def _check_parts(e, hashes):
         return True, [f"이 증거의 나머지 파일 {len(hashes)}개의 해시를 이번에 처음 적었습니다. 그전에 바뀌었는지는 알 수 없습니다 / the hashes of {len(hashes)} further files of this "
                       "evidence were recorded for the first time now: whether they changed before cannot be told"] * bool(e["sha256"])
     was, now = {os.path.normcase(r["path"]): r["sha256"] for r in known}, {os.path.normcase(p): h for p, _, h in hashes}
-    wrong = sorted(os.path.basename(p) for p in was.keys() | now.keys() if was.get(p) != now.get(p))
+    # Compare normalized keys but show the spelling recorded with the evidence (e.g. ev.E02).
+    names = {os.path.normcase(p): os.path.basename(p) for p, _, _ in hashes}
+    names.update((os.path.normcase(r["path"]), os.path.basename(r["path"])) for r in known)
+    wrong = sorted(names[p] for p in was.keys() | now.keys() if was.get(p) != now.get(p))
     return not wrong, [f"등록할 때와 다른 파일: {', '.join(wrong[:20])} / files that differ from when they were registered"] * bool(wrong)
 
 
@@ -174,7 +177,7 @@ def _hash(params, ctx):
     return h, {"engine": "python hashlib", "command": "md5+sha1+sha256 streaming", "input_sha256": h["sha256"]}
 
 
-@jobs.kind("recover_deleted")
+@jobs.kind("recover_deleted", cancellable=True)
 def _recover(params, ctx):
     e = as_registered(evidence(params["evidence_id"]))
     img = disk.open_image(e["path"])
@@ -184,13 +187,14 @@ def _recover(params, ctx):
     ctx.progress(0.1, f"{len(inodes)} files")
     out = Path(params.get("out_dir") or case_dir(e["case_id"]) / "recovered" / f"job{ctx.id}")
     errors = Notes()
-    res = disk.recover(img, off, inodes, out, e["path"], errors)
+    res = disk.recover(img, off, inodes, out, e["path"], errors, ctx.progress)
     if errors and not res:
         raise OSError(errors[0])
     errors.close()
     for r in res:
         db.ex("INSERT INTO events(case_id, ts, source, type, description, evidence_id, ref) VALUES(?,?,?,?,?,?,?)",
-              (e["case_id"], time.time(), "recovery", "file.recovered", f"recovered {r['path']}", e["id"], r["out"]))
+              (e["case_id"], time.time(), "recovery", "file.partial" if r["partial"] else "file.recovered",
+               f"saved {r['size']}/{r['expected_size']} bytes of {r['path']}", e["id"], r["out"]))
     return {"files": res, "out_dir": str(out), "limits": errors}, engines.provenance(
         "sleuthkit", f"pytsk3 FS_Info(offset={off}).open_meta(inode).read_random for inodes {inodes}", e["sha256"])
 
@@ -439,15 +443,15 @@ def _build_lab(params, ctx):
 
 def lab_image(recipe_id):
     """Path of a lab image, building it on first use (deterministic, so caching is safe)."""
-    p = config.DATA_DIR / "labs" / f"{recipe_id}.img"
+    recipe = labfactory.load_recipe(recipe_id)
+    p = config.DATA_DIR / "labs" / labfactory.image_name(recipe)
     if not p.exists():
-        labfactory.build(labfactory.load_recipe(recipe_id))
+        labfactory.build(recipe)
     return p
 
 
 def lab_manifest(recipe_id):
-    lab_image(recipe_id)
-    return json.loads((config.DATA_DIR / "labs" / f"{recipe_id}.manifest.json").read_text(encoding="utf-8"))
+    return json.loads(lab_image(recipe_id).with_suffix(".manifest.json").read_text(encoding="utf-8"))
 
 
 def disk_free():
@@ -473,7 +477,7 @@ def start_scenario(sid):
                     os.replace(Path(td) / p.name, p)
         eid, _ = add_evidence(cid, p, label=ev["id"])
         out.append(eid)
-    db.ex("UPDATE cases SET description=? WHERE id=?", (json.dumps({"scenario": sid, "briefing": s["briefing"]},
+    db.ex("UPDATE cases SET description=? WHERE id=?", (json.dumps({"scenario": sid, "rev": s.get("rev", 1), "briefing": s["briefing"]},
                                                                    ensure_ascii=False), cid))
     return cid, out
 
@@ -505,20 +509,20 @@ def derive_evidence(parent, img, offset, inode, path, out_dir):
     """Extract a file from evidence as new (derived) evidence, linked in chain of custody."""
     safety.check_output_dir(out_dir, parent["path"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    dst = safety.safe_join(out_dir, f"ev{parent['id']}_{inode}_{path.rsplit('/', 1)[-1]}")
-    if not dst.exists():
-        try:  # complete or absent: half a file must not be taken for the evidence by the next run
-            safety.save_result(dst, disk.pieces(img, offset, inode), parent["path"])
-        except disk.Unread:
-            raise
-        except OSError as x:
-            raise StorageError(f"결과를 저장할 수 없습니다 / could not save results: {x}") from x
+    dst = safety.safe_join(out_dir, f"ev{parent['id']}_o{offset}_{inode}_{path.rsplit('/', 1)[-1]}")
+    try:
+        # Verify even a pre-existing copy before associating it with this partition.
+        safety.save_result(dst, disk.pieces(img, offset, inode), parent["path"])
+    except disk.Unread:
+        raise
+    except OSError as x:
+        raise StorageError(f"결과를 저장할 수 없습니다 / could not save results: {x}") from x
     existing = db.one("SELECT id FROM evidence WHERE case_id=? AND path=?", (parent["case_id"], str(dst)))
     if existing:
         return existing["id"]
     eid, _ = add_evidence(parent["case_id"], dst, label=f"{parent['label']}:{path}")
-    custody(eid, "derived", f"extracted from evidence #{parent['id']} inode {inode} path {path}")
-    custody(parent["id"], "derive", f"file {path} (inode {inode}) extracted as evidence #{eid}")
+    custody(eid, "derived", f"extracted from evidence #{parent['id']} offset {offset} inode {inode} path {path}")
+    custody(parent["id"], "derive", f"file {path} (offset {offset}, inode {inode}) extracted as evidence #{eid}")
     return eid
 
 
@@ -584,10 +588,16 @@ def _whole(path):
         return f.read()
 
 
-def _stoppable(params):
+def _stoppable(params, evidence_kinds=None):
     n = params.get("evidence_id")  # none, or no number that the database can hold: that job fails, and stays in the list
-    e = db.one("SELECT kind FROM evidence WHERE id=?", (n,)) if isinstance(n, int) and abs(n) < 1 << 63 else None
-    return bool(e) and e["kind"] in ("evtx", "registry", "raw", "e01", "device")
+    if not isinstance(n, int) or abs(n) >= 1 << 63:
+        return False
+    if evidence_kinds is not None and n in evidence_kinds:
+        kind = evidence_kinds[n]
+    else:
+        e = db.one("SELECT kind FROM evidence WHERE id=?", (n,))
+        kind = e and e["kind"]
+    return kind in ("evtx", "registry", "raw", "e01", "device")
 
 
 @jobs.kind("artifacts", cancellable=_stoppable)

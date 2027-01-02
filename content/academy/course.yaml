@@ -1,0 +1,64 @@
+# The order of the course. The lessons themselves are in units/<id>.yaml; a unit without that file is shown as "being prepared" and keeps
+# its stage from being completed. ids never change: the learner's record hangs on them.
+id: loupe
+rev: 1
+title: {ko: "루페 아카데미", en: "Loupe Academy"}
+ranks:  # one more than there are stages: the rank after n finished stages
+- {id: r1, ko: "이병", en: "Private"}
+- {id: r2, ko: "일병", en: "Private First Class"}
+- {id: r3, ko: "상병", en: "Corporal"}
+- {id: r4, ko: "병장", en: "Sergeant"}
+- {id: r4, ko: "병장", en: "Sergeant"}
+parts:  # headings inside a stage that has more than one of them
+  1: {ko: "조사와 데이터 표현", en: "Investigation and data"}
+  2: {ko: "저장 구조", en: "How data is stored"}
+  3: {ko: "복구 검증", en: "Verifying recovery"}
+  4: {ko: "기록 판독", en: "Reading records"}
+  5: {ko: "조사와 보고", en: "Investigation and report"}
+report:  # the fields of the learner's report, in the order in which they are written
+- {id: question, ko: "조사 질문", en: "Question", hint: {ko: "무엇을 알아보려 했나", en: "what was to be found out"}}
+- {id: tool, ko: "도구와 버전", en: "Tools and versions", hint: {ko: "무엇으로 읽었나. 버전은 옆 메뉴 아래와 엔진 상태에 있음", en: "what it was read with; versions are below the side menu and on the Engines screen"}}
+- {id: saw, ko: "관찰", en: "Observation", hint: {ko: "읽은 값과 자리만", en: "only values and places"}, rows: 3}
+- {id: means, ko: "해석", en: "Interpretation", hint: {ko: "관찰에서 이끌어 낸 것", en: "what follows from it"}, rows: 2}
+- {id: other, ko: "다른 설명", en: "Other explanations", hint: {ko: "같은 관찰에 맞는 다른 까닭", en: "other reasons that fit"}, rows: 2}
+- {id: unknown, ko: "지금 알 수 없는 것", en: "Not known now", hint: {ko: "무엇을, 왜 정하지 못했나", en: "what is open, and why"}, rows: 2}
+- {id: next, ko: "더 필요한 자료", en: "What else is needed", hint: {ko: "무엇이 있으면 정할 수 있나", en: "what would settle it"}, rows: 1}
+stages:
+- id: s1
+  title: {ko: "입문", en: "Introduction"}
+  can: {ko: "자료와 추정을 구분하고, 사본과 바이트 위치를 확인한다", en: "Tell data from guesses, check a copy, find a byte position"}
+  reward: {ko: "일병 루페가 됐어요. 이제 디스크에서 원하는 위치를 찾을 수 있어요.", en: "Loupe is now a Private First Class. You can find any position on a disk."}
+  units:
+  - {id: u01, part: 1, title: {ko: "조사와 복구", en: "Investigation and recovery"}, goal: {ko: "기록에서 읽은 것과 아직 모르는 것을 나눈다", en: "Separate what a record says from what is still unknown"}}
+  - {id: u02, part: 1, title: {ko: "사본과 무결성", en: "Copies and integrity"}, goal: {ko: "사본이 받은 자료와 같은지 해시로 확인한다", en: "Check with a hash whether a copy is what you received"}}
+  - {id: u03, part: 1, title: {ko: "저장장치와 주소", en: "Storage and addresses"}, goal: {ko: "LBA로 바이트 위치를 계산한다", en: "Turn an LBA into a byte position"}}
+- id: s2
+  title: {ko: "초급", en: "Basic"}
+  can: {ko: "파티션에서 출발해 이름과 실제 내용의 연결을 따라간다", en: "Start at the partition and follow a name to its content"}
+  reward: {ko: "상병 루페가 됐어요. 이제 이름에서 내용까지 따라갈 수 있어요.", en: "Loupe is now a Corporal. You can follow a name to its content."}
+  units:
+  - {id: u04, part: 2, title: {ko: "MBR과 GPT", en: "MBR and GPT"}, goal: {ko: "파티션 표를 읽고 파일시스템의 시작을 찾는다", en: "Read a partition table and find where the file system starts"}}
+  - {id: u05, part: 2, title: {ko: "파일의 세 요소", en: "Three parts of a file"}, goal: {ko: "이름, 정보, 내용의 자리를 따로 찾는다", en: "Find the name, the metadata and the content separately"}}
+  - {id: u06, part: 2, title: {ko: "FAT16과 FAT32", en: "FAT16 and FAT32"}, goal: {ko: "삭제할 때 바뀌는 바이트를 찾는다", en: "Find the bytes that a deletion changes"}}
+  - {id: u07, part: 2, title: {ko: "NTFS", en: "NTFS"}, goal: {ko: "MFT 레코드 안과 밖에 있는 내용을 구분한다", en: "Tell content inside an MFT record from content outside it"}}
+  - {id: u08, part: 2, title: {ko: "ext4", en: "ext4"}, goal: {ko: "이름에서 inode를 거쳐 내용까지 간다", en: "Go from a name through the inode to the content"}}
+- id: s3
+  title: {ko: "중급", en: "Intermediate"}
+  can: {ko: "복구 결과와 여러 기록을 확인하고 증거의 범위를 나눈다", en: "Verify recovered files and records and say how far each goes"}
+  reward: {ko: "병장 루페가 됐어요. 이제 서로 다른 기록을 견줄 수 있어요.", en: "Loupe is now a Sergeant. You can weigh different records against each other."}
+  units:
+  - {id: u09, part: 3, title: {ko: "덮어쓰기와 TRIM", en: "Overwriting and TRIM"}, goal: {ko: "다시 쓰인 클러스터로 결과의 차이를 설명한다", en: "Explain different results by the clusters that were reused"}}
+  - {id: u10, part: 3, title: {ko: "조각화와 카빙", en: "Fragments and carving"}, goal: {ko: "열리는 파일과 원본과 같은 파일을 구분한다", en: "Tell a file that opens from one that equals the original"}}
+  - {id: u11, part: 3, title: {ko: "이미징과 읽기 실패", en: "Imaging and read errors"}, goal: {ko: "읽지 못한 구간을 찾아 설명한다", en: "Find and explain the areas that could not be read"}, rest: {ko: "여기서 쉬어도 됩니다. 읽지 못한 구간을 설명할 수 있습니다. 다음은 운영체제 기록입니다.", en: "A good place for a break. You can explain areas that could not be read. Next come the records of operating systems."}}
+  - {id: u12, part: 4, title: {ko: "Windows 흔적", en: "Windows traces"}, goal: {ko: "파일이 있었다는 것과 실행됐다는 것을 구분한다", en: "Tell that a file existed from that it was run"}}
+  - {id: u13, part: 4, title: {ko: "Linux 흔적", en: "Linux traces"}, goal: {ko: "로그인 기록이 말하는 범위를 정한다", en: "Say how far login records go"}}
+  - {id: u14, part: 4, title: {ko: "브라우저와 문서", en: "Browser and documents"}, goal: {ko: "방문, 다운로드, 열람을 구분한다", en: "Tell visiting, downloading and reading apart"}}
+  - {id: u15, part: 4, title: {ko: "네트워크와 메모리", en: "Network and memory"}, goal: {ko: "요청과 응답의 방향을 읽는다", en: "Read the direction of requests and responses"}}
+- id: s4
+  title: {ko: "고급", en: "Advanced"}
+  can: {ko: "출처와 시간을 견주고 다른 사람이 다시 확인할 수 있게 보고한다", en: "Weigh sources and times and report so that others can check"}
+  reward: {ko: "모든 과정을 마쳤어요. 루페가 수료 휘장을 달았어요.", en: "You finished the whole course. Loupe wears the completion badge."}
+  units:
+  - {id: u16, part: 5, title: {ko: "타임라인", en: "Timeline"}, goal: {ko: "두 기록의 순서를 정할 수 있는지 판단한다", en: "Decide whether two records can be put in order"}}
+  - {id: u17, part: 5, title: {ko: "증거 보고서", en: "The evidence report"}, goal: {ko: "다른 사람이 같은 값을 다시 찾게 적는다", en: "Write so that someone else finds the same value again"}}
+  - {id: u18, part: 5, title: {ko: "종합 조사", en: "Full investigation"}, goal: {ko: "처음 의뢰에 지금 어디까지 답할 수 있는지 말한다", en: "Say how far you can now answer the first request"}}

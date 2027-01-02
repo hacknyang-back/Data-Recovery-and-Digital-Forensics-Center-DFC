@@ -3,13 +3,12 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
-from .. import engines, safety
+from .. import engines, safety, winplat
 
 PLUGINS = {"windows": ["windows.info", "windows.pslist", "windows.psscan", "windows.cmdline", "windows.netscan",
                        "windows.malfind", "windows.dlllist"],
@@ -25,7 +24,8 @@ def vol(dump, plugin, timeout=1800):
     (cache / "symbols").mkdir(parents=True, exist_ok=True)
     symbols, env = str(cache / "symbols"), None
     if engines.IS_WINDOWS:  # a moved portable folder breaks vol.exe (it stores an absolute path): run the module
-        exe = [sys.executable, "-X", "utf8", "-c", f"import sys; sys.argv[0] = 'vol'; sys.path.append({engines._volatility_folder()!r}); "
+        env = {}
+        exe = [winplat.python_worker(env), "-X", "utf8", "-c", f"import sys; sys.argv[0] = 'vol'; sys.path.append({engines._volatility_folder()!r}); "
                "from volatility3.cli import main; main()"]
     else:
         exe = [engines.which("vol") or str(engines.config.ROOT / ".venv/bin/vol")]

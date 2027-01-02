@@ -476,6 +476,16 @@ def limit_memory(size):
     return True
 
 
+def python_worker(env):
+    """Return the interpreter whose PID must be waited for or killed. Pass a private child environment."""
+    if IS_WINDOWS and sys.prefix != sys.base_prefix:
+        # The CPython venv redirector spawns a second process. Killing just the redirector leaves the parser
+        # holding the temporary files. Use its interpreter directly, keeping the same environment and packages.
+        env["__PYVENV_LAUNCHER__"] = sys.executable
+        return sys._base_executable
+    return sys.executable
+
+
 def end_with_parent():
     """For a process that DFC starts to work for it: it ends when DFC does. (Windows: own_process_tree() of DFC sees to that.)"""
     if not IS_WINDOWS:

@@ -56,11 +56,32 @@ export function CasesPage() {
 }
 
 /* ============================================================== Case Workspace */
+function JobHistory({ cid }: { cid: number }) {
+  const { t } = useT();
+  const st = useSt();
+  const [pages, setPages] = useState<number[]>([]);
+  const before = pages[pages.length - 1];
+  const result = useApi<any>(`/api/cases/${cid}/history${before ? "?before=" + before : ""}`, [st.bump]);
+  if (result.error) return <Panel><p role="alert">{result.error}</p>
+    <button className="btn" onClick={result.reload}>{t("다시 시도", "Retry")}</button></Panel>;
+  if (!result.data || result.loading) return <p role="status">{t("작업 불러오는 중…", "Loading jobs…")}</p>;
+  const { items, more } = result.data;
+  return <div>
+    {(pages.length > 0 || more) && <div className="row">
+      <button className="btn ghost" disabled={!pages.length} onClick={() => setPages(pages.slice(0, -1))}>{t("더 최근 작업", "Newer jobs")}</button>
+      <span>{pages.length + 1}</span>
+      <button className="btn ghost" disabled={!more} onClick={() => setPages([...pages, items[items.length - 1].id])}>{t("이전 작업", "Older jobs")}</button>
+    </div>}
+    {items.map((j: any) => <JobBar key={j.id} job={j} />)}
+    {!items.length && <Panel><Empty mood="idle" title={t("아직 작업이 없습니다", "No jobs yet")} /></Panel>}
+  </div>;
+}
+
 export function CasePage() {
   const { t, tt } = useT();
   const { win, devices } = usePlatform();
   const st = useSt();
-  const { c, reload } = useCase();
+  const { c, reload } = useCase("workspace");
   const [path, setPath] = useState("");
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
@@ -71,16 +92,16 @@ export function CasePage() {
   if (!c) return null;
   let brief: any = null;
   try { brief = JSON.parse(c.description); } catch { /* plain description */ }
-  const done = c.jobs.filter((j: any) => j.status === "done").length;
+  const done = c.counts.done;
   return (
     <Page id="case" title={c.name} desc={tt(brief?.briefing) || c.description || undefined}
       extra={c.kind === "training" ? <span className="chip sim">{t("교육용 실습 데이터", "training data")}</span> : <span className="chip real">{t("실제 증거", "real evidence")}</span>}
       actions={<><a className="btn ghost" href="#/pro/timeline"><Icon name="timeline" />{t("타임라인", "Timeline")}</a><a className="btn ghost" href="#/pro/reports"><Icon name="report" />{t("보고서", "Report")}</a></>}>
       <div className="grid4" style={{ marginBottom: 14 }}>
         <Stat icon="evidence" label={t("증거", "Evidence")} value={c.evidence.length} sub={t(`검증됨 ${c.evidence.filter((e: any) => e.verify_ok).length}`, `${c.evidence.filter((e: any) => e.verify_ok).length} verified`)} />
-        <Stat icon="refresh" label={t("작업", "Jobs")} value={c.jobs.length} sub={t(`완료 ${done}`, `${done} done`)} />
+        <Stat icon="refresh" label={t("작업", "Jobs")} value={c.counts.total} sub={t(`완료 ${done}`, `${done} done`)} />
         <Stat icon="report" label={t("메모·결론", "Notes")} value={c.notes.length} />
-        <Stat icon="lock" label={t("감사 기록", "Audit")} value={c.audit.length} tone="var(--amber)" sub={t("모든 행위 기록", "every action logged")} />
+        <Stat icon="lock" label={t("감사 기록", "Audit")} value={c.audit_count} tone="var(--amber)" sub={t("모든 행위 기록", "every action logged")} />
       </div>
       <form className="row" style={{ marginBottom: 14 }} onSubmit={async (e) => { e.preventDefault(); if (q.trim()) setHits(await api(`/api/cases/${c.id}/search?q=${encodeURIComponent(q)}`)); }}>
         <input className="in" style={{ flex: 1 }} aria-label={t("사건 검색", "search case")} placeholder={t("사건 전체 검색: 파일명, 해시, 이벤트, 메모", "Search the whole case: file names, hashes, events, notes")} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -90,7 +111,7 @@ export function CasePage() {
       {hits && <Panel title={t(`검색 결과 ${hits.filter((h) => h.kind !== "error").length}개`, `${hits.filter((h) => h.kind !== "error").length} matches`)} icon="search" flush style={{ marginBottom: 14 }}>
         <div className="scroll" style={{ maxHeight: 260 }}><table className="tbl"><tbody>{hits.map((h, i) => <tr key={i}><td>{h.kind === "error" ? <span className="chip warn">{t("빠졌을 수 있음", "may be incomplete")}</span> : <span className="chip">{h.kind}</span>}</td><td>{h.text}{h.deleted ? <span className="chip bad" style={{ marginLeft: 6 }}>{t("삭제됨", "deleted")}</span> : null}</td></tr>)}
           {!hits.length && <tr><td className="muted">{t("결과 없음", "No matches")}</td></tr>}</tbody></table></div></Panel>}
-      <Tabs tabs={[["evidence", t("증거", "Evidence"), c.evidence.length], ["jobs", t("작업", "Jobs"), c.jobs.length], ["notes", t("메모·결론", "Notes"), c.notes.length], ["audit", t("감사 기록", "Audit trail")]]} on={tab} set={setTab} />
+      <Tabs tabs={[["evidence", t("증거", "Evidence"), c.evidence.length], ["jobs", t("작업", "Jobs"), c.counts.total], ["notes", t("메모·결론", "Notes"), c.notes.length], ["audit", t("감사 기록", "Audit trail")]]} on={tab} set={setTab} />
       {tab === "evidence" && <div className="stack">
         <Learn link="c-hash-integrity">{t("등록하는 순간 MD5·SHA-1·SHA-256을 계산합니다. 나중에 다시 계산해 같으면, 분석이 원본을 바꾸지 않았다는 증명이 됩니다.",
           "MD5, SHA-1 and SHA-256 are computed at registration. Recomputing later and getting the same values proves analysis did not change the evidence.")}</Learn>
@@ -118,7 +139,7 @@ export function CasePage() {
           {err && <p className="err">{err}</p>}
         </Panel>
       </div>}
-      {tab === "jobs" && <div>{c.jobs.map((j: any) => <JobBar key={j.id} job={j} />)}{!c.jobs.length && <Panel><Empty mood="idle" title={t("아직 작업이 없습니다", "No jobs yet")} /></Panel>}</div>}
+      {tab === "jobs" && <JobHistory key={c.id} cid={c.id} />}
       {tab === "notes" && <div className="stack">
         <Panel>
           <form className="stack" style={{ gap: 8 }} onSubmit={async (e) => { e.preventDefault(); if (!note.trim()) return; await api(`/api/cases/${c.id}/notes`, { body: { body: note } }); setNote(""); reload(); }}>
@@ -128,7 +149,8 @@ export function CasePage() {
         </Panel>
         {c.notes.map((n: any) => <div key={n.id} className="panel pad"><p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{n.body}</p><span className="muted small mono">{fmtTs(n.ts)}</span></div>)}
       </div>}
-      {tab === "audit" && <Panel flush><div className="scroll" style={{ maxHeight: 520 }}><table className="tbl"><thead><tr><th>{t("시각 (UTC)", "Time (UTC)")}</th><th>{t("행위", "Action")}</th></tr></thead>
+      {tab === "audit" && <Panel flush>{c.audit_count > c.audit.length && <p className="muted small">
+        {t("최근 200건입니다. 보고서의 JSON 내보내기에 전체 기록이 포함됩니다.", "Latest 200 entries. The report’s JSON export includes the complete trail.")}</p>}<div className="scroll" style={{ maxHeight: 520 }}><table className="tbl"><thead><tr><th>{t("시각 (UTC)", "Time (UTC)")}</th><th>{t("행위", "Action")}</th></tr></thead>
         <tbody>{c.audit.map((a: any) => <tr key={a.id}><td className="mono">{fmtTs(a.ts)}</td><td>{a.action}</td></tr>)}</tbody></table></div></Panel>}
     </Page>
   );

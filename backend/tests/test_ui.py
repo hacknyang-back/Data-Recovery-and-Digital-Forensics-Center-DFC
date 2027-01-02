@@ -24,13 +24,16 @@ def node_env():
     return {**os.environ, "NODE_PATH": os.pathsep.join([*paths, *filter(None, [os.environ.get("NODE_PATH")])])}
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def server(tmp_path_factory):
     if not NODE or not (config.ROOT / "frontend" / "dist" / "index.html").exists():
         pytest.skip("needs Node.js and frontend/dist")
-    if subprocess.run([NODE, "-e", "const p=require('playwright').chromium.executablePath(); process.exit(require('fs').existsSync(p)?0:1)"],
+    browser = os.environ.get("DFC_TEST_BROWSER", "chromium")
+    if browser not in ("chromium", "firefox", "webkit"):
+        pytest.fail(f"unknown DFC_TEST_BROWSER: {browser}")
+    if subprocess.run([NODE, "-e", f"const p=require('playwright').{browser}.executablePath(); process.exit(require('fs').existsSync(p)?0:1)"],
                       env=node_env(), capture_output=True).returncode:
-        pytest.skip("needs Playwright with Chromium")
+        pytest.skip(f"needs Playwright with {browser}")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -104,3 +107,37 @@ def test_screens_in_a_browser(server):
     got = json.loads(r.stdout)
     assert not got["problems"], "\n".join(got["problems"][:40])
     assert got["pages"] == len(found) * 8 and got["facts"]["concepts"] >= 10
+
+
+@pytest.mark.parametrize("lang", ["ko", "en"])
+def test_academy_in_a_browser(server, lang):
+    """Each language starts with a new data directory. Only the browser advances the course."""
+    from dfc import academy
+
+    def inputs(v):
+        def index(field):
+            return next(i for i, o in enumerate(field["options"]) if o["id"] == field["answer"])
+
+        if v["type"] == "numbers":
+            return [str(f["answer"]) for f in v["fields"]]
+        if v["type"] == "pair":
+            return [index(f) for f in v["fields"]]
+        if v["type"] == "multi":
+            return [i for i, o in enumerate(v["options"]) if o["id"] in v["answer"]]
+        return [index(v)]
+
+    _, start, api, home = server
+    assert api("/api/academy/map")["done"] == 0
+    units = {uid: [inputs(k["variants"][0]) for k in u["checks"]] for uid, u in academy.course()[1].items()}
+    r = subprocess.run([NODE, str(Path(__file__).with_name("academy_ui.cjs")), start, lang,
+                        sys.executable, str(home / "data" / "dfc.sqlite3")],
+                       input=json.dumps(units), capture_output=True, text=True, encoding="utf-8", env=node_env(), timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr[-2000:]
+    assert api("/api/academy/map")["done"] == 18 and api("/api/academy")["badge"]
+    if os.environ.get("DFC_TEST_PRACTICE") == "1":
+        for uid, lesson in academy.course()[1].items():
+            unit = api(f"/api/academy/units/{uid}")
+            if lesson.get("lab"):
+                assert api(f"/api/cases/{unit['case']['case_id']}")["kind"] == "training", uid
+            if lesson.get("practice"):
+                assert unit["practice"]["done"], uid

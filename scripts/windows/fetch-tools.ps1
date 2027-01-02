@@ -33,7 +33,7 @@ Place 'sleuthkit' { param($d)
 Place 'wireshark' { param($d)
     $msi = Get-Pinned $Pins.wireshark
     # /a = administrative image: unpacks the files, installs nothing (no service, no Npcap, no registry entries)
-    $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$x\ws`""
+    $p = Start-Process msiexec.exe -WindowStyle Hidden -Wait -PassThru -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$x\ws`""
     if ($p.ExitCode -ne 0) { throw "unpacking Wireshark failed ($($p.ExitCode))" }
     # only tshark.exe with the DLLs it imports, and its data folders
     $w = "$x\ws\PFiles64\Wireshark"

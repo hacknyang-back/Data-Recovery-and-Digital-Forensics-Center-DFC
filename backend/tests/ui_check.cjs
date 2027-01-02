@@ -1,5 +1,5 @@
-// Drives the built screens in Chromium. Called by test_ui.py: node ui_check.cjs <url> <setup.json>. Prints one JSON object.
-const { chromium } = require("playwright");
+// Drives the built screens in Playwright. Called by test_ui.py: node ui_check.cjs <url> <setup.json>. Prints one JSON object.
+const engine = require("playwright")[process.env.DFC_TEST_BROWSER || "chromium"];
 const [url, setupFile] = process.argv.slice(2);
 const S = JSON.parse(require("fs").readFileSync(setupFile, "utf8"));
 const out = { problems: [], pages: 0, facts: {} };
@@ -22,9 +22,20 @@ async function open(browser, state = {}, extra = {}) {
   const quiet = async () => { const end = Date.now() + 12000; while ((busy > 0 || Date.now() - last < 120) && Date.now() < end) await page.waitForTimeout(30); return busy <= 0; };
   page.go = async (hash, name) => {
     page.at = name ?? hash;
-    await page.evaluate((h) => { location.hash = h; }, hash);
+    await page.waitForSelector(".shell");
+    // After reload WebKit can still expose the previous heading until the hashchange handler runs.
+    await page.evaluate(async h => {
+      if (location.hash !== "#" + h) {
+        const changed = new Promise(resolve => addEventListener("hashchange", resolve, {once: true}));
+        location.hash = h;
+        await changed;
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, hash);
+    last = Date.now();
     await page.waitForSelector("main h1, main h2", { timeout: 15000 });
     check(page.at, await quiet(), "still loading after 12 s");
+    await page.waitForSelector("main h1, main h2", { timeout: 15000 });
   };
   await page.goto(S.open);
   await page.waitForSelector(".shell");
@@ -40,6 +51,9 @@ async function sweep(browser, [design, theme, lang]) {
     const name = `${a} ${design}/${theme}/${lang}`;
     if (a === "network") await page.reload();
     await page.go(S.href[a], name);
+    // A finished network request does not mean that the lazy screen has committed its data to the DOM.
+    await page.waitForFunction(win => document.querySelector("main h1, main h2")?.innerText
+      && document.querySelector("main").innerText.trim().length > 40 && !!document.querySelector(".win") === win, S.win);
     const r = await page.evaluate(() => ({ nav: ((n) => n.scrollWidth - n.clientWidth)(document.querySelector(".side nav")),
       flat: [...document.querySelectorAll("textarea")].filter((x) => x.rows > 1 && x.offsetHeight && x.offsetHeight < 45).length, over: document.documentElement.scrollWidth - innerWidth, text: document.querySelector("main").innerText.trim().length,
       head: document.querySelector("main h1, main h2").innerText, lang: document.documentElement.lang, d: { ...document.documentElement.dataset }, win: !!document.querySelector(".win"),
@@ -195,12 +209,19 @@ const FLOWS = {
     await p.frameLocator("iframe[title=report]").getByText("사건 보고서 / Case Report").waitFor();
     const r = await p.context().newPage();
     await r.goto(`${url}/api/cases/${S.case}/report.html`);
-    const pdf = await r.pdf({ format: "A4" });
-    check(p.at, pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 20000, `PDF of ${pdf.length} bytes`);
+    if (engine.name() === "chromium") {
+      const pdf = await r.pdf({ format: "A4" });
+      check(p.at, pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 20000, `PDF of ${pdf.length} bytes`);
+    } else {
+      // Playwright can print to PDF only on Chromium. Exercise the print stylesheet on the other engines.
+      await r.emulateMedia({media: "print"});
+      await r.getByText("사건 보고서 / Case Report").waitFor();
+      check(p.at, await r.evaluate(() => matchMedia("print").matches), "print styles inactive");
+    }
     check(p.at, await r.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the report is wider than the page");
   },
   async "language, theme, palette, Learn Mode"(b) {
-    const p = await open(b, { theme: "light", case: S.case, ev: S.disk });
+    let p = await open(b, { theme: "light", case: S.case, ev: S.disk });
     await p.go("/pro/deleted");
     const learn = () => p.locator("main .learn").count();
     check(p.at, (await learn()) === 0, "explanations shown although Learn Mode is off");
@@ -219,6 +240,10 @@ const FLOWS = {
       const d = await p.evaluate(() => { const h = document.documentElement; return [h.lang, h.dataset.theme, h.dataset.design, h.dataset.skin ?? ""]; });
       check(p.at, d.join() === want, `not kept after a reload: ${d}`);
     }
+    // Use a new cache for fault injection. Firefox can reuse Arena from the preceding theme test.
+    await p.context().close();
+    p = await open(b, { lang: "en", theme: "dark", design: "classic", case: S.case, ev: S.disk });
+    await p.go("/pro/deleted");
     p.expectError = true;  // the file of a look is missing: the page stays, and says so
     const before = out.problems.length;
     await p.route(/look-arena.*\.css/, (r) => r.fulfill({ status: 404, body: "" }));
@@ -299,14 +324,137 @@ const FLOWS = {
   async investigation(b) {
     const p = await open(b);
     await p.go("/edu/investigation");
+    check(p.at, (await p.locator("main a.panel").count()) === 3, "not three investigations to choose from");
+    await p.getByText("반납된 USB와 외부 통신 기록").click();
     await p.getByRole("button", { name: /사건 맡기/ }).click();
     await p.getByRole("link", { name: "사건 작업공간에서 조사" }).waitFor();
-    for (const [i, a] of ["DESIGN.PDF", "files.exfil-drop.example", "/upload/design.zip", "삭제"].entries()) {
-      await p.getByLabel(`Q${i + 1}`, { exact: true }).fill(a);
+    for (const [i, a] of ["그 글자는 남아 있지 않다", "files.exfil-drop.example", "GET /upload/design.zip", "이 자료로는 알 수 없다"].entries()) {
+      const q = p.getByLabel(`Q${i + 1}`, { exact: true });
+      if (i === 1) await q.fill(a); else await q.getByText(a).click();
       if (i < 3) await p.locator("main").getByRole("button", { name: "ev-usb" }).nth(i).click();
     }
     await p.getByRole("button", { name: "결론 제출" }).click();
     await p.getByText("88점").waitFor();  // three with evidence, one without: 3.5 of 4
+    await p.getByText("모범 보고서 보기").click();
+    await p.getByText("말할 수 없는 것").waitFor();
+  },
+  /* A new learner clicks from 01 to the first promotion and to 04. Nothing is set from outside; the tools are open all the time. */
+  async course(b) {
+    const p = await open(b), main = p.locator("main");
+    const step = (n) => p.locator(`[data-step="${n}"].on`), press = (name) => main.getByRole("button", { name, exact: true }).click();
+    await p.go("/edu/course");
+    check(p.at, (await main.locator(".btn.big").count()) === 1, "more than one thing to start with");
+    await p.go("/edu/course/u03", "locked unit");
+    await main.getByText("아직 열리지 않은 단원입니다").waitFor();
+    for (const [h, what] of [["/edu/easy", "실수로 지운 사진"], ["/edu/practice", "사라진 파티션 찾기"], ["/pro/disk", "작업할 사건을 고르세요"], ["/edu/learn/c-fat", "FAT 파일시스템 구조"]]) {
+      await p.go(h, `without progress ${h}`);
+      await main.getByText(what).first().waitFor();
+    }
+    const through = async (u) => {
+      await p.waitForFunction((x) => location.hash.endsWith(x), u);
+      await step(0).waitFor();
+      for (const n of [0, 1, 2, 3]) { await step(n).locator(".in-step > .stack > div > .btn, .in-step > div > .btn").last().click(); await step(n + 1).waitFor(); }
+    };
+    const answer = async (n, ...want) => {
+      const f = p.locator("form.check").nth(n);
+      for (const [k, x] of want.entries()) if (await f.locator(".nums").count()) await f.locator(".nums input").nth(k).fill(x); else await f.locator("label.opt", { hasText: x }).locator("input").check();
+      await f.getByRole("button", { name: "확인하기", exact: true }).click();
+    };
+    await p.go("/edu/course");
+    await main.getByRole("link", { name: "첫 조사 시작" }).click();
+    await step(0).waitFor();
+    await step(0).locator("input").first().check();
+    await through("u01");
+    await answer(1, "USB를 반납한 사람");
+    await main.getByText("사람을 가리키는 기록이 있는지").waitFor();
+    await p.waitForTimeout(700);  // what is typed is saved a moment later
+    await p.reload();
+    await step(4).waitFor();  // back where it was left, with the answer still chosen
+    check("course: reload", await p.locator("form.check").nth(1).locator("input").first().isChecked(), "the draft is gone");
+    await answer(0, "항목의 첫 바이트가", "이름의 나머지는");
+    await p.locator("form.check").first().getByText("해결").waitFor();
+    // the answer of B is shown: another question has to be solved
+    await answer(1, "USB를 반납한 사람");
+    await press("답 보기");
+    await press("다른 문제로 다시 확인");
+    await main.getByText("이 항목으로 사진을 지운 시각을").waitFor();
+    await answer(1, "이 항목에는 시각이 하나도 없다");
+    await main.getByText("시각을 적은 칸을 모두 찾아").waitFor();
+    check("course: last question", (await main.getByRole("button", { name: "답 보기" }).count()) === 0, "offers its answer");
+    await answer(1, "삭제 시각 칸은 없다");
+    await step(5).waitFor();
+    await main.getByRole("link", { name: /02 사본과/ }).click();
+    await through("u02");
+    await answer(0, "WEEKLY-2.TXT"); await p.locator("form.check").first().getByText("해결").waitFor();
+    await answer(1, "받은 때의 내용과 같다"); await step(5).waitFor();
+    await main.getByRole("link", { name: /03 저장/ }).click();
+    await through("u03");
+    await answer(0, "0x200", "1,127,936"); await p.locator("form.check").first().getByText("해결").waitFor();
+    check("course: before the last check", (await main.getByText("일병 루페가 됐어요").count()) === 0, "promoted too early");
+    await answer(1, "같은 바이트가 있다");
+    await main.getByText("일병 루페가 됐어요").waitFor();
+    await main.getByRole("link", { name: /04 MBR/ }).click();
+    await step(0).waitFor();
+    await p.go("/edu/course", "course after the promotion");
+    check(p.at, (await main.innerText()).includes("일병 · 초급") && !(await main.getByText("일병 루페가 됐어요").count()), "rank or a second celebration");
+    // to a tool with the training case and back; a real case has no way back to a lesson
+    await p.route(/\/place$/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue().catch(() => {}); });  // a slow computer: the lesson is read again before its place was saved
+    await p.go("/edu/course/u04");
+    for (const n of [0, 1]) await step(n).locator(".btn").last().click();
+    await press("훈련 사건 만들기");
+    await main.getByRole("link", { name: "파티션 복구", exact: true }).first().click();
+    await p.waitForFunction(() => location.hash === "#/pro/partition");
+    await p.getByRole("link", { name: "04단원으로" }).click();
+    await step(2).waitFor();
+    await p.evaluate((c) => localStorage.setItem("dfc.case", c), S.case);
+    await p.reload();
+    await p.go("/pro/case", "real case");
+    check(p.at, (await p.getByText("04단원으로").count()) === 0, "a real case points to a lesson");
+    await p.context().close();
+  },
+  async "look together"(b) {
+    const p = await open(b);
+    await p.go("/edu/course/together");
+    await p.locator("main select").selectOption("u15");
+    await p.getByText("GET /upload/design.zip HTTP/1.1").waitFor();
+    check(p.at, (await p.locator("main form").count()) === 0, "questions in the class view");
+    await p.context().close();
+  },
+  /* Everything is handed in: the screen says which files are right and which are not the original. */
+  async "practice results"(b) {
+    const p = await open(b), main = p.locator("main");
+    await p.go("/edu/practice/p-deleted-overwrite");
+    await main.getByRole("button", { name: /실습 시작/ }).click();
+    await main.getByRole("link", { name: "삭제 파일 복구" }).first().click();
+    await main.getByRole("button", { name: "보이는 항목 모두 선택" }).click();
+    await main.getByRole("button", { name: /선택한 3개 복구/ }).click();
+    // TSK returns just the first cluster of two files. Neither may appear as an unqualified success.
+    await main.getByText("완료 · 빠진 항목 2", { exact: true }).first().waitFor();
+    const partial = main.getByText("일부만 저장", { exact: true });
+    await partial.nth(1).waitFor();
+    check(p.at, await partial.count() === 2, "expected two short recovery outputs");
+    await partial.first().click();
+    const detail = main.getByText(/partial file \(1024\/(5541|38523) bytes\)/);
+    await detail.first().waitFor();
+    await p.keyboard.press("Escape");
+    await detail.first().waitFor({state: "hidden"});
+    await p.go("/edu/practice/p-deleted-overwrite", "practice results");
+    await main.getByRole("button", { name: /복구 작업 1개 제출/ }).click();
+    await main.getByText("맞은 파일 (원본과 해시가 같음) 1").waitFor();
+    await main.getByText("원본과 다른 파일 2").waitFor();
+    await p.context().close();
+  },
+  async "course cannot be loaded"(b) {
+    const p = await open(b);
+    p.at = "course chunk missing"; p.expectError = true;
+    await p.route(/assets\/Academy-/, (r) => r.abort());
+    await p.evaluate(() => { location.hash = "/edu/course"; });
+    await p.getByText("이 화면을 불러오지 못했습니다").waitFor();
+    out.problems = out.problems.filter((x) => !x.startsWith(`${p.at}:`));  // the browser reports the missing file, as it should
+    await p.go("/edu/easy", "Easy Center while the course is missing");
+    await p.getByText("실수로 지운 사진").first().waitFor();
+    await p.go("/pro/disk", "tools while the course is missing");
+    await p.context().close();
   },
   async assessment(b) {
     const p = await open(b);
@@ -343,6 +491,7 @@ const FLOWS = {
     await p.getByText("프로세스 분석: 준비 안 됨").waitFor();
     await p.getByText("dfc.cmd volatility").waitFor();
     await p.go("/engines");
+    await p.locator("main table .chip.warn").first().waitFor();
     const chips = await p.locator("main table .chip.warn").allInnerTexts();
     check(p.at, chips.filter((x) => x.includes("준비 안 됨")).length === 1, `not set up: ${chips}`);
     check(p.at, (await p.locator("main table .chip.ok").count()) > 5, "the other engines are not shown as available");
@@ -362,7 +511,7 @@ const FLOWS = {
 };
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   const only = process.env.DFC_UI_ONLY;  // name of one flow, while working on it
   const jobs = only ? [] : [["classic", "light", "ko"], ["classic", "dark", "en"], ["ember", "light", "en"], ["ember", "dark", "ko"], ["arena", "light", "ko"], ["arena", "dark", "en"], ["dense", "light", "en"], ["dense", "dark", "ko"]].map((m) => () => sweep(browser, m));
   for (const [name, f] of Object.entries(FLOWS)) if (!only || name === only) jobs.push(() => f(browser).catch((e) => bad(name, String(e.message).split("\n").slice(0, 3).join(" "))));

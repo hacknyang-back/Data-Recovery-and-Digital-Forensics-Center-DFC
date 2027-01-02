@@ -1,22 +1,31 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AREAS, GROUPS, area, areaHref } from "./areas";
 import { Cat } from "./brand/Cat";
 import { Icon } from "./brand/Icons";
 import { LOOKS } from "./look";
-import { fmtBytes, fmtDur, JOB_NAMES, jobAction, jobState, useApi, useCase, useHash, useJob, usePlatform, useSt, useT } from "./lib";
+import { fmtBytes, fmtDur, JOB_NAMES, jobAction, jobState, trainingOf, useApi, useCase, useHash, useJob, usePlatform, useSt, useT } from "./lib";
 import Bench from "./pages/Bench";
-import { CasePage, CasesPage, EvidencePage, ReportsPage } from "./pages/CaseViews";
-import { CarvingPage, DeletedPage, DiskPage, HexPage, ImagingPage, MediaPage, PartitionPage } from "./pages/Recovery";
-import { NetworkPage, TimelinePage } from "./pages/Analysis";
-import { LinuxPage, MemoryPage, MetadataPage, WindowsPage } from "./pages/Artifacts";
-import { AssessmentPage, EasyPage, InvestigationPage, LearnPage, PracticePage } from "./pages/Edu";
-import VisualPage from "./pages/Visual";
-import EnginesPage from "./pages/Engines";
 
-const PRO: Record<string, any> = { disk: DiskPage, deleted: DeletedPage, partition: PartitionPage, carving: CarvingPage, media: MediaPage,
-  imaging: ImagingPage, hex: HexPage, network: NetworkPage, timeline: TimelinePage, evidence: EvidencePage, reports: ReportsPage, case: CasePage,
-  memory: MemoryPage, windows: WindowsPage, linux: LinuxPage, metadata: MetadataPage };
-const EDU: Record<string, any> = { learn: LearnPage, easy: EasyPage, visual: VisualPage, practice: PracticePage, investigation: InvestigationPage, assessment: AssessmentPage };
+/** A screen is fetched when it is first opened. The workbench is the start page and comes with the program. */
+const page = <M,>(load: () => Promise<M>, name: keyof M) => lazy(async () => ({ default: (await load())[name] as React.ComponentType<any> }));
+const cases = () => import("./pages/CaseViews"), recovery = () => import("./pages/Recovery"), analysis = () => import("./pages/Analysis"), artifacts = () => import("./pages/Artifacts"), edu = () => import("./pages/Edu");
+const PRO: Record<string, any> = { disk: page(recovery, "DiskPage"), deleted: page(recovery, "DeletedPage"), partition: page(recovery, "PartitionPage"), carving: page(recovery, "CarvingPage"), media: page(recovery, "MediaPage"),
+  imaging: page(recovery, "ImagingPage"), hex: page(recovery, "HexPage"), network: page(analysis, "NetworkPage"), timeline: page(analysis, "TimelinePage"), evidence: page(cases, "EvidencePage"), reports: page(cases, "ReportsPage"), case: page(cases, "CasePage"),
+  memory: page(artifacts, "MemoryPage"), windows: page(artifacts, "WindowsPage"), linux: page(artifacts, "LinuxPage"), metadata: page(artifacts, "MetadataPage") };
+const EDU: Record<string, any> = { course: page(() => import("./pages/Academy"), "AcademyPage"), learn: page(edu, "LearnPage"), easy: page(edu, "EasyPage"), visual: page(() => import("./pages/Visual"), "default"), practice: page(edu, "PracticePage"),
+  investigation: page(edu, "InvestigationPage"), assessment: page(edu, "AssessmentPage") };
+const CasesPage = page(cases, "CasesPage"), EnginesPage = page(() => import("./pages/Engines"), "default");
+
+/** A screen that cannot be loaded or shown says so in its own place: the menu and every other screen stay. */
+class Guard extends Component<{ text: [string, string, string]; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    const [title, hint, again] = this.props.text;
+    return !this.state.failed ? this.props.children : <div className="page"><div className="empty" role="alert"><Cat mood="lost" /><b>{title}</b><p>{hint}</p>
+      <button className="btn" onClick={() => location.reload()}><Icon name="refresh" />{again}</button></div></div>;
+  }
+}
 
 function routeId(parts: string[]) {
   if (parts[0] === "pro" || parts[0] === "edu") return parts[1];
@@ -29,7 +38,7 @@ export default function App() {
   const h = useHash();
   const st = useSt();
   const { t, lang } = useT();
-  const { win, edition } = usePlatform();
+  const { win, edition, version } = usePlatform();
   const [pal, setPal] = useState(false);
   const [nav, setNav] = useState(false);
   useEffect(() => {
@@ -43,7 +52,7 @@ export default function App() {
   const parts = h.split("/").filter(Boolean);
   const id = routeId(parts);
   const cur = area(id);
-  const page = (() => {
+  const screen = (() => {
     if (parts[0] === "pro" && PRO[parts[1]]) { const P = PRO[parts[1]]; return <P key={parts[1]} />; }
     if (parts[0] === "edu" && EDU[parts[1]]) { const P = EDU[parts[1]]; return <P key={h} id={parts[2]} />; }
     if (parts[0] === "cases") return <CasesPage />;
@@ -56,13 +65,14 @@ export default function App() {
       <aside className={`side ${nav ? "open" : ""}`} aria-label={t("주 메뉴", "Main menu")}>
         <a className="brand" href="#/"><Cat /><span><b>HackNyang <em>DFC</em>{win && <i className="win" title={edition ?? undefined}>WIN</i>}</b><small>Data Recovery &amp; Digital Forensics Center</small></span></a>
         <div className="tiles">
+          <a className={`tile wide ${id === "course" ? "on" : ""}`} href="#/edu/course"><Icon name="flag" /><b>{t("루페 아카데미", "Loupe Academy")}</b><small>{t("처음부터 차례로 배우기", "Learn step by step")}</small></a>
           <a className={`tile ${id === "easy" ? "on" : ""}`} href="#/edu/easy"><Icon name="easy" /><b>Easy Center</b><small>{t("루페와 함께 복구", "Recover with Loupe")}</small></a>
           <a className={`tile ${id === "learn" ? "on" : ""}`} href="#/edu/learn"><Icon name="learn" /><b>Learning</b><small>{t("원리와 개념", "How it works")}</small></a>
         </div>
         <nav>
           {GROUPS.map(([g, ko, en]) => <div key={g}>
             <h4>{lang === "ko" ? ko : en}</h4>
-            {AREAS.filter((a) => a.group === g && !(g === "edu" && ["easy", "learn"].includes(a.id))).map((a) =>
+            {AREAS.filter((a) => a.group === g && !(g === "edu" && ["course", "easy", "learn"].includes(a.id))).map((a) =>
               <a key={a.id} href={areaHref(a)} className={id === a.id ? "on" : ""} aria-current={id === a.id ? "page" : undefined}>
                 <Icon name={a.icon} />{lang === "ko" ? a.ko : a.en}
                 {a.status === "impl" && <span className="st" title={t("구현됨 · 일부 미검증", "implemented · partly unverified")}>{t("구현", "impl")}</span>}
@@ -70,7 +80,7 @@ export default function App() {
               </a>)}
           </div>)}
         </nav>
-        <div className="foot"><span>v0.6.0</span>
+        <div className="foot"><span>{version && `v${version}`}</span>
           <Looks />
           <span>by HackNyang</span></div>
       </aside>
@@ -79,6 +89,7 @@ export default function App() {
         <button className="iconbtn menu" aria-label={t("메뉴", "Menu")} onClick={() => setNav(true)}><Icon name="menu" /></button>
         <div className="crumb">{group && <span>{lang === "ko" ? group[1] : group[2]}</span>}{group && <Icon name="chev" size={13} />}<b>{cur ? (lang === "ko" ? cur.ko : cur.en) : ""}</b></div>
         <span className="spacer" />
+        {parts[0] !== "edu" && <BackToUnit />}
         <Context />
         <span className="seal" title={t("DFC는 증거를 읽기 전용으로만 엽니다. 결과는 사건 폴더에만 저장되며 원본 장치에는 쓰지 않습니다.", "DFC opens evidence read-only. Results go to the case folder, never to the source device.")}>
           <Icon name="lock" /><span className="lbl">{t("읽기 전용 · 원본 보호", "Read-only · evidence protected")}</span></span>
@@ -87,7 +98,8 @@ export default function App() {
         <div className="seg" role="radiogroup" aria-label="language"><button className={lang === "ko" ? "on" : ""} onClick={() => st.setLang("ko")}>한</button><button className={lang === "en" ? "on" : ""} onClick={() => st.setLang("en")}>EN</button></div>
         <button className="iconbtn" onClick={() => st.setTheme(st.theme === "dark" ? "light" : "dark")} aria-label={t("테마 전환", "Toggle theme")}><Icon name={st.theme === "dark" ? "sun" : "moon"} /></button>
       </header>
-      <main id="main">{page}</main>
+      <main id="main"><Guard key={parts.slice(0, 2).join("/")} text={[t("이 화면을 불러오지 못했습니다", "This screen could not be loaded"), t("다른 화면은 그대로 쓸 수 있습니다.", "All other screens still work."), t("다시 불러오기", "Load again")]}>
+        <Suspense fallback={<p className="page muted">{t("불러오는 중…", "Loading…")}</p>}>{screen}</Suspense></Guard></main>
       <Dock />
       {pal && <Palette close={() => setPal(false)} />}
     </div>
@@ -133,15 +145,23 @@ function Looks() {
   </div>;
 }
 
+/** From a tool back to the lesson it was opened for. Only a training case of the academy has it; a real case never does. */
+function BackToUnit() {
+  const { t } = useT();
+  const unit = trainingOf(useCase("context").c)?.academy;
+  if (!/^u\d+$/.test(unit ?? "")) return null;
+  return <a className="chip amber" href={`#/edu/course/${unit}`} style={{ textDecoration: "none" }}><Icon name="back" />{t(`${unit.slice(1)}단원으로`, `Unit ${unit.slice(1)}`)}</a>;
+}
+
 /** Case / evidence switcher: the one place that sets what every screen works on. */
 function Context() {
   const st = useSt();
   const { t } = useT();
   const [open, setOpen] = useState(false);
-  const { c, ev } = useCase();
+  const { c, ev } = useCase("context");
   const { data: cases } = useApi<any[]>(open ? "/api/cases" : null, [open]);
   const [peek, setPeek] = useState<number | null>(null);
-  const { data: pc } = useApi<any>(open && (peek ?? st.caseId) ? `/api/cases/${peek ?? st.caseId}` : null, [open, peek]);
+  const { data: pc } = useApi<any>(open && (peek ?? st.caseId) ? `/api/cases/${peek ?? st.caseId}/context` : null, [open, peek]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

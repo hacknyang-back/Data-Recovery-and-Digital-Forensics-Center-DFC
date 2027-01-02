@@ -120,8 +120,8 @@
     ko: TRIM
     en: TRIM
   def:
-    ko: SSD에 해제된 블록을 알려 내부적으로 지우게 하는 명령.
-    en: A command telling an SSD which blocks are freed so it can erase them internally.
+    ko: SSD에 해제된 블록을 알리는 명령. 그 뒤에 무엇이 읽히는지는 장치, 연결 방식, 설정에 따라 다르다.
+    en: A command telling an SSD which blocks are free. What is read there afterwards depends on the device, the connection and the settings.
   links:
   - c-deletion
 - id: g-image
@@ -156,8 +156,8 @@
     ko: 해시
     en: Hash
   def:
-    ko: 임의 데이터의 고정 길이 지문.
-    en: A fixed-length fingerprint of arbitrary data.
+    ko: 내용으로 계산한 고정 길이 값. 내용이 같으면 같고, 1비트만 달라도 다르다.
+    en: A value of fixed length computed from the content. It is the same for the same content and different after a change of one bit.
   links:
   - c-hash-integrity
 - id: g-coc

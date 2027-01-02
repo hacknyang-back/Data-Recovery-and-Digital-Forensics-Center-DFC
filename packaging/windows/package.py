@@ -249,10 +249,15 @@ def git(*a):
     return r.stdout.strip()
 
 
-def build():
-    dst = OUT / NAME
-    if dst.exists():
-        shutil.rmtree(dst)
+def build(development=False):
+    if development:
+        OUT.mkdir(exist_ok=True)
+        dst = Path(tempfile.mkdtemp(prefix="dev-", dir=OUT))
+        print(f"development folder: {dst}")
+    else:
+        dst = OUT / NAME
+        if dst.exists():
+            shutil.rmtree(dst)
     app = dst / "app"
     (app / "python").mkdir(parents=True)
     print("python runtime"), python_runtime(app / "python")
@@ -279,7 +284,10 @@ def build():
     # Compiled now, never written at run time: fast start and a program folder that stays as shipped.
     py = app / "python" / "python.exe"
     # -B: what this run imports itself would be written first, with the builder's folder in it, and then be left as it is.
-    subprocess.run([str(py), "-B", "-X", "utf8", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash",
+    workers = int(os.environ.get("DFC_BUILD_JOBS", "0"))
+    if workers < 0:
+        raise ValueError("invalid DFC_BUILD_JOBS")
+    subprocess.run([str(py), "-B", "-X", "utf8", "-m", "compileall", "-q", "-j", str(workers), "--invalidation-mode", "unchecked-hash",
                     "-s", str(app), str(app / "python" / "Lib"), str(app / "backend")], check=True)
     check_runtime(dst)
     files = sorted(p for p in dst.rglob("*") if p.is_file())
@@ -291,6 +299,8 @@ def build():
     leaks = [p for p in files if home.encode("utf-8") in p.read_bytes().lower() or home.replace("\\", "/").encode() in p.read_bytes().lower()]
     if leaks:  # build paths would show the builder's account name
         sys.exit("the builder's home folder is written in: " + ", ".join(str(p.relative_to(dst)) for p in leaks[:10]))
+    if development:
+        return
     z = OUT / f"{NAME}.zip"
     z.unlink(missing_ok=True)
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as f:
@@ -376,11 +386,16 @@ def sources():
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("--sources", action="store_true")
+    mode = a.add_mutually_exclusive_group()
+    mode.add_argument("--sources", action="store_true")
+    mode.add_argument("--development", action="store_true")
     a.add_argument("--check-sources", action="store_true")
     a = a.parse_args()
     if a.check_sources:
         print(f"sources of the Cygwin packages: {len(cygwin_sources())} found")
+        sys.exit()
+    if a.development:
+        build(development=True)
         sys.exit()
     sources() if a.sources else build()
     zips = sorted(OUT.glob(f"{NAME}*.zip"))

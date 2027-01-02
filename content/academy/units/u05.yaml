@@ -1,0 +1,115 @@
+id: u05
+rev: 1
+question: {ko: "이름이 남으면 내용도 남았는가?", en: "If the name is still there, is the content too?"}
+task: {ko: "파일 하나를 이름, 정보, 내용의 세 자리에서 따로 찾습니다.", en: "Find one file in three separate places: its name, its metadata and its content."}
+outcome: {ko: "클러스터 번호에서 내용의 자리를 계산하고, 이름과 내용을 나눠 확인할 수 있습니다.", en: "You can compute where the content is from a cluster number and check name and content separately."}
+why:
+  ko: "04단원에서 파일시스템의 시작을 찾았습니다. FAT 파일시스템은 파일의 이름과 정보를 한 자리에, 내용을 다른 자리에 둡니다. 그래서 한쪽을 봤다고 다른 쪽까지 확인한 것은 아닙니다."
+  en: "In unit 04 you found the start of the file system. FAT keeps the name and the metadata of a file in one place and its content in another. Seeing one does not confirm the other."
+predict:
+  q: {ko: "파일 이름, 파일 크기, 파일의 글자는 디스크에서 같은 자리에 있을까요?", en: "Are the name of a file, its size and its text at the same place on the disk?"}
+  options:
+  - {id: p1, ko: "셋 다 한 자리에 이어져 있다", en: "All three are together in one place"}
+  - {id: p2, ko: "이름과 크기는 함께, 글자는 다른 자리에 있다", en: "Name and size are together, the text is elsewhere"}
+  - {id: p3, ko: "셋 다 서로 다른 자리에 있다", en: "Each one is in a place of its own"}
+observe:
+- id: parts
+  type: tabs
+  title: {ko: "REPORT.PDF를 찾아가는 네 자리", en: "Four places on the way through REPORT.PDF"}
+  does: {ko: "①부터 차례로 누르세요. 앞 자리에서 읽은 숫자가 다음 자리를 알려 줍니다.", en: "Press them in order from ①. The number read in one place leads to the next."}
+  tabs:
+  - {src: u05.report, focus: first, title: {ko: "① 이름과 정보", en: "① Name and metadata"}, note: {ko: "디렉터리 항목 32바이트입니다. 이름, 시각, 크기({{u05.report.size|n}}바이트)와 **시작 클러스터 {{u05.report.first}}**이 있습니다. 글자는 없습니다.", en: "The directory entry, 32 bytes: name, times, size ({{u05.report.size|n}} bytes) and **first cluster {{u05.report.first}}**. The text is not here."}}
+  - {src: u05.fat, focus: c3, title: {ko: "② FAT 표", en: "② FAT table"}, note: {ko: "클러스터마다 칸이 하나 있고, 다음 클러스터의 번호를 적습니다. 이 표본은 FAT16이라 칸이 2바이트이고, FAT32는 4바이트입니다. 3번 칸은 4, 4번은 5, 5번은 6, 6번은 `FFFF`(끝)입니다. 이 파일은 클러스터 {{u05.first}}~{{u05.last}}번을 씁니다. `0000`인 7번부터는 지금 어느 파일에도 배정되지 않았습니다.", en: "Every cluster has a field with the number of the next cluster: 2 bytes on FAT16, as here, 4 bytes on FAT32. Field 3 says 4, field 4 says 5, field 5 says 6, field 6 says `FFFF` (end). The file uses clusters {{u05.first}} to {{u05.last}}. From 7 on the fields are `0000`: not given to any file now."}}
+  - {src: u05.data, title: {ko: "③ 내용", en: "③ Content"}, note: {ko: "데이터 영역은 LBA {{u05.data_lba|n}}에서 2번 클러스터로 시작하고, 클러스터 하나는 섹터 {{u05.spc}}개입니다. {{u05.data_lba|n}} + ({{u05.first}} − 2) × {{u05.spc}} = LBA {{u05.lba|n}}, 곧 {{u05.at|n}}바이트 자리입니다. PDF의 첫 글자 `%PDF`가 여기에 있습니다.", en: "The data area starts at LBA {{u05.data_lba|n}} with cluster 2, and a cluster is {{u05.spc}} sectors. {{u05.data_lba|n}} + ({{u05.first}} − 2) × {{u05.spc}} = LBA {{u05.lba|n}}, byte {{u05.at|n}}. The first letters of the PDF, `%PDF`, are here."}}
+  - {src: u05.end, title: {ko: "④ 파일의 끝", en: "④ End of the file"}, note: {ko: "파일은 {{u05.report.size|n}}바이트이고, 받은 클러스터 {{u05.clusters}}개는 {{u05.held|n}}바이트입니다. `%%EOF` 뒤에 남는 {{u05.slack}}바이트를 **파일 슬랙(file slack)**이라고 합니다. 이 표본에서는 0으로 채워져 있습니다.", en: "The file has {{u05.report.size|n}} bytes, its {{u05.clusters}} clusters hold {{u05.held|n}}. The {{u05.slack}} bytes left after `%%EOF` are called **file slack**. In this sample they are filled with zeros."}}
+- id: space
+  type: cells
+  src: u05.cells
+  title: {ko: "클러스터 2~49번의 상태", en: "The state of clusters 2 to 49"}
+  does: {ko: "FAT의 칸과 그 자리의 바이트를 함께 읽은 결과입니다. 배정되지 않았는데 바이트가 남은 자리를 보세요.", en: "Read from the FAT fields and the bytes at each place. Look for places that belong to no file but still hold bytes."}
+  legend:
+  - {s: used, mark: "●", tone: meta, ko: "배정됨", en: "allocated"}
+  - {s: left, mark: "○", tone: a, ko: "배정 안 됨, 바이트가 남음", en: "not allocated, bytes left"}
+  - {s: empty, mark: "·", tone: none, ko: "배정 안 됨, 모두 0", en: "not allocated, all zeros"}
+- id: terms
+  type: more
+  title: {ko: "더 알아보기: 할당, 미할당, 슬랙", en: "More: allocated, unallocated, slack"}
+  body:
+    ko: |
+      - **할당된 공간(allocated space)**: 지금 어떤 파일에 배정된 클러스터입니다.
+      - **미할당 공간(unallocated space)**: 어느 파일에도 배정되지 않은 클러스터입니다. 전에 쓰던 파일의 바이트가 남아 있을 수 있습니다.
+      - **파일 슬랙**: 할당된 마지막 클러스터에서 파일이 끝난 뒤의 자리입니다. 운영체제가 0으로 채우기도 하고, 그 클러스터를 전에 쓰던 파일의 바이트가 남기도 합니다. 그래서 슬랙에서 읽은 글자는 지금 파일의 내용이라고 말할 수 없습니다.
+      - **메타데이터(metadata)**: 이름, 시각, 크기, 자리처럼 파일에 관해 적은 정보입니다.
+    en: |
+      - **Allocated space**: clusters that belong to a file now.
+      - **Unallocated space**: clusters that belong to no file. Bytes of a file that used them before may still be there.
+      - **File slack**: the rest of the last allocated cluster after the end of the file. The operating system may fill it with zeros, or bytes of an earlier file may remain. So text read in slack cannot be called content of the present file.
+      - **Metadata**: what is recorded about a file, such as name, times, size and location.
+tools:
+- {route: /pro/disk, ko: "디스크 탐색기", en: "Disk Explorer", does: {ko: "폴더와 파일을 보여 주고, 고른 파일이 쓰는 블록을 지도에 표시합니다. REPORT.PDF를 골라 보세요.", en: "Shows folders and files, and marks the blocks of the chosen file on the map. Choose REPORT.PDF."}}
+- {route: /pro/hex, ko: "Hex·섹터 뷰어", en: "Hex & Sector viewer", does: {ko: "이동 칸에 `lba{{u05.lba}}`라고 적으면 REPORT.PDF의 첫 바이트가 나옵니다. %PDF로 시작하는지 보세요.", en: "Type `lba{{u05.lba}}` in the go-to field to see the first bytes of REPORT.PDF. Check that they start with %PDF."}}
+lab: lab-fat-basic
+compare:
+- {ko: "이름과 크기", en: "Name and size", seen: {ko: "디렉터리 항목에 함께 있음 ({{u05.report.offset|n}}바이트 자리)", en: "Together in the directory entry (byte {{u05.report.offset|n}})"}, ok: true}
+- {ko: "내용", en: "Content", seen: {ko: "다른 자리에 있음 ({{u05.at|n}}바이트 자리)", en: "Somewhere else (byte {{u05.at|n}})"}, ok: true}
+- {ko: "지운 BUDGET.TXT의 내용", en: "The content of the deleted BUDGET.TXT", seen: {ko: "FAT의 칸은 {{u05.gone.fat}}이지만 {{u05.gone.at|n}}바이트 자리에 글자가 남아 있음", en: "Its FAT field is {{u05.gone.fat}}, but text is still at byte {{u05.gone.at|n}}"}, ok: true}
+mistake:
+  wrong: {ko: "“목록에 이름과 크기가 나오니 파일이 온전하다.”", en: "“Name and size are listed, so the file is intact.”"}
+  right: {ko: "이름과 크기는 디렉터리 항목에서 읽은 것입니다. 내용의 자리를 다른 파일이 다시 썼더라도 항목은 그대로 남을 수 있습니다.", en: "Name and size come from the directory entry. The entry can stay as it is even when another file has been written over the content."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: numbers
+    material: {block: logo, src: u05.logo.entry, title: {ko: "LOGO.PNG의 디렉터리 항목", en: "The directory entry of LOGO.PNG"}}
+    q: {ko: "LOGO.PNG의 시작 클러스터를 읽고, 내용이 시작하는 LBA와 바이트 위치를 계산하세요. 데이터 영역은 LBA {{u05.data_lba|n}}에서 2번 클러스터로 시작하고, 클러스터 하나는 섹터 {{u05.spc}}개(512바이트씩)입니다.", en: "Read the first cluster of LOGO.PNG and compute the LBA and the byte position where its content starts. The data area starts at LBA {{u05.data_lba|n}} with cluster 2; a cluster is {{u05.spc}} sectors of 512 bytes."}
+    fields:
+    - {id: lba, ko: "LBA", en: "LBA", unit: {ko: "", en: ""}, answer: "{{u05.logo.lba}}", traps: [{value: "{{u05.logo.first}}", say: {ko: "그 값은 클러스터 번호입니다. LBA로 바꿔야 합니다.", en: "That is the cluster number. It has to be turned into an LBA."}}, {value: "{{u05.logo.without_two}}", say: {ko: "데이터 영역은 0번이 아니라 2번 클러스터로 시작합니다. 먼저 2를 빼세요.", en: "The data area starts with cluster 2, not 0. Subtract 2 first."}}, {value: "{{u05.logo.without_times}}", say: {ko: "클러스터 하나가 섹터 2개입니다. (번호 − 2)에 2를 곱하세요.", en: "A cluster is 2 sectors. Multiply (number − 2) by 2."}}]}
+    - {id: at, ko: "바이트 위치", en: "Byte position", unit: {ko: "바이트", en: "bytes"}, answer: "{{u05.logo.at}}", traps: [{value: "{{u05.logo.lba}}", say: {ko: "그 값은 LBA입니다. 512를 곱하세요.", en: "That is the LBA. Multiply it by 512."}}]}
+    look: {ko: "‘③ 내용’의 계산식에서 3 대신 이 파일의 시작 클러스터를 넣어 보세요.", en: "In the calculation under “③ Content”, put the first cluster of this file in place of the 3."}
+    mark: {block: logo, field: first}
+    explain: {ko: "{{u05.data_lba|n}} + ({{u05.logo.first}} − 2) × {{u05.spc}} = {{u05.logo.lba|n}}, {{u05.logo.lba|n}} × 512 = {{u05.logo.at|n}}바이트입니다.", en: "{{u05.data_lba|n}} + ({{u05.logo.first}} − 2) × {{u05.spc}} = {{u05.logo.lba|n}}, and {{u05.logo.lba|n}} × 512 = {{u05.logo.at|n}} bytes."}
+  - id: a2
+    type: numbers
+    material: {block: gone, src: u05.budget, title: {ko: "지운 BUDGET.TXT의 디렉터리 항목", en: "The directory entry of the deleted BUDGET.TXT"}}
+    q: {ko: "지운 파일의 항목에도 시작 클러스터가 남아 있습니다. 내용이 시작하던 LBA와 바이트 위치를 계산하세요. 데이터 영역은 LBA {{u05.data_lba|n}}에서 2번 클러스터로 시작하고, 클러스터 하나는 섹터 {{u05.spc}}개입니다.", en: "The entry of a deleted file still has its first cluster. Compute the LBA and the byte position where its content started. The data area starts at LBA {{u05.data_lba|n}} with cluster 2; a cluster is {{u05.spc}} sectors."}
+    fields:
+    - {id: lba, ko: "LBA", en: "LBA", unit: {ko: "", en: ""}, answer: "{{u05.gone.lba}}", traps: [{value: "{{u05.gone.first}}", say: {ko: "그 값은 클러스터 번호입니다. LBA로 바꿔야 합니다.", en: "That is the cluster number. It has to be turned into an LBA."}}, {value: "{{u05.gone.without_two}}", say: {ko: "먼저 2를 빼세요. 데이터 영역은 2번 클러스터로 시작합니다.", en: "Subtract 2 first: the data area starts with cluster 2."}}]}
+    - {id: at, ko: "바이트 위치", en: "Byte position", unit: {ko: "바이트", en: "bytes"}, answer: "{{u05.gone.at}}", traps: [{value: "{{u05.gone.lba}}", say: {ko: "그 값은 LBA입니다. 512를 곱하세요.", en: "That is the LBA. Multiply it by 512."}}]}
+    look: {ko: "항목의 ‘시작 클러스터’ 칸을 읽고 ‘③ 내용’의 계산식에 넣으세요.", en: "Read “First cluster” in the entry and put it into the calculation under “③ Content”."}
+    mark: {block: gone, field: first}
+    explain: {ko: "{{u05.data_lba|n}} + ({{u05.gone.first}} − 2) × {{u05.spc}} = {{u05.gone.lba|n}}, 바이트로는 {{u05.gone.at|n}}입니다.", en: "{{u05.data_lba|n}} + ({{u05.gone.first}} − 2) × {{u05.spc}} = {{u05.gone.lba|n}}, which is byte {{u05.gone.at|n}}."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "지운 파일의 항목에서 이름 일부와 크기 {{u05.budget.size|n}}바이트를 읽었습니다. 내용도 남아 있다고 말할 수 있나요?", en: "In the entry of a deleted file you read part of the name and a size of {{u05.budget.size|n}} bytes. Can you say that the content is there too?"}
+    options:
+    - {id: k1, ko: "말할 수 있다. 크기가 남았으니 내용도 그만큼 남았다", en: "Yes. The size is there, so that much content is too"}
+    - {id: k2, ko: "아직 모른다. 시작 클러스터의 자리로 가서 지금 무엇이 있는지 봐야 한다", en: "Not yet. You have to go to its first cluster and see what is there now"}
+    - {id: k3, ko: "말할 수 없다. 지우면 내용이 0으로 바뀐다", en: "No. Deleting turns the content into zeros"}
+    - {id: k4, ko: "말할 수 있다. 이름의 첫 글자만 사라졌다", en: "Yes. Only the first letter of the name is gone"}
+    answer: k2
+    look: {ko: "‘근거 비교’의 첫 두 줄에서 이름과 내용의 바이트 자리를 견줘 보세요.", en: "Compare the byte positions of name and content in the first two lines under “Compare”."}
+    mark: {block: compare}
+    explain: {ko: "항목과 내용은 자리가 다릅니다. 항목은 어디를 봐야 하는지 알려 줄 뿐이고, 그 자리에 지금 무엇이 있는지는 가서 읽어야 압니다.", en: "Entry and content are in different places. The entry only tells where to look; what is there now has to be read."}
+  - id: b2
+    type: choice
+    q: {ko: "FAT의 {{u05.gone.first}}번 칸이 {{u05.gone.fat}}입니다. 이 값만으로 말할 수 있는 것은 무엇인가요?", en: "Field {{u05.gone.first}} of the FAT is {{u05.gone.fat}}. What can you say from this value alone?"}
+    options:
+    - {id: k1, ko: "그 클러스터의 바이트가 모두 0이다", en: "All bytes of that cluster are 0"}
+    - {id: k2, ko: "그 클러스터는 한 번도 쓴 적이 없다", en: "That cluster was never used"}
+    - {id: k3, ko: "그 클러스터에는 되살릴 파일이 있다", en: "There is a file to recover in that cluster"}
+    - {id: k4, ko: "지금 어느 파일에도 배정되지 않았다. 바이트가 남았는지는 그 자리를 봐야 안다", en: "It belongs to no file now. Whether bytes are left has to be seen at that place"}
+    answer: k4
+    look: {ko: "‘클러스터 2~49번의 상태’에서 배정되지 않은 칸이 두 가지인 까닭을 보세요.", en: "See under “The state of clusters 2 to 49” why there are two kinds of unallocated places."}
+    mark: {block: space}
+    explain: {ko: "FAT의 칸은 배정 상태만 적습니다. 이 표본의 {{u05.gone.first}}번 클러스터에는 지운 파일의 글자가 남아 있고, 49번은 모두 0입니다. 두 칸의 값은 똑같이 0000입니다.", en: "The FAT only records whether a cluster is given to a file. In this sample cluster {{u05.gone.first}} still has the text of a deleted file and cluster 49 is all zeros, yet both fields are 0000."}
+say: {ko: "이름을 읽은 자리와 내용을 읽은 자리를 바이트 위치로 적고, 왜 따로 확인해야 하는지 써 보세요.", en: "Write the byte positions where you read the name and the content, and why both have to be checked."}
+bridge:
+  learned: {ko: "이름과 정보는 항목에서, 내용은 클러스터에서 따로 찾았습니다.", en: "You found name and metadata in the entry and the content in its clusters."}
+  next: {ko: "다음은 파일을 지울 때 이 가운데 어떤 바이트가 바뀌는지 봅니다.", en: "Next, see which of these bytes change when the file is deleted."}
+links: [c-fat, c-storage-basics]
+sources:
+- {title: "Microsoft: FAT32 File System Specification 1.03", url: "https://download.microsoft.com/download/1/6/1/161ba512-40e2-4cc9-843a-923143f3456c/fatgen103.doc", says: {ko: "디렉터리 항목, FAT의 칸, 데이터 영역이 2번 클러스터로 시작하는 것", en: "The directory entry, the fields of the FAT, the data area starting with cluster 2"}}
+- {title: "NIST SP 800-86", url: "https://csrc.nist.gov/pubs/sp/800/86/final", says: {ko: "할당되지 않은 공간과 슬랙에 남은 자료", en: "Data left in unallocated space and slack"}}

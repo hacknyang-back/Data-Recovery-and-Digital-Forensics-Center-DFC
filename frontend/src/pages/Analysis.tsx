@@ -9,7 +9,7 @@ const isPriv = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\
 /* ============================================================== Network */
 export function NetworkPage() {
   const { t } = useT();
-  const { ev } = useCase();
+  const { ev } = useCase("context");
   const evId = ev?.kind === "pcap" ? ev.id : null;
   const { data, error, loading } = useApi<any>(evId ? `/api/evidence/${evId}/network` : null, [evId]);
   const [host, setHost] = useState<string | null>(null);

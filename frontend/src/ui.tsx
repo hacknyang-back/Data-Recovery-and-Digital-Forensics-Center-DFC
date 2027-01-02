@@ -68,7 +68,7 @@ export function Empty({ mood = "think", title, children, action }: { mood?: Mood
 export function NeedEvidence({ accepts }: { accepts?: string[] }) {
   const { t } = useT();
   const st = useSt();
-  const { c, ev, pending } = useCase();
+  const { c, ev, pending } = useCase("context");
   const ok = (c?.evidence ?? []).filter((e: any) => !accepts || accepts.includes(e.kind));
   const fits = !!ev && (!accepts || accepts.includes(ev.kind));
   // nothing usable in this case: look for matching evidence in the other cases
@@ -76,7 +76,7 @@ export function NeedEvidence({ accepts }: { accepts?: string[] }) {
   useEffect(() => {
     if (fits || !c || ok.length || !accepts) { setElsewhere([]); return; }
     let live = true;
-    api<any[]>("/api/cases").then((cs) => Promise.all(cs.filter((x) => x.id !== c.id && x.n_evidence).map((x) => api<any>(`/api/cases/${x.id}`))))
+    api<any[]>("/api/cases").then((cs) => Promise.all(cs.filter((x) => x.id !== c.id && x.n_evidence).map((x) => api<any>(`/api/cases/${x.id}/context`))))
       .then((full) => live && setElsewhere(full.flatMap((x) => (x.evidence ?? []).filter((e: any) => accepts.includes(e.kind)).map((e: any) => ({ cid: x.id, cname: x.name, e })))))
       .catch(() => {});
     return () => { live = false; };
@@ -137,10 +137,11 @@ export function Split({ id, init, min = 220, children, style }: { id: string; in
 const Frag = ({ children }: { children: ReactNode }) => <>{children}</>;
 
 /** Virtualized table: renders only visible rows, so 100k results stay smooth. */
-export function VTable<R>({ rows, cols, rowH: wanted, height = 480, onRow, selected, empty }: {
-  rows: R[]; cols: { h: ReactNode; w: string; r: (x: R) => ReactNode; cls?: string }[]; rowH?: number; height?: number | string;
+export function VTable<R>({ rows, anchor, cols, rowH: wanted, height = 480, onRow, selected, empty }: {
+  rows: R[]; anchor?: R | null; cols: { h: ReactNode; w: string; r: (x: R) => ReactNode; cls?: string }[]; rowH?: number; height?: number | string;
   onRow?: (x: R, i: number) => void; selected?: (x: R) => boolean; empty?: ReactNode }) {
-  const rowH = wanted ?? (useSt().design === "dense" ? 28 : 34);
+  const dense = useSt().design === "dense";
+  const rowH = wanted ?? (dense ? 28 : 34);
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [vh, setVh] = useState(600);
@@ -149,15 +150,23 @@ export function VTable<R>({ rows, cols, rowH: wanted, height = 480, onRow, selec
     const ro = new ResizeObserver(() => setVh(el.clientHeight)); ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => {
+    if (anchor == null || !ref.current) return;
+    const i = rows.indexOf(anchor);
+    if (i < 0) return;
+    const el = ref.current;
+    if (i * rowH < el.scrollTop || (i + 1) * rowH + 34 > el.scrollTop + el.clientHeight)
+      el.scrollTop = Math.max(0, i * rowH - el.clientHeight / 2 + rowH);
+  }, [rows, anchor, rowH]);
   const tpl = cols.map((c) => c.w).join(" ");
-  const first = Math.max(0, Math.floor(top / rowH) - 8);
+  const first = Math.max(0, Math.min(rows.length - 1, Math.floor(top / rowH)) - 8);
   const last = Math.min(rows.length, Math.ceil((top + vh) / rowH) + 8);
   return <div ref={ref} className="vt" style={{ height }} onScroll={(e) => setTop((e.target as HTMLDivElement).scrollTop)} role="table">
     <div className="vhead" style={{ gridTemplateColumns: tpl }} role="row">{cols.map((c, i) => <div key={i} role="columnheader" className={c.cls}>{c.h}</div>)}</div>
     <div style={{ height: rows.length * rowH, position: "relative" }}>
       {rows.slice(first, last).map((r, k) => { const i = first + k; return (
         <div key={i} role="row" className={`vrow ${selected?.(r) ? "sel" : ""}`} style={{ top: i * rowH, height: rowH, gridTemplateColumns: tpl }}
-          onClick={() => onRow?.(r, i)} tabIndex={onRow ? 0 : undefined} onKeyDown={(e) => { if (e.key === "Enter") onRow?.(r, i); }}>
+          onClick={() => onRow?.(r, i)} tabIndex={onRow ? 0 : undefined} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRow?.(r, i); }}>
           {cols.map((c, j) => <div key={j} role="cell" className={c.cls}>{c.r(r)}</div>)}</div>); })}
     </div>
     {!rows.length && empty}
@@ -228,4 +237,22 @@ export function useSorted<R>(rows: R[], init: { key: keyof R | null; dir: 1 | -1
   const [s, setS] = useState(init);
   const sorted = useMemo(() => (s.key ? [...rows].sort((a: any, b: any) => (a[s.key!] > b[s.key!] ? s.dir : a[s.key!] < b[s.key!] ? -s.dir : 0)) : rows), [rows, s]);
   return { sorted, s, sortBy: (k: keyof R) => setS({ key: k, dir: s.key === k ? (-s.dir as 1 | -1) : 1 }) };
+}
+
+/** Where a content item is shown. */
+const ROUTE: Record<string, string> = { concepts: "edu/learn", visuals: "edu/visual", practice: "edu/practice", scenarios: "edu/investigation",
+  assessment: "edu/assessment", features: "pro", glossary: "edu/learn", easy: "edu/easy" };
+const FEATURE_ROUTE: Record<string, string> = { "f01-disk-explorer": "disk", "f02-deleted-recovery": "deleted", "f03-partition-recovery": "partition",
+  "f04-carving": "carving", "f05-media-recovery": "media", "f06-imaging": "imaging", "f07-hex": "hex", "f08-memory": "memory", "f09-windows": "windows",
+  "f10-linux": "linux", "f11-network": "network", "f12-browser-meta": "metadata", "f13-timeline": "timeline", "f14-evidence": "evidence", "f15-reports": "reports", "f16-case": "case" };
+export function hrefOf(r: any) {
+  if (r.kind === "features") return `#/pro/${r.route ?? FEATURE_ROUTE[r.id] ?? ""}`;
+  if (r.kind === "assessment") return "#/edu/assessment";
+  return `#/${ROUTE[r.kind]}/${r.id}`;
+}
+
+export function Sources({ items }: { items: any[] }) {
+  const { t, tt } = useT();
+  return <details className="small"><summary>{t("근거 자료", "Sources")} ({items.length})</summary>
+    <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{items.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.title}</a>{x.says && <> · {tt(x.says)}</>}</li>)}</ul></details>;
 }

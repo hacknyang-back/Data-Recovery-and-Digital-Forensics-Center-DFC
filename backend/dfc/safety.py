@@ -64,8 +64,8 @@ def write_result(path, data, source_path):
     return target
 
 
-def save_result(path, pieces, source_path):
-    """write_result() for content that comes in pieces: nothing is held in memory, and the file appears when it is complete.
+def save_result(path, pieces, source_path, *, expected_size=None):
+    """Publish a staged stream without replacement. A known short recovery gets a separate partial_ name.
     Returns (path, size, SHA-256, first and last 1,024 bytes)."""
     target = check_output_file(path, source_path)
     fd, part = tempfile.mkstemp(prefix=".dfc-", dir=target.parent)
@@ -77,18 +77,32 @@ def save_result(path, pieces, source_path):
                     room = shutil.disk_usage(target.parent).free
                     if room < len(b):
                         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-                f.write(b)
+                if f.write(b) != len(b):
+                    raise OSError(errno.EIO, "short write while saving recovery output")
                 h.update(b)
-                size, head, tail, room = size + len(b), (head + b)[:1024], (tail + b)[-1024:], room - len(b)
+                head += b[:1024 - len(head)]
+                tail = (tail + b[-1024:])[-1024:]
+                size += len(b)
+                room -= len(b)
+        if expected_size is not None and size != expected_size:
+            if not size or size > expected_size:
+                raise OSError(errno.EIO, "invalid recovery output length")
+            target = check_output_file(safe_join(target.parent, "partial_" + target.name), source_path)
         if target.exists():
             with open(target, "rb") as f:
                 same = target.stat().st_size == size and hashlib.file_digest(f, "sha256").digest() == h.digest()
             if same:  # a resumed job: already there
                 return target, size, h.hexdigest(), head, tail
             refuse_protected(target)
-            if not in_cases(target):
-                raise SafetyError(f"이미 있는 파일은 덮어쓰지 않습니다. 빈 폴더를 고르세요 / will not replace an existing file, choose an empty folder: {target.name}")
-        os.replace(part, target)
+            raise SafetyError(f"이미 있는 파일은 덮어쓰지 않습니다 / will not replace an existing file: {target.name}")
+        try:
+            # Publish only if still absent, including when two jobs race for the same name.
+            if IS_WINDOWS:
+                os.rename(part, target)
+            else:
+                os.link(part, target)
+        except FileExistsError as x:
+            raise SafetyError(f"이미 있는 파일은 덮어쓰지 않습니다 / will not replace an existing file: {target.name}") from x
         return target, size, h.hexdigest(), head, tail
     finally:
         Path(part).unlink(missing_ok=True)

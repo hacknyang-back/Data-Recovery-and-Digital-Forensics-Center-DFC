@@ -14,7 +14,7 @@ def test_the_version_is_the_same_everywhere():
     v = re.search(r'^VERSION = "([\d.]+)"', read("backend/dfc/config.py"), re.M)[1]
     name = f"DFC 루페 {v} (Windows)"
     program = read("packaging/windows/shell/Program.cs")
-    assert f"<span>v{v}</span>" in read("frontend/src/App.tsx")
+    assert not re.search(r"\bv?\d+\.\d+\.\d+\b", read("frontend/src/App.tsx"))  # the side menu asks /api/system
     assert config.EDITION == (name if config.WINDOWS else None)
     assert f'AssemblyVersion("{v}.0")' in program and f'AssemblyInformationalVersion("{name}")' in program
     assert f'version="{v}.0" name="HackNyang.DFC"' in read("packaging/windows/shell/app.manifest")

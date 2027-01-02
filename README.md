@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기를 든 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
-    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0"><img src="https://img.shields.io/badge/release-v0.6.0-F2B233" alt="릴리스 v0.6.0"></a>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0"><img src="https://img.shields.io/badge/release-v0.7.0-F2B233" alt="릴리스 v0.7.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F2B233" alt="라이선스 Apache-2.0"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
@@ -10,12 +10,12 @@
     <img src="https://img.shields.io/badge/evidence-read--only-5B6B7C" alt="증거는 읽기 전용">
     <img src="https://img.shields.io/badge/bind-127.0.0.1%3A8760-555" alt="기본 주소 127.0.0.1:8760">
   </p>
-  <p><a href="#무엇을-하나요">소개</a> · <a href="#v060-같은-답을-더-빨리">v0.6.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
+  <p><a href="#무엇을-하나요">소개</a> · <a href="#v070-루페-아카데미">v0.7.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
 
 ## 무엇을 하나요
 
-HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습을 한 작업공간에서 제공하는 Ubuntu용 로컬 웹 도구입니다. 사건을 만들고 증거를 등록한 뒤 해시와 분석 엔진 정보를 확인하고, 결과를 타임라인과 보고서로 정리합니다. 마스코트 **루페**가 Easy Center와 각 화면의 안내를 맡고, 인터페이스와 학습 콘텐츠는 한국어와 영어를 모두 지원합니다.
+HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습을 한 작업공간에서 제공하는 Ubuntu·Windows용 로컬 도구입니다. 사건을 만들고 증거를 등록한 뒤 해시와 분석 엔진 정보를 확인하고, 결과를 타임라인과 보고서로 정리합니다. 마스코트 **루페**가 Easy Center와 각 화면의 안내를 맡고, 인터페이스와 학습 콘텐츠는 한국어와 영어를 모두 지원합니다.
 
 <table>
   <tr>
@@ -40,16 +40,34 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
   </tr>
 </table>
 
-## v0.6.0: 같은 답을 더 빨리
+## v0.7.0: 루페 아카데미
 
 > [!IMPORTANT]
-> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.6.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0)에 있습니다.
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. **학생과 함께 과정을 해 보지도 못했습니다.** Linux 파일과 Windows ZIP은 [v0.7.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)에 있습니다.
 
-전에 만든 사건과 설정을 그대로 엽니다. 만든 8 GiB 이미지로 Windows PC 한 대에서 쟀습니다.
+포렌식을 처음 배우는 사람이 **차례대로 끝까지 갈 수 있는 과정**을 더했습니다. 왼쪽 메뉴 맨 위의 **루페 아카데미**에서 큰 버튼 하나를 누르면 시작합니다.
 
-- **파티션 찾기가 36초에서 6초로, 카빙이 58초에서 15초로** 줄었습니다. 언어를 바꾸지 않고 읽는 법과 찾는 법을 고쳤습니다. Rust로도 만들어 겨뤘고, 왜 넣지 않았는지도 적었습니다.
-- **더 정확합니다.** 미리보기가 든 사진과 ZIP 안의 ZIP을 중간에서 자르지 않습니다. 읽히지 않는 섹터가 있어도 나머지를 끝까지 확인하고, 못 본 곳을 말합니다. 백업만 남은 파티션도 찾습니다.
-- **반쪽 결과를 구별합니다.** 도중에 실패하거나 꺼진 카빙의 결과에는 "완성되지 않음" 표시가 남고, 작업 기록에는 어떤 엔진으로 끝까지 했는지가 남습니다.
+[![05단원의 앞부분. 디렉터리 항목의 바이트를 눌러 이름, 크기, 시작 클러스터를 읽는 화면](docs/screenshots/academy-lesson.webp)](docs/screenshots/academy-lesson.webp)
+
+| 틀리면 다시 볼 자리를 알려 줍니다 | 끝내면 루페가 수료 휘장을 답니다 |
+| --- | --- |
+| [![08단원의 문제 B에서 틀린 답을 고르자 답 대신 다시 볼 자리를 알려 주는 화면](docs/screenshots/academy-check.webp)](docs/screenshots/academy-check.webp) | [![18단원을 마친 화면. 루페가 병장 모자를 쓰고 수료 휘장을 달았다](docs/screenshots/academy-finish.webp)](docs/screenshots/academy-finish.webp) |
+
+- **18단원.** 자료와 추정을 구분하는 데서 시작해 FAT, NTFS, ext4, 복구, Windows와 Linux의 흔적, 네트워크를 거쳐, 다른 사람이 다시 확인할 수 있는 보고서로 끝납니다. 이병에서 병장까지 올라갑니다.
+- **화면의 값은 모두 실습 이미지에서 읽었습니다.** 시험이 이미지를 다시 만들어 견줍니다.
+- **잠기는 것은 단원뿐입니다.** 분석 도구, 실습, 조사 사건은 처음부터 모두 열려 있습니다.
+- **조사 사건이 셋이 됐습니다.** 답이 “이 자료로는 모른다”인 질문도 있습니다.
+- **가르치던 것 가운데 틀린 것을 고쳤습니다.** 받은 자료를 보냈다고 가르치던 조사가 있었습니다. 어떻게 찾고 무엇과 견줘 고쳤는지 [가르치는 글도 틀린다](docs/LESSONS_v0.7.0.md)에 적었습니다.
+
+가르치는 분은 [수업 안내](docs/academy/TEACHER_GUIDE.md)와 [활동지](docs/academy/WORKSHEET.md)를 보세요. 다른 제품에 같은 과정을 만들려면 [공통 규격](docs/ACADEMY_CONTRACT.md)이 있습니다.
+
+## v0.6.0에서 바뀐 것
+
+만든 8 GiB 이미지로 Windows PC 한 대에서 쟀습니다.
+
+- **파티션 찾기가 36초에서 6초로, 카빙이 58초에서 15초로** 줄었습니다. 언어를 바꾸지 않고 읽는 법과 찾는 법을 고쳤습니다.
+- **더 정확합니다.** 미리보기가 든 사진과 ZIP 안의 ZIP을 중간에서 자르지 않습니다. 읽히지 않는 섹터가 있어도 끝까지 확인하고, 못 본 곳을 말합니다.
+- **반쪽 결과를 구별합니다.** 도중에 실패하거나 꺼진 카빙의 결과에는 "완성되지 않음" 표시가 남습니다.
 
 어떻게 재고, 고치고, 골랐는지는 [재고, 고치고, 겨룬 이야기](docs/PERFORMANCE_v0.6.0.md)에 있습니다. v0.5.2에서는 [남아 있던 약점](docs/SECURITY_LESSONS.md#v052-적어-두었던-약점)을 고쳤습니다.
 
@@ -125,7 +143,7 @@ Learning Center는 입문에서 심화까지 개념을 지도로 잇고, 각 개
 
 | 사건 시나리오 | 역량 평가 |
 | --- | --- |
-| [![퇴사 예정자의 설계 문서 유출 시나리오의 사건 개요, 증거 보드, 조사 질문](docs/screenshots/investigation.webp)](docs/screenshots/investigation.webp) | [![FAT 삭제, 부분 복구, 카빙 결과에 관한 객관식과 서술형 문항이 있는 Skill Assessment](docs/screenshots/assessment.webp)](docs/screenshots/assessment.webp) |
+| [![반납된 USB와 외부 통신 기록 시나리오의 사건 개요, 증거 보드, 통신 기록 발췌, 조사 질문](docs/screenshots/investigation.webp)](docs/screenshots/investigation.webp) | [![FAT 삭제, 부분 복구, 카빙 결과에 관한 객관식과 서술형 문항이 있는 Skill Assessment](docs/screenshots/assessment.webp)](docs/screenshots/assessment.webp) |
 
 ### 어디서나 찾고, 엔진을 확인하고
 
@@ -160,7 +178,7 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone --branch v0.6.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+git clone --branch v0.7.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
 cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
@@ -191,7 +209,11 @@ git checkout <새 버전 태그>
 
 ## Windows판
 
-> [v0.6.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0)에서 `HackNyang-DFC-0.6.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
+**Windows v0.7.0**은 18단원 교육과정과 공통 복구 등급을 지원합니다. [개발판 실행 방법](docs/windows/BUILD.md)과 [Windows 시험 기록](docs/windows/VERIFICATION.md)을 먼저 확인하세요. 파일 목록에서 경로·크기·수정 시각으로 정렬할 수 있고, 복구 결과의 저장 건수와 구조 검사 통과 건수를 따로 표시합니다. 일부만 읽힌 복구 파일은 `partial_`로 시작합니다. 원본과 완전히 일치하는지는 알고 있는 원본 바이트나 SHA-256으로 확인하세요.
+
+사건 작업공간에서 작업은 최신순으로 50개씩 열립니다. 감사 탭에서는 최근 200건을 확인하고 **보고서 → JSON 내보내기**에서 전체 기록을 저장할 수 있습니다. 내보낸 파일에 증거 경로와 분석가 메모가 들어가므로 공유 전에 내용을 확인하세요.
+
+> [v0.7.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)에서 `HackNyang-DFC-0.7.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
 
 Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
 
@@ -205,13 +227,13 @@ Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 
 | 데이터 복구 | RAW·E01 이미지의 파티션·파일시스템·섹터 탐색, FAT·NTFS·ext4 실습 이미지의 삭제 파일 분석, 복구 가능성 등급과 근거 표시, 시그니처 카빙 |
 | 디스크 이미징 | RAW 복제와 불량 섹터 기록, 손실 파티션의 읽기 전용 미리보기, 선택 엔진을 통한 ddrescue·E01 작업 |
 | 포렌식 | Windows EVTX·레지스트리·LNK·Prefetch, Linux 인증·계정·저널, 브라우저 기록과 EXIF, PCAP과 메모리 분석 |
-| 교육 | Learning Center, Easy Center, Visual Lab 시뮬레이션, Practice Lab 실습 이미지, Investigation Lab 시나리오, Skill Assessment |
+| 교육 | 루페 아카데미(18단원 과정), Learning Center, Easy Center, Visual Lab 시뮬레이션, Practice Lab 실습 이미지, Investigation Lab 시나리오, Skill Assessment |
 
 각 기능의 검증 범위와 결과는 [테스트 보고서](docs/TEST_REPORT.md)에 정리되어 있습니다.
 
 ## 검증 결과와 한계
 
-v0.6.0의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각각 **599 통과, 실패 0**(root 시험 207 통과), 새 Windows Server 2025에서 **563 통과, 43 건너뜀, 실패 0**입니다. Windows의 건너뜀 가운데 15개는 공개 표본을 받지 않아서입니다. 아래 표는 v0.5.0의 검증(2026-12-25)입니다. 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
+v0.7.0의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각각 **662 통과, 실패 0**(root 시험 207 통과), 새 Windows Server 2025에서 **626 통과, 43 건너뜀, 실패 0**입니다. Windows의 건너뜀 가운데 15개는 공개 표본을 받지 않아서입니다. 과정은 프로그램이 처음부터 끝까지 눌러 확인했고, 학생과는 해 보지 못했습니다. 아래 표는 v0.5.0의 검증(2026-12-25)입니다. 자세한 내용은 [테스트 보고서](docs/TEST_REPORT.md)와 [Windows판 시험 결과](docs/windows/VERIFICATION.md)에 있습니다.
 
 | 검사 | 결과 |
 | --- | --- |
@@ -233,7 +255,7 @@ v0.6.0의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각
 | 업데이트 | v0.3.1에서 올리기와 v0.3.1로 되돌리기에서 사건, 메모, 타임라인, 증거 해시가 그대로 |
 | 독립 재검토 | 네 번. 앞의 세 번에서 나온 문제를 고쳤고, 네 번째에서 릴리스를 막는 문제 없음 |
 
-**확인하지 않은 것.** 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(6.8 이상에서만 확인), 실제 데이터 10 GB 이상 이미지, Windows 10과 다른 Windows PC, Firefox와 Safari, 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
+**확인하지 않은 것.** 학생이 과정을 하는 모습, 실제 물리 디스크와 USB 장치, 실제 LVM·LUKS·RAID(흉내 낸 장치 정보로만 확인), Ubuntu 22.04의 커널 5.15(6.8 이상에서만 확인), 실제 데이터 10 GB 이상 이미지, Windows 10과 다른 Windows PC, Firefox와 Safari, 화면 낭독기. 사용자 영역 TestDisk는 E01을 읽지 못하며 그 이유를 화면에 보여 줍니다. 실제 매체는 쓰기 방지 장치와 검증한 복제본으로 다루세요.
 
 ## 개발 진행도와 로드맵
 
@@ -242,14 +264,15 @@ v0.6.0의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각
 | 구분 | 검증됨 | 구현 | 시뮬레이션 |
 | --- | --- | --- | --- |
 | 전문 기능 16개 | 16 | — | — |
-| 교육 센터 6개 | 3 (Practice, Easy, Investigation) | 2 (Learning, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
+| 교육 센터 7개 | 3 (Practice, Easy, Investigation) | 3 (루페 아카데미, Learning, Assessment) | 1 (Visual Lab, 이미지 내보내기는 검증) |
 
 다음 순서(확정된 일정은 아닙니다). 전체 계획은 [로드맵](docs/ROADMAP.md)에, 지금까지 한 일은 [개발 기록](docs/DEVLOG.md)에 있습니다.
 1. 실제 물리 디스크와 USB, 실제 LVM·LUKS·RAID에서 복제와 원본 보호 확인
 2. 깨끗한 Windows 10과 11에서 확인, Windows판 코드 서명 정하기
 3. 알고 있는 결함: NTFS 파티션이 두 개인 이미지의 같은 이름 파일, 잘린 PCAP
 4. 10 GB 이상 이미지 성능 시험
-5. 새 영역의 학습 콘텐츠(NTFS·ext4·EVTX·메모리), 해시 세트·YARA, Hex 책갈피
+5. 학생이 과정을 해 보는 것을 관찰하고 막힌 곳 고치기
+6. 해시 세트·YARA, Hex 책갈피
 
 ## 라이선스
 
@@ -257,7 +280,7 @@ v0.6.0의 전체 시험은 GitHub Actions의 새 Ubuntu 24.04와 22.04에서 각
 
 <div align="center">
   <br>
-  <a href="docs/SECURITY_LESSONS.md">보안 기록</a> · <a href="docs/PERFORMANCE_v0.6.0.md">재고, 고치고, 겨룬 이야기</a> · <a href="docs/LESSONS_v0.3.2.md">결함으로 배우기</a> · <a href="docs/LESSONS_v0.4.0.md">두 판 합치기</a> · <a href="docs/ROADMAP.md">로드맵</a> · <a href="docs/DEVLOG.md">개발 기록</a> · <a href="docs/TEST_REPORT.md">테스트 보고서</a> · <a href="docs/ENGINES.md">엔진 및 라이선스</a> · <a href="docs/ARCHITECTURE.md">아키텍처</a> · <a href="docs/DESIGN.md">디자인 시스템</a> · <a href="CHANGELOG.md">변경 이력</a>
+  <a href="docs/LESSONS_v0.7.0.md">가르치는 글도 틀린다</a> · <a href="docs/SECURITY_LESSONS.md">보안 기록</a> · <a href="docs/PERFORMANCE_v0.6.0.md">재고, 고치고, 겨룬 이야기</a> · <a href="docs/LESSONS_v0.3.2.md">결함으로 배우기</a> · <a href="docs/LESSONS_v0.4.0.md">두 판 합치기</a> · <a href="docs/ROADMAP.md">로드맵</a> · <a href="docs/DEVLOG.md">개발 기록</a> · <a href="docs/TEST_REPORT.md">테스트 보고서</a> · <a href="docs/ENGINES.md">엔진 및 라이선스</a> · <a href="docs/ARCHITECTURE.md">아키텍처</a> · <a href="docs/DESIGN.md">디자인 시스템</a> · <a href="CHANGELOG.md">변경 이력</a>
   <br><br>
   <sub>by HackNyang</sub>
 </div>

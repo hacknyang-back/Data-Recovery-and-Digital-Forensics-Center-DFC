@@ -1,4 +1,4 @@
-"""Data folders made by the real code of v0.3.1, v0.3.2 and v0.4.0 (from the git tags), opened by this version. The other update test writes
+"""Data folders made by the real code of v0.3.1, v0.3.2, v0.4.0 and v0.6.0 (from the git tags), opened by this version. The other update test writes
 such files by hand. Skipped where the tags are not there, as in the Windows package."""
 import hashlib
 import io
@@ -30,7 +30,7 @@ def run(backend, what, setup, data, home):
     return json.loads(r.stdout.splitlines()[-1])
 
 
-@pytest.fixture(scope="module", params=["v0.3.1", "v0.3.2", "v0.4.0"])
+@pytest.fixture(scope="module", params=["v0.3.1", "v0.3.2", "v0.4.0", "v0.6.0"])
 def old(request, tmp_path_factory):
     try:
         tar = subprocess.run(["git", "-C", str(config.ROOT), "archive", request.param, "backend", "content"], capture_output=True)
@@ -78,3 +78,44 @@ def test_a_case_of_an_old_release_opens_and_its_copies_go_on(old):
     assert sha(images / f"ev{ev['exchanged']}.dd") == files[f"ev{ev['exchanged']}.dd"]  # never a mix of two disks
     assert mixed["status"] == "failed" or mixed["result"]["source_match"] is False and mixed["result"]["limits"], mixed
     assert all(sha(sources[k]) == before[k] for k in ("lab", "finished", "stopped", "crashed"))
+
+
+STUDY = """
+import json, sys
+from fastapi.testclient import TestClient
+from dfc import api, config, db, jobs
+c = TestClient(api.app, base_url="http://127.0.0.1")
+if sys.argv[1] == "study":
+    st = c.post("/api/edu/practice/p-partition/start").json()
+    c.post("/api/edu/practice/p-partition/grade", json={"start_lba": 2048, "case_id": st["case_id"]})
+    c.post("/api/edu/scenario/s-insider-leak/start")
+    c.post("/api/edu/scenario/s-insider-leak/grade", json={"answers": {"q2": {"answer": "files.exfil-drop.example", "evidence": ["ev-pcap"]}}})
+    c.post("/api/edu/assessment/grade", json={"answers": {}})
+    for r in db.q("SELECT id FROM jobs"):  # the hashes of the new evidence
+        jobs.wait(r["id"])
+rows = [list(r.values()) for t in ("cases", "evidence", "jobs", "progress") for r in db.q(f"SELECT * FROM {t} ORDER BY id")]
+print(json.dumps({"version": config.VERSION, "rows": rows, "progress": c.get("/api/edu/progress").json(), "course": c.get("/api/academy").json()}))
+"""
+
+
+def test_the_results_of_060_stay_and_open_no_lesson(tmp_path):
+    """What was learned with v0.6.0 is kept as it was; the course starts at its first unit all the same."""
+    tar = subprocess.run(["git", "-C", str(config.ROOT), "archive", "v0.6.0", "backend", "content"], capture_output=True)
+    if tar.returncode:
+        pytest.skip("needs the git tag v0.6.0")
+    with tarfile.open(fileobj=io.BytesIO(tar.stdout)) as t:
+        t.extractall(tmp_path / "code", filter="data")
+    (tmp_path / "study.py").write_text(STUDY, encoding="utf-8")
+
+    def go(backend, what):
+        env = {**os.environ, "DFC_DATA_DIR": str(tmp_path / "data"), "PYTHONPATH": str(backend), "PYTHONDONTWRITEBYTECODE": "1"}
+        r = subprocess.run([sys.executable, "-X", "utf8", str(tmp_path / "study.py"), what], cwd=backend, capture_output=True, text=True, encoding="utf-8", timeout=300, env=env)
+        assert r.returncode == 0, r.stderr[-3000:]
+        return json.loads(r.stdout.splitlines()[-1])
+    then, now = go(tmp_path / "code" / "backend", "study"), go(config.ROOT / "backend", "look")
+    assert then["version"] == "0.6.0" and now["version"] == config.VERSION and len(then["rows"]) > 6
+    assert now["rows"] == then["rows"] == go(config.ROOT / "backend", "look")["rows"]  # opened twice, nothing was rewritten
+    best = lambda d: {(r["item"], r["kind"]): r["best"] for r in d["progress"]["items"]}
+    assert best(now) == best(then) and best(now)["p-partition", "practice"] == 1.0
+    assert next(r for r in now["progress"]["items"] if r["item"] == "s-insider-leak")["old"]  # it answered the older questions
+    assert now["course"]["now"]["id"] == "u01" and now["course"]["rank"]["id"] == "r1" and now["course"]["stage"]["done"] == 0

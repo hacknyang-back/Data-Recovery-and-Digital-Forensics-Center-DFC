@@ -1,4 +1,4 @@
-"""CLI: python -m dfc serve | app | stop | status | engines | volatility | lab build <id> | lab list | accuracy"""
+"""CLI: python -m dfc serve | app | stop | status | engines | volatility | lab build <id> | lab list | academy build|check | accuracy"""
 import argparse
 import json
 import sys
@@ -22,6 +22,8 @@ def main():
     lab = sub.add_parser("lab")
     lab.add_argument("action", choices=["list", "build"])
     lab.add_argument("id", nargs="?")
+    aca = sub.add_parser("academy", help="values the lessons show: read them from the samples again (build), or compare (check)")
+    aca.add_argument("action", choices=["build", "check"])
     a = ap.parse_args()
     if sys.platform == "win32":  # Korean Windows consoles default to cp949, which cannot print every file name
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -64,6 +66,13 @@ def main():
         else:
             p, m = labfactory.build(labfactory.load_recipe(a.id))
             print(p, m["image_sha256"])
+    elif a.cmd == "academy":
+        from . import academy, observe
+        if a.action == "build":
+            print(observe.build())
+        wrong = observe.check() + academy.problems()
+        print("\n".join(wrong) or "수업의 값과 표본이 같다 / the lessons show what the samples hold")
+        sys.exit(bool(wrong))
     elif a.cmd == "accuracy":
         from .accuracy import run
         print(json.dumps(run(), indent=1, ensure_ascii=False))

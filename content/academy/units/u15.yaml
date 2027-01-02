@@ -1,0 +1,131 @@
+id: u15
+rev: 1
+question: {ko: "서로 다른 흔적을 어디까지 연결할 수 있는가?", en: "How far can traces from different sources be linked?"}
+task: {ko: "통신 기록에서 요청과 응답의 방향을 읽고, USB에서 되살린 문서와 견줍니다.", en: "Read the direction of requests and responses in a capture and compare it with the document recovered from the USB stick."}
+outcome: {ko: "누가 누구에게 무엇을 보냈는지 프레임으로 짚고, 두 자료가 이어지는지 근거로 답할 수 있습니다.", en: "You can point at the frame that shows who sent what to whom, and say with reasons whether two sources belong together."}
+why:
+  ko: "디스크의 기록은 남은 것이고, 통신 기록은 오가는 순간을 담은 것입니다. 출처와 때가 다른 두 자료를 이으려면, 같은 것이라고 말할 값이 양쪽에 있어야 합니다."
+  en: "Records on a disk are what was left; a capture holds the moment of the exchange. To link two sources of different kinds and times, both need a value that shows it is the same thing."
+predict:
+  q: {ko: "‘GET /upload/design.zip’이라는 요청이 있습니다. design.zip은 어느 쪽으로 움직였을까요?", en: "There is a request “GET /upload/design.zip”. Which way did design.zip travel?"}
+  options:
+  - {id: p1, ko: "PC에서 서버로", en: "From the PC to the server"}
+  - {id: p2, ko: "서버에서 PC로", en: "From the server to the PC"}
+  - {id: p3, ko: "요청만 봐서는 모른다", en: "The request alone does not tell"}
+observe:
+- id: frames
+  type: table
+  src: u15.rows
+  title: {ko: "DNS와 HTTP의 요청·응답이 있는 프레임 (이 PC는 10.20.0.15)", en: "The frames with DNS and HTTP requests and responses (this PC is 10.20.0.15)"}
+  does: {ko: "프레임마다 보낸 쪽과 본문의 크기를 함께 읽으세요. 자료는 **본문**에 담겨 움직입니다.", en: "For each frame read the sender together with the size of the body. Data travels in the **body**."}
+  cols:
+  - {key: n, ko: "프레임", en: "Frame", num: true}
+  - {key: utc, ko: "시각 (UTC)", en: "Time (UTC)", mono: true}
+  - {key: way, ko: "방향", en: "Direction"}
+  - {key: what, ko: "첫 줄", en: "First line", mono: true}
+  - {key: body, ko: "본문(바이트)", en: "Body (bytes)", num: true}
+  - {key: agent, ko: "요청한 프로그램", en: "Requesting program", mono: true}
+- id: read
+  type: text
+  body:
+    ko: |
+      - **DNS**는 이름으로 주소를 묻는 요청입니다. {{u15.dns.1.n}}번은 물었다는 기록이고, 접속했다는 기록은 아닙니다.
+      - **GET**은 ‘보내 달라’는 요청입니다. {{u15.ask.n}}번의 본문은 {{u15.ask.body}}바이트라 PC가 자료를 보내지 않았습니다. {{u15.reply.n}}번은 서버의 응답이고 본문이 {{u15.reply.body}}바이트입니다. zip은 **서버에서 PC로** 왔습니다. 주소의 upload는 경로의 이름일 뿐입니다.
+    en: |
+      - **DNS** asks for the address of a name. Frame {{u15.dns.1.n}} records the question, not a connection.
+      - **GET** asks to be sent something. The body of frame {{u15.ask.n}} has {{u15.ask.body}} bytes, so the PC sent no data. Frame {{u15.reply.n}} is the response of the server, with a body of {{u15.reply.body}} bytes. The zip came **from the server to the PC**. The word upload in the address is only the name of a path.
+- id: pair
+  type: table
+  src: u15.pair
+  title: {ko: "두 자료에서 꺼낸 내용", en: "The contents taken from both sources"}
+  does: {ko: "USB의 _ESIGN.PDF와 {{u15.reply.n}}번 프레임의 본문입니다. zip은 여러 파일을 한 파일에 저장하는 형식이라, 안에 PDF가 저장돼 있는지도 봐야 합니다.", en: "_ESIGN.PDF from the stick and the body of frame {{u15.reply.n}}. A zip is a format that stores several files in one, so also check whether a PDF is stored inside."}
+  cols:
+  - {key: what, ko: "내용", en: "Content"}
+  - {key: size, ko: "크기", en: "Size", num: true}
+  - {key: start, ko: "처음 4바이트", en: "First 4 bytes", mono: true}
+  - {key: rest, ko: "그 뒤", en: "After that"}
+  - {key: sha256, ko: "SHA-256", en: "SHA-256", mono: true}
+- id: more
+  type: more
+  title: {ko: "더 알아보기: 암호화된 통신과 메모리", en: "More: encrypted traffic and memory"}
+  body:
+    ko: |
+      **TLS(https)**로 암호화되면 요청의 주소와 본문을 읽을 수 없습니다. 접속을 시작할 때 보내는 서버 이름(SNI)은 보이는 경우가 많지만, 언제나 있는 것은 아닙니다. 이때 말할 수 있는 것은 ‘이 이름의 서버와, 이 시각에, 이만큼 주고받았다’까지입니다. 이 표본은 암호화되지 않은 HTTP입니다.
+
+      **메모리(RAM)**는 전원을 끄면 사라지는 자료입니다. 실행 중인 프로세스, 열린 연결, 메모리에 올라온 암호 키처럼 디스크에 남지 않는 것이 있습니다. 그래서 켜져 있는 PC를 만나면 끄기 전에 메모리를 먼저 얻을지 정합니다. 메모리 화면은 Volatility 3를 씁니다. 이 단원은 그것이 없어도 끝낼 수 있습니다.
+    en: |
+      With **TLS (https)** the address of a request and the body cannot be read. The server name sent at the start (SNI) is often visible, but not always there. What you can say then is: with a server of this name, at this time, this much was exchanged. This sample is plain HTTP.
+
+      **Memory (RAM)** is lost when the power goes off. It holds what never reaches the disk: running processes, open connections, keys in use. So when you find a PC that is switched on, decide whether to take its memory before turning it off. The memory screen uses Volatility 3. This unit can be finished without it.
+tools:
+- {route: /edu/investigation/s-insider-leak, ko: "조사: 반납된 USB와 외부 통신 기록", en: "Investigation: a returned USB stick and outside traffic", does: {ko: "‘사건 맡기 (증거 생성)’를 누르면 이 USB와 캡처로 훈련 사건을 만듭니다. 네트워크 화면의 HTTP 목록에서 {{u15.ask.n}}번의 요청을 찾아보세요.", en: "“Take the case (creates evidence)” makes a training case with this stick and capture. Find the request of frame {{u15.ask.n}} in the HTTP list of the network screen."}}
+compare:
+- {ko: "zip의 방향", en: "Direction of the zip", seen: {ko: "서버 → PC. {{u15.reply.n}}번 프레임, 본문 {{u15.reply.body}}바이트", en: "Server → PC: frame {{u15.reply.n}}, body of {{u15.reply.body}} bytes"}, ok: true}
+- {ko: "PC가 보낸 본문", en: "Bodies sent by the PC", seen: {ko: "이 캡처에는 없음", en: "None in this capture"}, ok: false}
+- {ko: "USB의 PDF와 zip", en: "The PDF on the stick and the zip", seen: {ko: "해시가 다름. zip의 본문은 {{u15.reply.body}}바이트뿐이고 시작 표시 뒤가 모두 0이라, 안에 PDF가 없음", en: "The hashes differ. The zip is only {{u15.reply.body}} bytes, all zeros after its start mark: no PDF inside"}, ok: false}
+mistake:
+  wrong: {ko: "“같은 사건의 자료이고 이름이 design이니 같은 문서다.”", en: "“Both belong to the same case and are called design, so it is the same document.”"}
+  right: {ko: "같은 이름은 같은 내용이라는 근거가 아닙니다. 내용은 해시로, 움직인 방향은 프레임으로 확인합니다. 둘 다 이어지지 않으면 ‘이어진다는 근거를 찾지 못했다’고 적습니다.", en: "The same name is no evidence of the same content. Confirm the content by hash and the direction by frame. If neither links them, write that no evidence of a link was found."}
+checks:
+- id: a
+  variants:
+  - id: a1
+    type: multi
+    q: {ko: "{{u15.ask.n}}번과 {{u15.reply.n}}번 프레임에서 확인되는 것을 모두 고르세요.", en: "Choose everything that frames {{u15.ask.n}} and {{u15.reply.n}} confirm."}
+    options:
+    - {id: k1, ko: "PC가 서버에 design.zip을 올렸다", en: "The PC uploaded design.zip to the server"}
+    - {id: k2, ko: "{{u15.reply.n}}번에서 서버가 PC에 본문 {{u15.reply.body}}바이트를 보냈다", en: "In frame {{u15.reply.n}} the server sent a body of {{u15.reply.body}} bytes to the PC"}
+    - {id: k3, ko: "{{u15.ask.n}}번은 PC가 보낸 GET 요청이고 본문이 {{u15.ask.body}}바이트다", en: "Frame {{u15.ask.n}} is a GET request from the PC with a body of {{u15.ask.body}} bytes"}
+    - {id: k4, ko: "사용자가 브라우저에서 눌러 받았다", en: "The user clicked on it in a browser"}
+    answer: [k2, k3]
+    look: {ko: "표에서 두 프레임의 ‘방향’과 ‘본문’을 함께 읽으세요. 요청한 프로그램의 이름도 보세요.", en: "Read “Direction” and “Body” of the two frames together. Look at the name of the requesting program too."}
+    mark: {block: frames, field: 13}
+    explain: {ko: "보낸 것은 요청이고 받은 것이 본문입니다. 요청한 프로그램은 {{u15.ask.agent}}라고 적혀 있어 브라우저라고 볼 근거가 없습니다. 이 이름도 프로그램이 스스로 적은 값입니다.", en: "What was sent is a request; what was received is the body. The requesting program calls itself {{u15.ask.agent}}, so nothing points to a browser, and even that name is what the program says about itself."}
+  - id: a2
+    type: multi
+    q: {ko: "{{u15.dns.1.n}}번과 6번 프레임에서 확인되는 것을 모두 고르세요.", en: "Choose everything that frames {{u15.dns.1.n}} and 6 confirm."}
+    options:
+    - {id: k1, ko: "{{u15.dns.1.n}}번에서 PC가 files.exfil-drop.example의 주소를 물었다", en: "In frame {{u15.dns.1.n}} the PC asked for the address of files.exfil-drop.example"}
+    - {id: k2, ko: "{{u15.dns.1.n}}번에서 PC가 그 서버에 접속했다", en: "In frame {{u15.dns.1.n}} the PC connected to that server"}
+    - {id: k3, ko: "6번에서 PC가 문서 12바이트를 밖으로 보냈다", en: "In frame 6 the PC sent out 12 bytes of a document"}
+    - {id: k4, ko: "6번에서 PC가 본문 12바이트를 받았다", en: "In frame 6 the PC received a body of 12 bytes"}
+    answer: [k1, k4]
+    look: {ko: "표에서 6번 프레임의 ‘방향’을 읽고, DNS가 무엇을 하는 요청인지 표 아래의 설명에서 확인하세요.", en: "Read the direction of frame 6 in the table, and check below it what DNS is for."}
+    mark: {block: frames, field: 6}
+    explain: {ko: "DNS는 이름을 물은 것이고, 접속은 그 뒤의 다른 프레임입니다. 6번은 회사 안 서버가 PC에 보낸 응답입니다.", en: "DNS only asks for the name; connecting happens in later frames. Frame 6 is a response from a server inside the company to the PC."}
+- id: b
+  variants:
+  - id: b1
+    type: choice
+    q: {ko: "USB에서 되살린 PDF와 통신의 본문을 견줬습니다. 두 자료로 말할 수 있는 것은 무엇인가요?", en: "You compared the PDF recovered from the stick with the body from the network. What can you say from both?"}
+    options:
+    - {id: k1, ko: "PDF를 zip으로 압축해 밖으로 보냈다", en: "The PDF was zipped and sent out"}
+    - {id: k2, ko: "통신의 zip은 PC가 받은 것이고 안에 이 PDF가 없다. 문서가 다른 길로 나갔는지는 이 자료로 모른다", en: "The zip was received by the PC and does not contain this PDF. Whether the document left by another way is unknown from this"}
+    - {id: k3, ko: "문서는 절대 유출되지 않았다", en: "The document was certainly not leaked"}
+    - {id: k4, ko: "해시가 다르니 둘 가운데 하나는 손상된 파일이다", en: "The hashes differ, so one of the two is damaged"}
+    answer: k2
+    look: {ko: "‘두 자료에서 꺼낸 내용’에서 zip의 크기와 시작 표시 뒤의 내용, 그리고 {{u15.reply.n}}번 프레임의 방향을 함께 보세요.", en: "Look at the size of the zip and what follows its start mark under “The contents taken from both sources”, together with the direction of frame {{u15.reply.n}}."}
+    mark: {block: pair, field: net}
+    explain: {ko: "해시가 다르다는 것만으로는 모자랍니다. PDF를 담은 zip도 해시는 다르기 때문입니다. 이 zip은 {{u15.reply.body}}바이트이고 시작 표시 뒤가 모두 0이라 {{u15.pair.0.size|n}}바이트 PDF가 들어 있지 않습니다. 방향도 받은 쪽입니다. 하지만 이 캡처에 없는 통신과 다른 USB까지 없었다고 말할 수는 없습니다.", en: "A different hash is not enough: a zip that contained the PDF would have another hash as well. This zip is {{u15.reply.body}} bytes, all zeros after its start mark, so the PDF of {{u15.pair.0.size|n}} bytes is not inside. It was also received, not sent. But other traffic or another stick that are not in this material cannot be ruled out."}
+  - id: b2
+    type: choice
+    material: {block: other, as: table, src: u15.other, title: {ko: "같은 호스트가 나오는 두 기록", en: "Two records with the same host"}, cols: [{key: what, ko: "기록", en: "Record"}, {key: utc, ko: "시각 (UTC)", en: "Time (UTC)", mono: true}, {key: address, ko: "주소", en: "Address", mono: true}, {key: by, ko: "프로그램", en: "Program", mono: true}]}
+    q: {ko: "14단원의 방문 기록과 이 캡처에 같은 호스트가 나옵니다. 두 기록이 같은 행동이라고 말할 수 있나요?", en: "The history of unit 14 and this capture show the same host. Can you say that both record the same action?"}
+    options:
+    - {id: k1, ko: "말할 수 있다. 호스트가 같다", en: "Yes. The host is the same"}
+    - {id: k2, ko: "말할 수 있다. 같은 날이다", en: "Yes. It is the same day"}
+    - {id: k3, ko: "말할 수 없다. 두 기록은 아무 관계도 없다", en: "No. The two have nothing to do with each other"}
+    - {id: k4, ko: "말할 수 없다. 시각, 경로, 프로그램이 다르고 같은 PC인지도 확인되지 않았다", en: "No. Time, path and program differ, and it is not confirmed to be the same PC"}
+    answer: k4
+    look: {ko: "문제에 딸린 표에서 두 줄의 시각, 주소, 프로그램을 한 칸씩 견주세요.", en: "Compare time, address and program of the two rows shown with the question, one by one."}
+    mark: {block: other, field: frame}
+    explain: {ko: "같은 것은 호스트 하나입니다. 약 10분 차이가 나고, 경로가 다르고, 한쪽은 브라우저, 한쪽은 {{u15.ask.agent}}입니다. 관계가 없다고도 단정할 수 없으니, 같은 PC인지부터 확인할 일로 적습니다.", en: "Only the host is the same. They are about ten minutes apart, the paths differ, and one is a browser, the other {{u15.ask.agent}}. Nor can you say they are unrelated; note that it has to be checked first whether it was the same PC."}
+say: {ko: "zip이 어느 쪽으로 움직였는지, 근거가 되는 프레임의 번호와 값을 들어 적어 보세요.", en: "Write which way the zip travelled, with the number and the values of the frame that shows it."}
+bridge:
+  learned: {ko: "방향과 내용을 근거로 두 자료가 이어지는지 판단했습니다.", en: "You judged from direction and content whether two sources belong together."}
+  next: {ko: "서로 다른 시계로 적힌 기록을 같은 줄에 놓아도 될까요?", en: "May records written by different clocks be put on one line?"}
+links: [c-network, c-memory, s-insider-leak]
+sources:
+- {title: "RFC 9110: HTTP Semantics", url: "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1", says: {ko: "GET은 자료를 보내 달라는 요청이고, 200 응답의 본문이 그 자료다. User-Agent는 요청한 프로그램이 스스로 적는다", en: "GET asks for a representation, which is the content of the 200 response. User-Agent is what the program says about itself"}}
+- {title: "RFC 6066: TLS Extensions (server_name)", url: "https://www.rfc-editor.org/rfc/rfc6066.html#section-3", says: {ko: "클라이언트가 서버 이름을 보낼 수 있다(반드시는 아님)", en: "A client may send the server name; it does not have to"}}
+- {title: "NIST SP 800-86", url: "https://csrc.nist.gov/pubs/sp/800/86/final", says: {ko: "전원을 끄면 사라지는 자료를 먼저 얻을지 정하는 일", en: "Deciding whether to collect volatile data first"}}

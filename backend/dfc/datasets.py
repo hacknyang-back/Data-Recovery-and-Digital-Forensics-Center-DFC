@@ -65,7 +65,12 @@ def root():
 
 
 def path(name):
-    return root() / name
+    base = root()
+    sample = base / name
+    if (not name or Path(name).name != name or name == ".." or sample.is_symlink()
+            or getattr(sample, "is_junction", lambda: False)()):
+        raise ValueError("expected a direct dataset file")
+    return sample
 
 
 def available(name):
