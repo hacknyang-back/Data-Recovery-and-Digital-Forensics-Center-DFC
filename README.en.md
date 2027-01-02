@@ -1,23 +1,17 @@
-[한국어](README.md)　/　**HackNyang**　/　Stable release
-
-# DFC · Loupe · Windows x64 · Ubuntu
+# HackNyang DFC · Loupe
 
 **Recover files from a disk image and check the evidence behind each result.**
 
+[Download v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)　·　Windows x64 · Ubuntu　·　[한국어](README.md)
+
+**Quick start**　Extract the Windows application ZIP to a new folder and run HackNyang DFC.exe. On Ubuntu, extract the tarball and use scripts/install.sh followed by scripts/run.sh.
+
 Use an exercise from the 18-unit academy to distinguish full and partial recovery, then check the report.
 
-[Setup & usage](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/README.md) · [Tests](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/TEST_REPORT.md) · [History](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/CHANGELOG.md) · [Roadmap & gaps](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/ROADMAP.md)
+<p align="center"><img src="https://raw.githubusercontent.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/screenshots/academy-lesson.webp" width="620" alt="HackNyang DFC · Loupe — Recover files from a disk image and check the evidence behind each result."></p>
 
-<details open>
-<summary>View screenshot · DFC · Loupe · v0.7.0</summary>
-
-![DFC · Loupe — Recover files from a disk image and check the evidence behind each result.](https://raw.githubusercontent.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/screenshots/academy-lesson.webp)
-
-</details>
-
-### Install & download
-
-Extract the Windows application ZIP to a new folder and run HackNyang DFC.exe. On Ubuntu, extract the tarball and use scripts/install.sh followed by scripts/run.sh.
+<details>
+<summary><strong>Files and SHA-256</strong></summary>
 
 #### [v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0) · 2027-01-01 UTC
 
@@ -30,10 +24,15 @@ Extract the Windows application ZIP to a new folder and run HackNyang DFC.exe. O
 
 [dfc-loupe-v0.7.0.tar.gz.sha256](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/dfc-loupe-v0.7.0.tar.gz.sha256) · [SHA256SUMS-v0.7.0.txt](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/SHA256SUMS-v0.7.0.txt) · [SHA256SUMS.txt](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/SHA256SUMS.txt)
 
-Before opening a file, compare its SHA-256 with the GitHub release digest above.
+Before launch, compare your file’s SHA-256 with the matching value above.
 
-### Evidence & limits
+</details>
+
+<details>
+<summary><strong>Test results, limitations and development history</strong></summary>
 
 690 Windows regression checks passed and 39 were skipped. Median workspace processing fell from 198.65 to 1.97 ms for 3,000 synthetic records. Physical drive recovery rates remain unknown.
 
-The links above document the specified release. The default branch may also describe other versions.
+[Setup & usage](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/README.md) · [Tests](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/TEST_REPORT.md) · [History](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/CHANGELOG.md) · [Roadmap & gaps](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/ROADMAP.md)
+
+</details>
