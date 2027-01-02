@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/screenshots/banner.webp" alt="HackNyang DFC 배너. 돋보기를 든 고양이 마스코트 루페와 Data Recovery & Digital Forensics Center 제목, 그리고 Learning Center와 Visual Lab 화면이 겹쳐 있다.">
   <p>
-    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0"><img src="https://img.shields.io/badge/release-v0.6.0-F2B233" alt="릴리스 v0.6.0"></a>
+    <a href="https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0">v0.7.0</a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F2B233" alt="라이선스 Apache-2.0"></a>
     <img src="https://img.shields.io/badge/Ubuntu-24.04_%2F_22.04-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 24.04 / 22.04">
     <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12 이상">
@@ -12,6 +12,48 @@
   </p>
   <p><a href="#무엇을-하나요">소개</a> · <a href="#v060-같은-답을-더-빨리">v0.6.0</a> · <a href="#화면-둘러보기">화면 둘러보기</a> · <a href="#원본-보호와-사용-범위">원본 보호</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#기능-전체-목록">기능 전체 목록</a> · <a href="#검증-결과와-한계">검증</a> · <a href="#개발-진행도와-로드맵">로드맵</a></p>
 </div>
+
+[English](README.en.md)　/　**HackNyang**　/　정식판
+
+## DFC · Loupe · Windows x64 · Ubuntu
+
+**디스크 이미지에서 삭제 흔적을 찾고 복구 결과를 검산합니다.**
+
+18단원 중 한 실습을 골라 완전 복구와 부분 복구를 구분하고 보고서와 대조하세요.
+
+[설치·사용](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/README.md) · [검증](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/TEST_REPORT.md) · [개발 기록](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/ROADMAP.md)
+
+<details>
+<summary>화면 보기 · DFC · Loupe · v0.7.0</summary>
+
+![DFC · Loupe — 디스크 이미지에서 삭제 흔적을 찾고 복구 결과를 검산합니다.](https://raw.githubusercontent.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/1f682a42646f5f21043d7ca4a102383d34197aff2493914737ae9f1c3b8b719e/docs/screenshots/academy-lesson.webp)
+
+</details>
+
+### 설치와 다운로드
+
+Windows 실행 ZIP을 새 폴더에 풀고 HackNyang DFC.exe를 실행합니다. Ubuntu는 압축을 풀고 scripts/install.sh와 scripts/run.sh를 순서대로 사용합니다.
+
+#### [v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0) · 2027-01-01 UTC
+
+- [dfc-loupe-v0.7.0.tar.gz](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/dfc-loupe-v0.7.0.tar.gz)  
+  SHA-256 `87c1c32e65fbd97c6d62485cca109b54fd272841af86f481fe84cb02a08e0935`
+- [HackNyang-DFC-0.7.0-windows-x64-engine-sources.zip](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/HackNyang-DFC-0.7.0-windows-x64-engine-sources.zip) · 엔진 소스만  
+  SHA-256 `b48807a65fc053e89ecd26b16e7b0aab7b8f46b191cca8f45ae24e348bafe1ba`
+- [HackNyang-DFC-0.7.0-windows-x64.zip](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/HackNyang-DFC-0.7.0-windows-x64.zip)  
+  SHA-256 `6778e922094f7e0e351ccda567c4f9dd0ad61c5c0d85d5a3c362f0e1a2f4a52f`
+
+[dfc-loupe-v0.7.0.tar.gz.sha256](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/dfc-loupe-v0.7.0.tar.gz.sha256) · [SHA256SUMS-v0.7.0.txt](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/SHA256SUMS-v0.7.0.txt) · [SHA256SUMS.txt](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/download/v0.7.0/SHA256SUMS.txt)
+
+실행 전 파일별 SHA-256을 위 GitHub 릴리스 값과 대조하세요.
+
+### 확인한 범위와 한계
+
+Windows 안전 회귀 690건 통과·39건 제외. 합성 이력 3천 건의 작업공간 서버 처리 중앙값은 198.65→1.97ms였습니다. 실물 디스크의 복구율은 확인하지 않았습니다.
+
+위 근거는 링크한 발행판 기준입니다. 아래에는 기본 브랜치의 상세 사용법과 이전 판의 기록이 포함될 수 있습니다.
+
+---
 
 ## 무엇을 하나요
 
@@ -43,7 +85,7 @@ HackNyang DFC는 디스크 이미지 복구, 디지털 포렌식 분석, 실습�
 ## v0.6.0: 같은 답을 더 빨리
 
 > [!IMPORTANT]
-> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.6.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0)에 있습니다.
+> **실제 물리 디스크로는 시험하지 못했습니다.** 이미지 파일과 루프 장치로만 시험했습니다. Linux 파일과 Windows ZIP은 모두 [v0.6.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)에 있습니다.
 
 전에 만든 사건과 설정을 그대로 엽니다. 만든 8 GiB 이미지로 Windows PC 한 대에서 쟀습니다.
 
@@ -160,7 +202,7 @@ Python 3.12 이상과 Node.js 22.12 이상 또는 20.19 이상인 20.x, npm이 �
 sudo apt-get update
 sudo apt-get install -y git ca-certificates python3 python3-venv python3-dev build-essential
 
-git clone --branch v0.6.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
+git clone --branch v0.7.0 https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC.git
 cd Data-Recovery-and-Digital-Forensics-Center-DFC
 ./scripts/install.sh
 ./scripts/run.sh
@@ -191,7 +233,7 @@ git checkout <새 버전 태그>
 
 ## Windows판
 
-> [v0.6.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0)에서 `HackNyang-DFC-0.6.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
+> [v0.7.0 릴리스](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0)에서 `HackNyang-DFC-0.7.0-windows-x64.zip`을 받습니다. 풀기 전에 `SHA256SUMS.txt`로 체크섬을 확인하세요. **코드 서명이 없어** 내려받아 실행하면 게시자를 확인할 수 없다는 경고가 뜹니다.
 
 Linux판과 같은 코드로 만든 Windows 10/11 x64용 포터블판입니다. 화면과 분석 기능, 교육 콘텐츠는 Ubuntu판과 같고 이름 옆에 `WIN` 표시가 붙습니다. Windows 11 PC 한 대에서만 시험했습니다. **실제 디스크와 USB 분석은 꺼 두었고** RAW·E01 이미지 파일로 분석합니다. foremost, Plaso, bulk_extractor는 Windows에서 쓸 수 없습니다. 메모리의 프로세스 분석에 쓰는 Volatility 3는 라이선스를 읽고 [따로 받습니다](docs/windows/INSTALLATION.md).
 
